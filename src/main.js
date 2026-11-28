@@ -213,8 +213,9 @@ const blobOf = (cv, q) => new Promise((res) => cv.toBlob(res, 'image/jpeg', q));
 function motionBlur(fovDeg) {
   const fovR = THREE.MathUtils.degToRad(fovDeg), ex = 0.05 / fovR, v = sub.vel;   // ~1/20 s exposure; narrow lenses (zoom) magnify every shake
   const lat = v.x * -Math.cos(sub.yaw) + v.z * Math.sin(sub.yaw);
-  let dx = (sub.yawRate - lat / 12) * ex, dy = (sub.pitchRate + v.y / 12) * ex;   // scene moves opposite to the sub; nearby subject ~12 m
-  const sp = clamp((sub.speed - 0.5) / 6, 0, 1), len = Math.hypot(dx, dy);
+  const stab = fst.stabilizer ? 0.4 : 1;   // optical image stabilizer: damps the shake
+  let dx = (sub.yawRate - lat / 12) * ex * stab, dy = (sub.pitchRate + v.y / 12) * ex * stab;   // scene moves opposite to the sub; nearby subject ~12 m
+  const sp = clamp((sub.speed - 0.5) / 6, 0, 1) * (fst.stabilizer ? 0.6 : 1), len = Math.hypot(dx, dy);
   const raw = Math.hypot(len / 0.04, sp * 0.9), amount = clamp((raw - 0.08) / 0.92, 0, 1);
   const k = len > 1e-6 ? Math.min(0.08, len * 1.2 + sp * 0.02) / len : 0;
   return { amount, dx: dx * k, dy: dy * k, zoom: clamp(sub.vf * 0.012, -0.05, 0.06) * (amount > 0 ? 1 : 0) };

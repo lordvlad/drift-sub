@@ -5,6 +5,12 @@ import { registerStrings } from '../../i18n.js';
 const N = '\u00a0';
 
 registerStrings('de', {
+  'Heat-resistant hull': 'Hitzebeständiger Rumpf',
+  'Ceramic-coated plating: hot water near lava rifts and volcanoes hurts the hull about 85% less. (Vents are always safe to approach.)': 'Keramikbeschichtete Panzerung: Heißes Wasser an Lavaspalten und Vulkanen setzt dem Rumpf etwa 85\u00a0% weniger zu. (Quellen sind ohnehin ungefährlich.)',
+  'Optical image stabilizer': 'Optischer Bildstabilisator',
+  'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.': 'Ein kreiselstabilisiertes Objektiv: Verwacklungen und Bewegungsunschärfe in Schnappschüssen sinken um mehr als die Hälfte, und das Fadenkreuz zittert weniger.',
+  'the hot water barely touches the hull': 'das heiße Wasser macht dem Rumpf kaum etwas aus',
+
   // ---------- submarine panel (tabs, equipment, purchase) ----------
   'Submarine': 'U-Boot',
   'Equipment': 'Ausrüstung',

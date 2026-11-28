@@ -29,11 +29,13 @@ export const ITEMS = [
   { id: 'quiet2', group: 'Hull & drive',  name: 'Quiet propeller Mk II', price: 14000, requires: 'quiet1', effect: 'Animals notice you from 40% less far away (total), and the propeller is nearly silent.' },
   { id: 'hull1',  group: 'Hull & drive',  name: 'Hull strengthener I',  price: 1500, effect: '+10 m maximum dive depth.' },
   { id: 'hull2',  group: 'Hull & drive',  name: 'Hull strengthener II', price: 5000, requires: 'hull1', effect: '+20 m maximum dive depth (total).' },
+  { id: 'heat',   group: 'Hull & drive',  name: 'Heat-resistant hull',  price: 6500, effect: 'Ceramic-coated plating: hot water near lava rifts and volcanoes hurts the hull about 85% less. (Vents are always safe to approach.)' },
   { id: 'strafe', group: 'Hull & drive',  name: 'Manoeuvring kit',      price: 3500, effect: 'Sideways thrusters: strafe left / right (Q / E, or the touch joystick).' },
   { id: 'redlight', group: 'Lights & lenses', name: 'Red-light filter', price: 3000, requires: 'lamp', effect: 'A fourth lamp mode: red light. Animals are not startled by it (white lamps mildly alarm shy animals at night within 15 m).' },
   { id: 'zoom2',  group: 'Lights & lenses', name: 'Zoom objective 2×',  price: 1200, effect: 'Viewfinder zoom: step to 2× (zoom button, mouse wheel, + / −).' },
   { id: 'zoom4',  group: 'Lights & lenses', name: 'Zoom objective 4×',  price: 4000, requires: 'zoom2', effect: 'Viewfinder zoom up to 4× for distant animals.' },
   { id: 'wide',   group: 'Lights & lenses', name: 'Wide-angle lens',    price: 6500, effect: 'Adds a 0.6× viewfinder step (about 86° field of view) for reefs and big animals up close.' },
+  { id: 'stab',   group: 'Lights & lenses', name: 'Optical image stabilizer', price: 7000, effect: 'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.' },
   { id: 'strobe', group: 'Lights & lenses', name: 'Strobe light',       price: 9000, effect: 'A toggle in the viewfinder: the shutter fires a bright flash that lights a dark shot (2 s to recharge).' },
   { id: 'hydro',  group: 'Instruments', name: 'Hydrophone',             price: 8000, effect: 'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.' },
   { id: 'sonar',  group: 'Instruments', name: 'Sonar ping',             price: 12000, effect: 'A ping button (12 s to recharge): a gentle ring sweeps out and a small radar shows animals and landmarks within 120 m for 6 s.' },
@@ -100,6 +102,7 @@ export class Fleet {
       zoomLevels: [...(h('wide') ? [0.6] : []), 1, ...(h('zoom2') ? [2] : []), ...(h('zoom4') ? [4] : [])],   // ascending; zoom4 without zoom2 is not buyable
       lateral: h('strafe'),
       noise: h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1,   // multiplies how far animals notice the sub
+      stabilizer: h('stab'), heatProof: h('heat'),
       redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'),
     };
   }

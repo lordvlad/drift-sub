@@ -76,10 +76,11 @@ export default {
     const { sub, terrain } = game;
     const k = terrain.heatAt(sub.pos);
     if (k > 0) {
-      sub.damage = Math.min(1, sub.damage + dt * 0.012 * k * sub.stats.fragility);
-      sub.hurtFlash = Math.max(sub.hurtFlash, 0.3 + 0.3 * k);
+      const proof = sub.stats.heatProof;   // heat-resistant hull: ~85% less damage, a muted flash
+      sub.damage = Math.min(1, sub.damage + dt * 0.012 * k * sub.stats.fragility * (proof ? 0.15 : 1));
+      sub.hurtFlash = Math.max(sub.hurtFlash, (0.3 + 0.3 * k) * (proof ? 0.3 : 1));
       said -= dt;
-      if (said <= 0) { game.say('the water is hot here — back off', 2600); said = 18; }
+      if (said <= 0) { game.say(proof ? 'the hot water barely touches the hull' : 'the water is hot here — back off', 2600); said = 18; }
     } else if (said > 0) said = Math.max(0, said - dt);
   },
 };
