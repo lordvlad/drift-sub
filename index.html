@@ -100,7 +100,15 @@
   body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
   #snapBtn:active { background: #ffd21f99; }
   body.touch #snapBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
-  body.vf #tools, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #fsBanner { display: none !important; }
+  #speedGauge { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); height: 172px; z-index: 4; display: flex; gap: 8px; align-items: stretch; pointer-events: none; text-shadow: 0 1px 6px #0008; font-variant-numeric: tabular-nums; }
+  body.touch #speedGauge { left: calc(max(22px, env(safe-area-inset-left)) + 68px + 14px); }
+  body.touch.lat #speedGauge { left: calc(max(22px, env(safe-area-inset-left)) + 172px + 14px); }
+  #sgTrack { position: relative; width: 14px; border-radius: 7px; border: 1px solid #ffffff66; background: linear-gradient(to top, #3fdc8a55 0%, #3fdc8a55 35%, #ffd21f55 55%, #ff5d4d66 100%); overflow: hidden; }
+  #sgTrack::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0 16px, #ffffff40 16px 17px); }
+  #sgFill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 6px; background: #3fdc8a; transition: background .25s; }
+  #sgText { display: flex; flex-direction: column; justify-content: flex-end; font-size: 12px; letter-spacing: .05em; line-height: 1.35; opacity: .85; white-space: nowrap; }
+  #sgText b { font-weight: 600; font-size: 13px; } #sgNoise { opacity: .7; }
+  body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #fsBanner { display: none !important; }
   body.vf #hint { bottom: auto; top: 20%; z-index: 7; }
   body.vf #touchui { display: none !important; }
   #hurt { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #ff1e1400 42%, #ff1e1433 70%, #e0140acc 100%); }
@@ -161,7 +169,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="hud"><div id="speed"></div></div>
+<div id="speedGauge" title=""><div id="sgTrack"><i id="sgFill"></i></div><div id="sgText"><b id="speed"></b><span id="sgNoise"></span></div></div>
 <div id="gauge"><div id="gHead"><span data-i18n>Units below sea level:</span> <b id="gNow">0m</b></div><div id="gLim"><span data-i18n>Max dive depth</span> <span id="gMax"></span></div>
   <div id="gRule"><div id="gDanger"></div><div id="gTicks"></div><div id="gMark"><span id="gVal"></span><i></i></div></div></div>
 <div id="tools"><button id="modeBtn" title="Switch between touch / keyboard+mouse controls"></button><button id="bookBtn" title="Encyclopedia"></button><button id="albumBtn" title="Snapshot album"></button><button id="timeBtn" title="Time of day (auto = your clock)"></button><button id="lampBtn" title="Headlights (F)" hidden></button><button id="waveBtn" title="Sea state"></button><button id="soundBtn"></button></div>
