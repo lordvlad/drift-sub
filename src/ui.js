@@ -1,5 +1,18 @@
 import { ib, registerIcons } from './icons.js';
+import { t } from './i18n.js';
 export { registerIcons };
+
+/**
+ * Translate the static English text of index.html: `data-i18n` (empty) = the element's own text is the key, `data-i18n="key"` = explicit key,
+ * `data-i18n-title|aria|alt="key"` = attribute translations. Runs once at start-up.
+ */
+export function localizeDom(root = document) {
+  for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n || el.textContent);
+  for (const [attr, name] of [['i18nTitle', 'title'], ['i18nAria', 'aria-label'], ['i18nAlt', 'alt']]) {
+    const sel = '[data-' + attr.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()) + ']';
+    for (const el of root.querySelectorAll(sel)) el.setAttribute(name, t(el.dataset[attr]));
+  }
+}
 
 let styleEl;
 /** Inject CSS from JS (features must not edit the big <style> in index.html). */
@@ -31,7 +44,7 @@ export function addPanel(id, title) {
 .fpanel h3{margin:18px 0 6px;font-weight:500;font-size:18px}.fpanel .muted{opacity:.65;font-size:12px}.fpanel .gold{color:#ffd21f}`);
   const root = document.createElement('div'); root.id = id; root.className = 'fpanel'; root.hidden = true;
   const bar = document.createElement('div'); bar.className = 'fbar';
-  const h = document.createElement('b'); h.textContent = title; const sp = document.createElement('span'); sp.className = 'sp';
+  const h = document.createElement('b'); h.textContent = t(title); const sp = document.createElement('span'); sp.className = 'sp';
   const x = document.createElement('button'); x.id = id + 'Close'; ib(x, 'close', 'Close'); x.classList.add('ib');
   bar.append(h, sp, x);
   const body = document.createElement('div'); body.className = 'fbody';

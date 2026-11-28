@@ -5,6 +5,7 @@
  * Rules are checked against the Photo-shot descriptor of a snapshot (`rec.shot`); missing fields never throw.
  */
 import { BESTIARY, FISH, SQUID } from '../species.js';
+import { t, nameOf } from '../i18n.js';
 
 export const CLIENTS = {
   aquarium: { name: 'Coral Cove Aquarium', lines: ['Our new tank needs a reference image.', 'The children keep asking about this one.', 'We are redesigning the main hall.', 'A calm, honest picture would do nicely.'] },
@@ -35,6 +36,38 @@ const HABITAT_SPECIAL = new Set(['vent', 'magma', 'volcano', 'cave', 'trench', '
 const PRED = new Set(['blacktip', 'greyreef', 'tiger', 'orca', 'giantsquid']);
 const PREY = new Set([...FISH, ...SQUID].map((s) => s.id));
 const spotOk = (s, min = 0.03) => (s.frac || 0) >= min;
+
+/**
+ * Commission texts with parameters are stored as a spec { key (English template = translation key), p (params, species params hold the
+ * English name), sp ({ param: speciesId } - resolved through the content tables), tr ([params translated on their own]) } so that
+ * they render in the language active at display time. `text` always holds the English rendering (used for de-duplication).
+ */
+const fillEn = (s, p) => s.replace(/\{(\w+)\}/g, (m, k) => (k in p ? String(p[k]) : m));
+export function specText(spec, loc = true) {
+  const p = { ...spec.p };
+  if (loc) {
+    for (const [k, id] of Object.entries(spec.sp || {})) p[k] = nameOf('fauna', id, p[k]);
+    for (const k of spec.tr || []) p[k] = t(p[k]);
+    return t(spec.key, p);
+  }
+  return fillEn(spec.key, p);
+}
+/** commissions saved before specs existed only carry the English text: recover the template from it */
+function legacySpec(text) {
+  let m;
+  if ((m = /^A school of at least (\d+) fish, sharp$/.exec(text))) return { key: 'A school of at least {n} fish, sharp', p: { n: m[1] } };
+  if ((m = /^A rare animal below (\d+) m$/.exec(text))) return { key: 'A rare animal below {depth} m', p: { depth: m[1] } };
+  if ((m = /^(Dolphins|Orcas): at least (\d+) together in one frame$/.exec(text))) return { key: `${m[1]}: at least {n} together in one frame`, p: { n: m[2] } };
+  if ((m = /^(An?) (.+?)( at dusk| at dawn| in the morning light)?, filling (a third|a quarter) of the frame$/.exec(text))) {
+    const sp = BESTIARY.find((s) => s.name === m[2]), ph = m[3] && m[3].trim();
+    const p = { art: m[1], species: m[2], frac: m[4], ...(ph ? { phase: ph } : {}) };
+    return { key: ph ? '{art} {species} {phase}, filling {frac} of the frame' : '{art} {species}, filling {frac} of the frame', p, sp: sp ? { species: sp.id } : {}, tr: ph ? ['phase', 'frac'] : ['frac'] };
+  }
+  return null;
+}
+/** display text of a commission in the active language (static texts are plain translation keys) */
+export const commissionText = (c) => { const spec = c.spec || legacySpec(c.text); return spec ? specText(spec) : t(c.text); };
+export const flavorText = (c) => t(c.flavor);
 
 /**
  * Does a snapshot descriptor satisfy a rule? Rule fields (all optional, all must hold):
@@ -88,11 +121,14 @@ const TEMPLATES = {
     const sp = wpick(accessible(ctx), (s) => (s.rare ? 0.3 + ctx.g : 1) * (ctx.found[s.id] ? 1.3 : 1) * (s.weight || 1) ** 0.3);
     if (!sp) return null;
     const big = sp.len && sp.len[0] > 10, frac = big ? 0.25 : 0.3;
-    const rule = { sp: sp.id, minFrac: frac, sharp: true }; let text = `${/^[aeiou]/i.test(sp.name) ? 'An' : 'A'} ${sp.name}`;
+    const rule = { sp: sp.id, minFrac: frac, sharp: true };
     const night = sp.glow || (sp.max >= 40 && sp.min >= 25);   // deep dwellers are fine whenever
-    if (!night && Math.random() < 0.5) { const [ph, label] = pickOne(when.filter((w) => w[0] !== 'night')); rule.phases = ph === 'evening' || ph === 'dawn' ? [ph] : [ph, 'day']; text += ' ' + label; }
-    text += `, filling ${frac >= 0.3 ? 'a third' : 'a quarter'} of the frame`;
-    return { text, rule, base: (sp.value || 10) * 1.4 + 12, d: clamp((sp.value || 10) / 400 + (rule.phases ? 0.25 : 0) + (sp.rare ? 0.2 : 0), 0, 1), clients: ['aquarium', 'magazine'] };
+    let ph = null;
+    if (!night && Math.random() < 0.5) { const [pid, label] = pickOne(when.filter((w) => w[0] !== 'night')); rule.phases = pid === 'evening' || pid === 'dawn' ? [pid] : [pid, 'day']; ph = label; }
+    const p = { art: /^[aeiou]/i.test(sp.name) ? 'An' : 'A', species: sp.name, frac: frac >= 0.3 ? 'a third' : 'a quarter' };
+    if (ph) p.phase = ph;
+    const spec = { key: ph ? '{art} {species} {phase}, filling {frac} of the frame' : '{art} {species}, filling {frac} of the frame', p, sp: { species: sp.id }, tr: ph ? ['phase', 'frac'] : ['frac'] };
+    return { spec, rule, base: (sp.value || 10) * 1.4 + 12, d: clamp((sp.value || 10) / 400 + (rule.phases ? 0.25 : 0) + (sp.rare ? 0.2 : 0), 0, 1), clients: ['aquarium', 'magazine'] };
   } },
   duo: { w: 1.6, make(ctx) {
     const hasLM = ctx.lm && lmList(ctx).includes('bigreef');
@@ -103,14 +139,14 @@ const TEMPLATES = {
   } },
   school: { w: 2, make(ctx) {
     const n = [20, 30, 40, 60][Math.min(3, Math.floor(ctx.g * 3.2 + Math.random() * 1.2))];
-    return { text: `A school of at least ${n} fish, sharp`, rule: { school: n, sharp: true }, base: 25 + n * 0.8, d: n / 90, clients: ['aquarium', 'magazine'] };
+    return { spec: { key: 'A school of at least {n} fish, sharp', p: { n } }, rule: { school: n, sharp: true }, base: 25 + n * 0.8, d: n / 90, clients: ['aquarium', 'magazine'] };
   } },
   rareDeep: { w: 1.6, make(ctx) {
     const rare = BESTIARY.filter((s) => s.rare && s.min + 2 <= ctx.maxDepth && !HABITAT_SPECIAL.has(s.habitat));
     let depth = clamp(r5(ctx.maxDepth * (0.5 + 0.25 * ctx.g)), 20, 70);
     while (depth > 15 && !rare.some((s) => s.max >= depth + 2 && s.min <= depth)) depth -= 5;
     if (depth < 15 || !rare.length) return null;
-    return { text: `A rare animal below ${depth} m`, rule: { rare: true, minDepth: depth }, base: 70 + depth, d: depth / 80 + 0.2, clients: ['station'] };
+    return { spec: { key: 'A rare animal below {depth} m', p: { depth } }, rule: { rare: true, minDepth: depth }, base: 70 + depth, d: depth / 80 + 0.2, clients: ['station'] };
   } },
   landmark: { w: 1.8, make(ctx) {
     if (!ctx.lm) return null;
@@ -127,7 +163,7 @@ const TEMPLATES = {
     const sp = pickOne(BESTIARY.filter((s) => (s.id === 'dolphin' || s.id === 'orca') && s.min + 2 <= ctx.maxDepth));
     if (!sp) return null;
     const n = sp.id === 'dolphin' ? 4 + Math.floor(ctx.g * 3) : 3;
-    return { text: `${sp.id === 'dolphin' ? 'Dolphins' : 'Orcas'}: at least ${n} together in one frame`, rule: { pod: { sp: sp.id, n }, sharp: true }, base: (sp.value || 100) * 1.2 + 20 * n, d: 0.5, clients: ['magazine', 'aquarium'] };
+    return { spec: { key: sp.id === 'dolphin' ? 'Dolphins: at least {n} together in one frame' : 'Orcas: at least {n} together in one frame', p: { n } }, rule: { pod: { sp: sp.id, n }, sharp: true }, base: (sp.value || 100) * 1.2 + 20 * n, d: 0.5, clients: ['magazine', 'aquarium'] };
   } },
   hunt: { w: 1, make() { return { text: 'A predator and its prey in one frame', rule: { predator: true, sharp: true }, base: 100, d: 0.55, clients: ['aquarium', 'station'] }; } },
   glow: { w: 0.9, make(ctx) {
@@ -146,10 +182,12 @@ export function generate(game, have = [], extra = {}) {
     const keys = Object.keys(TEMPLATES);
     const key = wpick(keys, (k) => TEMPLATES[k].w * (used.has(k) ? 0.05 : 1) * ((ctx.recent || []).includes(k) ? 0.5 : 1));
     const m = TEMPLATES[key].make(ctx);
-    if (!m || texts.has(m.text)) continue;
+    if (!m) continue;
+    const text = m.spec ? specText(m.spec, false) : m.text;
+    if (texts.has(text)) continue;
     const mult = 1.5 + 1.5 * clamp(m.d * 0.6 + ctx.g * 0.4, 0, 1);
     const client = pickOne(m.clients), now = Date.now();
-    return { id: now.toString(36) + Math.random().toString(36).slice(2, 6), kind: key, client, flavor: pickOne(CLIENTS[client].lines), text: m.text, rule: m.rule,
+    return { id: now.toString(36) + Math.random().toString(36).slice(2, 6), kind: key, client, flavor: pickOne(CLIENTS[client].lines), text, spec: m.spec, rule: m.rule,
       reward: Math.min(1500, Math.max(30, r5(m.base * mult))), created: now, exp: now + LIFETIME, status: 'open', once: m.once };
   }
   return null;

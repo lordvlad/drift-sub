@@ -1,6 +1,7 @@
 import { addStyle } from './ui.js';
 import { ib } from './icons.js';
-import { sections, enc, registerSection, esc, wikiUrl, showWikiImage } from './encyclopedia/api.js';
+import { sections, enc, registerSection, esc, wikiUrl, showWikiImage, pageOf, linkHtml, localizeWikiLinks } from './encyclopedia/api.js';
+import { t, locale, nameOf } from './i18n.js';
 
 addStyle(`#bGrid{grid-auto-rows:max-content}
 #bTabs{display:flex;gap:6px;padding:0 16px 8px;overflow-x:auto;overflow-y:hidden;flex:none;scrollbar-width:none;touch-action:pan-x;-webkit-overflow-scrolling:touch}
@@ -17,43 +18,45 @@ addStyle(`#bGrid{grid-auto-rows:max-content}
 class SectionView {
   constructor(def) { this.def = def; }
   get id() { return this.def.id; }
-  get title() { return this.def.title; }
+  get title() { return t(this.def.title); }
   get size() { return this.def.entries.length; }
   get count() { return enc.count(this.def.id); }
-  summary() { return `${this.count} / ${this.size} discovered`; }
-  pageLabel(i) { return `No. ${String(i + 1).padStart(2, '0')} / ${this.size}`; }
+  summary() { return t('{n} / {total} discovered', { n: this.count, total: this.size }); }
+  pageLabel(i) { return t('No. {n} / {total}', { n: String(i + 1).padStart(2, '0'), total: this.size }); }
   leave() {}
   escape() { return false; }
   renderGrid(grid, open) {
     grid.textContent = '';
     this.def.entries.forEach((e, i) => {
-      const f = enc.get(this.def.id, e.id), b = document.createElement('button');
+      const f = enc.get(this.def.id, e.id), b = document.createElement('button'), name = nameOf(this.def.id, e.id, e.name);
       b.className = 'bcard' + (f ? '' : ' locked');
-      b.innerHTML = `<span class="bno">${String(i + 1).padStart(2, '0')}</span>` + (f ? (f.img ? `<img alt="" src="${f.img}">` : '') + `<span class="bname">${esc(e.name)}</span>` : '<span class="bq">?</span>');
-      b.title = f ? e.name : `Page ${i + 1}: not yet found`;
+      b.innerHTML = `<span class="bno">${String(i + 1).padStart(2, '0')}</span>` + (f ? (f.img ? `<img alt="" src="${f.img}">` : '') + `<span class="bname">${esc(name)}</span>` : '<span class="bq">?</span>');
+      b.title = f ? name : t('Page {n}: not yet found', { n: i + 1 });
       b.addEventListener('click', () => open(i));
       grid.appendChild(b);
     });
   }
   renderPage(i, body, alive = () => true) {
-    const d = this.def, e = d.entries[i], f = enc.get(d.id, e.id), sh = e.sheet || {}, no = String(i + 1).padStart(2, '0');
+    const d = this.def, e = d.entries[i], f = enc.get(d.id, e.id), sh = e.sheet || {}, no = String(i + 1).padStart(2, '0'), p = pageOf(d.id, e.id, e, sh);
     if (!f) {
-      body.innerHTML = `<div class="blocked"><div class="bq big">?</div><h2>Page ${no} — undiscovered</h2>
-        <p>${esc(d.unlockText || 'Photograph this with the viewfinder to unlock its page.')}</p>${e.hint ? `<p class="bhint">${esc(e.hint)}</p>` : ''}</div>`;
+      body.innerHTML = `<div class="blocked"><div class="bq big">?</div><h2>${esc(t('Page {no} — undiscovered', { no }))}</h2>
+        <p>${esc(t(d.unlockText || 'Photograph this with the viewfinder to unlock its page.'))}</p>${p.hint ? `<p class="bhint">${esc(p.hint)}</p>` : ''}</div>`;
       return;
     }
-    const depth = Array.isArray(e.depth) ? `<span>Depth ${e.depth[0]}–${e.depth[1]} m</span>` : '';
-    const facts = (e.facts || []).map(([k, v]) => `<span><b>${esc(k)}</b>${esc(v)}</span>`).join('');
-    const links = [...(sh.wiki ? [['Wikipedia', wikiUrl(sh.wiki)]] : []), ...(sh.links || [])];
+    const depth = Array.isArray(e.depth) ? `<span>${esc(t('Depth {a}–{b} m', { a: e.depth[0], b: e.depth[1] }))}</span>` : '';
+    const facts = p.facts.filter(([k]) => !(Array.isArray(e.depth) && (k === 'Depth' || k === t('Depth')))).map(([k, v]) => `<span><b>${esc(k)}</b>${esc(v)}</span>`).join('');
+    const links = [...(sh.wiki ? [['Wikipedia', wikiUrl(sh.wiki), true]] : []), ...(sh.links || [])];
+    const wikiLink = `<a target="_blank" rel="noopener" href="${wikiUrl(sh.wiki || '')}">${esc(t('Wikipedia / Wikimedia Commons'))}</a>`;
     body.innerHTML = `
-      <h2>${esc(e.name)}</h2>${e.sci ? `<div class="bsci">${esc(e.sci)}</div>` : '<div class="bsci"></div>'}
-      <div class="bfacts">${depth}${facts}<span>First photographed ${new Date(f.t).toLocaleDateString()}</span></div>
-      <div class="bimgs${sh.wiki ? '' : ' one'}"><figure>${f.img ? `<img alt="Your snapshot" src="${f.img}">` : '<div class="bmissing">Your snapshot could not be kept (device storage is full)</div>'}<figcaption>Your snapshot</figcaption></figure>
-        ${sh.wiki ? `<figure><div class="bweb"><span>loading…</span></div><figcaption>Photo via <a target="_blank" rel="noopener" href="${wikiUrl(sh.wiki)}">Wikipedia / Wikimedia Commons</a></figcaption></figure>` : ''}</div>
-      ${(sh.text || []).map((p) => `<p>${esc(p)}</p>`).join('')}
-      ${sh.fun ? `<div class="bfun"><b>Fun fact</b> ${esc(sh.fun)}</div>` : ''}
-      ${links.length ? `<div class="blinks">${links.map(([label, url]) => `<a target="_blank" rel="noopener" href="${esc(url)}">${esc(label)} ↗</a>`).join('')}</div>` : ''}`;
-    if (sh.wiki) showWikiImage(body.querySelector('.bweb'), sh.wiki, e.name, alive);
+      <h2>${esc(p.name)}</h2>${p.sci ? `<div class="bsci">${esc(p.sci)}</div>` : '<div class="bsci"></div>'}
+      <div class="bfacts">${depth}${facts}<span>${esc(t('First photographed {date}', { date: new Date(f.t).toLocaleDateString(locale()) }))}</span></div>
+      <div class="bimgs${sh.wiki ? '' : ' one'}"><figure>${f.img ? `<img alt="${esc(t('Your snapshot'))}" src="${f.img}">` : `<div class="bmissing">${esc(t('Your snapshot could not be kept (device storage is full)'))}</div>`}<figcaption>${esc(t('Your snapshot'))}</figcaption></figure>
+        ${sh.wiki ? `<figure><div class="bweb"><span>${esc(t('loading…'))}</span></div><figcaption>${t('Photo via {link}', { link: wikiLink })}</figcaption></figure>` : ''}</div>
+      ${p.text.map((q) => `<p>${esc(q)}</p>`).join('')}
+      ${p.fun ? `<div class="bfun"><b>${esc(t('Fun fact'))}</b> ${esc(p.fun)}</div>` : ''}
+      ${links.length ? `<div class="blinks">${links.map(([label, url, main]) => linkHtml(label, url, main)).join('')}</div>` : ''}`;
+    if (sh.wiki) showWikiImage(body.querySelector('.bweb'), sh.wiki, p.name, alive);
+    localizeWikiLinks(body, alive);
   }
 }
 

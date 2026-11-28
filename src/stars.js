@@ -1,4 +1,5 @@
 import { FISH, SQUID, SHARKS, MANTAS, DOLPHINS, ORCAS, GIANT_SQUID, WHALES } from './species.js';
+import { t } from './i18n.js';
 
 /**
  * Bestiary star rules. A page holds 1-3 stars:
@@ -75,7 +76,7 @@ const RULE_LIST = (id, cls) => {
 /** Species-class hint for the ★★★ condition (kept vague on purpose). */
 export function thirdStarHint(sp) {
   const cls = classOf(sp), l = RULE_LIST(sp.id, cls);
-  return (RULES[sp.id] || CLASS_RULES[cls] || (sp.glow || sp.biolum ? GLOW : null) || l[l.length - 1]).hint || 'something special?';
+  return t((RULES[sp.id] || CLASS_RULES[cls] || (sp.glow || sp.biolum ? GLOW : null) || l[l.length - 1]).hint || 'something special?');
 }
 
 /**

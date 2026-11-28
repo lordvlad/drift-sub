@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 import { collectContacts, relBearing } from './equipment-contacts.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -51,7 +52,7 @@ export class HydrophoneHud {
     c.strokeStyle = 'rgba(223,246,255,.5)'; c.lineWidth = 1;
     for (const u of [-1, -0.5, 0, 0.5, 1]) { const x = ax(u), y = ay(u), l = u === 0 ? 7 : 4; c.beginPath(); c.moveTo(x, y - 2); c.lineTo(x, y - 2 - l); c.stroke(); }
     c.fillStyle = 'rgba(223,246,255,.55)'; c.font = '9px system-ui, sans-serif'; c.textAlign = 'center';
-    c.fillText('ahead', W / 2, ay(0) - 12); c.fillText('behind', ax(-1) + 8, ay(-1) - 8); c.fillText('behind', ax(1) - 8, ay(1) - 8);
+    c.fillText(t('ahead'), W / 2, ay(0) - 12); c.fillText(t('behind'), ax(-1) + 8, ay(-1) - 8); c.fillText(t('behind'), ax(1) - 8, ay(1) - 8);
     let nearest = null, nd = 1e9;
     for (const n of this.contacts) {
       const dx = n.x - sub.pos.x, dy = n.y - sub.pos.y, dz = n.z - sub.pos.z, d = Math.hypot(dx, dy, dz);
@@ -64,7 +65,7 @@ export class HydrophoneHud {
       if (d < nd) { nd = d; nearest = n; }
     }
     c.textAlign = 'center'; c.font = '11px system-ui, sans-serif'; c.fillStyle = 'rgba(223,246,255,.85)';
-    c.fillText(nearest ? `${nearest.name}${nearest.count > 1 ? ' ×' + nearest.count : ''} · ${Math.round(nd)} m` : 'listening…', W / 2, H - 6);
+    c.fillText(nearest ? `${nearest.name}${nearest.count > 1 ? ' ×' + nearest.count : ''} · ${Math.round(nd)}\u00a0m` : t('listening…'), W / 2, H - 6);
   }
 }
 
@@ -98,8 +99,8 @@ export class Sonar {
     this.ring.position.set(s.pos.x, s.pos.y, s.pos.z); this.ring.rotation.y = Math.atan2(s.fwd.x, s.fwd.z); this.ring.scale.setScalar(1); this.ring.visible = true;
     const rank = (c) => (c.kind === 'landmark' || c.big ? 0 : c.kind === 'school' ? 2 : 1);   // landmarks and big animals first, fish schools last
     this.cap.textContent = this.contacts.length
-      ? [...this.contacts].sort((a, b) => rank(a) - rank(b) || a.d - b.d).slice(0, 3).map((c) => `${c.kind === 'landmark' ? LANDMARK[c.name] || c.name : c.name}${c.count > 1 ? ' ×' + c.count : ''} · ${Math.round(c.d)} m`).join('\n')
-      : 'quiet water';
+      ? [...this.contacts].sort((a, b) => rank(a) - rank(b) || a.d - b.d).slice(0, 3).map((c) => `${c.kind === 'landmark' ? t(LANDMARK[c.name] || c.name) : c.name}${c.count > 1 ? ' ×' + c.count : ''} · ${Math.round(c.d)}\u00a0m`).join('\n')
+      : t('quiet water');
     this.wrap.hidden = false; this.wrap.style.opacity = 1;
     if (g.audio.ping) g.audio.ping(0, 0.1, 620, 1.4);
     return true;

@@ -3,13 +3,14 @@
  * Some items unlock with the sub's logbook level; most are bought with pearls (wallet.spend). Persisted in localStorage 'drift-wardrobe'.
  * Choices apply immediately to the in-game sub; the panel is a side sheet so the sub stays visible as a live preview.
  */
+import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
 import { SUBS } from '../fleet.js';
 import { levelOf } from './logbook.js';
 import { SLOTS, SLOT_NAMES, itemsFor, isDefault, priceFor } from './cosmetics.js';
 
 const KEY = 'drift-wardrobe';
-const fmt = (n) => n.toLocaleString('en-US');
+const fmt = (n) => n.toLocaleString(locale());
 const hex = (c) => '#' + (c ?? 0).toString(16).padStart(6, '0');
 
 let owned = {}, sel = {};   // owned[sub] = ['paint:mint', ...]; sel[sub] = { paint, lamp, prop } (item ids)
@@ -48,18 +49,18 @@ function buy(slot, sub, it) {
   const price = priceFor(sub, it.cost);
   if (!wallet.spend(price)) { game.toast('not enough pearls'); return; }
   (owned[sub] ||= []).push(keyOf(slot, it)); equip(slot, sub, it);
-  game.toast(`${it.name} fitted · ◎ ${fmt(price)}`); render();
+  game.toast(t('{item} fitted · ◎ {price}', { item: t(it.name), price: fmt(price) })); render();
 }
 
 function render() {
   const sub = game.fleet.active, body = panel.body, scroll = body.scrollTop, lv = levelOf(sub);
   body.textContent = '';
   const head = document.createElement('div'); head.className = 'wd-head';
-  head.innerHTML = `<div><b>${SUBS[sub].name}</b><div class="muted">logbook level ${lv} · looks only, no effect on performance</div></div><span class="gold">◎ ${fmt(wallet.n)}</span>`;
+  head.innerHTML = `<div><b>${SUBS[sub].name}</b><div class="muted">${t('logbook level {n} · looks only, no effect on performance', { n: lv })}</div></div><span class="gold">◎ ${fmt(wallet.n)}</span>`;
   body.appendChild(head);
   for (const slot of SLOTS) {
-    const h = document.createElement('h3'); h.textContent = SLOT_NAMES[slot]; body.appendChild(h);
-    if (slot === 'lamp' && !game.fleet.has('lamp')) { const n = document.createElement('div'); n.className = 'muted'; n.textContent = 'Headlights are not fitted yet (shop). Colours show once they are.'; body.appendChild(n); }
+    const h = document.createElement('h3'); h.textContent = t(SLOT_NAMES[slot]); body.appendChild(h);
+    if (slot === 'lamp' && !game.fleet.has('lamp')) { const n = document.createElement('div'); n.className = 'muted'; n.textContent = t('Headlights are not fitted yet (shop). Colours show once they are.'); body.appendChild(n); }
     const grid = document.createElement('div'); grid.className = 'wd-grid';
     const cur = chosen(slot, sub);
     for (const it of itemsFor(slot, sub)) {
@@ -67,12 +68,12 @@ function render() {
       const sw = document.createElement('div'); sw.className = 'wd-sw';
       if (slot === 'paint') sw.innerHTML = [it.base, it.trim ?? it.base, it.accent].map((c) => `<i style="background:${hex(c)}"></i>`).join('');
       else sw.innerHTML = it.color == null ? `<i class="def"></i>` : `<i style="background:${hex(it.color)}"></i>`;
-      const nm = document.createElement('div'); nm.className = 'wd-name'; nm.textContent = it.name;
+      const nm = document.createElement('div'); nm.className = 'wd-name'; nm.textContent = t(it.name);
       const act = document.createElement('button');
-      if (it === cur) { act.textContent = 'Fitted'; act.disabled = true; }
-      else if (st === 'free' || st === 'owned') { act.textContent = 'Fit'; act.addEventListener('click', () => { equip(slot, sub, it); render(); }); }
+      if (it === cur) { act.textContent = t('Fitted'); act.disabled = true; }
+      else if (st === 'free' || st === 'owned') { act.textContent = t('Fit'); act.addEventListener('click', () => { equip(slot, sub, it); render(); }); }
       else if (st === 'buy') { const p = priceFor(sub, it.cost); act.textContent = `◎ ${fmt(p)}`; act.classList.add('primary'); act.disabled = wallet.n < p; act.addEventListener('click', () => buy(slot, sub, it)); }
-      else { act.textContent = `Level ${it.level}`; act.disabled = true; }
+      else { act.textContent = t('Level {n}', { n: it.level }); act.disabled = true; }
       card.append(sw, nm, act); grid.appendChild(card);
     }
     body.appendChild(grid);

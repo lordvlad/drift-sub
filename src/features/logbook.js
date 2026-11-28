@@ -2,9 +2,10 @@
  * Submarine logbook: per-sub distance, dives, time submerged and snapshots; slow levels 1..10 that unlock tiny handling
  * tweaks (never more than +15% per stat) and cosmetics (see cosmetics.js). Persisted in localStorage 'drift-logbook'.
  */
+import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
 import { SUBS } from '../fleet.js';
-import { atLevel, SLOT_NAMES } from './cosmetics.js';
+import { atLevel } from './cosmetics.js';
 
 const KEY = 'drift-logbook';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -17,7 +18,13 @@ export const TWEAKS = {
   2: { turn: 3 }, 3: { repair: 4 }, 4: { bump: 4 }, 5: { thrust: 3 }, 6: { turn: 4 }, 7: { bump: 4, repair: 4 },
   8: { thrust: 4 }, 9: { turn: 5, repair: 5 }, 10: { bump: 4, thrust: 4 },
 };
-const TWEAK_TEXT = { turn: (p) => `Tighter turning +${p}%`, thrust: (p) => `Thrust efficiency +${p}%`, bump: (p) => `Softer hull bumps −${p}% damage`, repair: (p) => `Self-repair +${p}% faster` };
+const TWEAK_TEXT = { turn: (p) => t('Tighter turning +{p}%', { p }), thrust: (p) => t('Thrust efficiency +{p}%', { p }), bump: (p) => t('Softer hull bumps −{p}% damage', { p }), repair: (p) => t('Self-repair +{p}% faster', { p }) };
+/** [buyable text, unlocked text] per cosmetic slot (English templates are the translation keys) */
+const SLOT_TEXT = {
+  paint: ['{item} paint scheme can be bought in the wardrobe', '{item} paint scheme unlocked'],
+  lamp: ['{item} headlight beam can be bought in the wardrobe', '{item} headlight beam unlocked'],
+  prop: ['{item} propeller blades can be bought in the wardrobe', '{item} propeller blades unlocked'],
+};
 
 const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1 });
 let data = {};
@@ -51,14 +58,15 @@ export function tweaksFor(level) {
 export function unlocksAt(sub, level) {
   const out = [];
   for (const [k, p] of Object.entries(TWEAKS[level] || {})) out.push(TWEAK_TEXT[k](p));
-  for (const { slot, item } of atLevel(sub, level)) out.push(item.cost ? `${item.name} ${SLOT_NAMES[slot].toLowerCase()} can be bought in the wardrobe` : `${item.name} ${SLOT_NAMES[slot].toLowerCase()} unlocked`);
+  for (const { slot, item } of atLevel(sub, level)) out.push(t(SLOT_TEXT[slot][item.cost ? 0 : 1], { item: t(item.name) }));
   return out;
 }
 
 registerIcons({ logbook: 'M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z M5 18a2 2 0 0 1 2-2h12 M12 6.4a1 1 0 1 0 .01 0 M12 7.6V13 M9.8 9.4h4.4 M9.2 11.8c.5 1.3 1.5 1.9 2.8 1.9s2.3-.6 2.8-1.9' });
 
-const fmtDist = (m) => m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m) + ' m';
-const fmtTime = (s) => { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min` : `${m} min`; };
+const nbsp = '\u00a0';
+const fmtDist = (m) => m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm';
+const fmtTime = (s) => { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}${nbsp}h ${String(m % 60).padStart(2, '0')}${nbsp}min` : `${m}${nbsp}min`; };
 
 let game, panel, shown = null, lastPos = null, lastSub = null, ex = null, saveT = 0, checkT = 0, renderT = 0;
 const started = () => document.getElementById('intro')?.classList.contains('gone');
@@ -76,8 +84,8 @@ function checkLevel(announce = true) {
   if (l === s.lvl) return;
   const up = l > s.lvl, from = s.lvl; s.lvl = l; applyTweaks(); save();
   if (up && announce) {
-    const extra = []; for (let k = from + 1; k <= l; k++) for (const u of atLevel(id, k)) if (!u.item.cost) extra.push(u.item.name.toLowerCase() + ' ' + (u.slot === 'paint' ? 'paint' : u.slot === 'lamp' ? 'beam' : 'blades'));
-    game.say(`logbook: ${SUBS[id].name} level ${l}${extra.length ? ' · ' + extra.join(', ') + ' unlocked' : ''}`, 4200);
+    const extra = []; for (let k = from + 1; k <= l; k++) for (const u of atLevel(id, k)) if (!u.item.cost) extra.push(t(u.slot === 'paint' ? '{item} paint' : u.slot === 'lamp' ? '{item} beam' : '{item} blades', { item: t(u.item.name) }));
+    game.say(extra.length ? t('logbook: {sub} level {level} · {items} unlocked', { sub: SUBS[id].name, level: l, items: extra.join(', ') }) : t('logbook: {sub} level {level}', { sub: SUBS[id].name, level: l }), 4200);
   }
   if (panel && panel.isOpen) render();
 }
@@ -116,22 +124,22 @@ function render() {
   }
   body.appendChild(tabs);
   const id = shown, s = rec(id), inf = info(id);
-  const h = document.createElement('h3'); h.innerHTML = `${SUBS[id].name} <span class="gold">level ${inf.level}</span>${inf.level >= MAX_LEVEL ? ' · full logbook' : ''}`; body.appendChild(h);
+  const h = document.createElement('h3'); h.innerHTML = `${SUBS[id].name} <span class="gold">${t('level {n}', { n: inf.level })}</span>${inf.level >= MAX_LEVEL ? ' · ' + t('full logbook') : ''}`; body.appendChild(h);
   const bar = document.createElement('div'); bar.className = 'lb-bar'; const fill = document.createElement('i'); fill.style.width = (inf.frac * 100).toFixed(1) + '%'; bar.appendChild(fill); body.appendChild(bar);
   const grid = document.createElement('div'); grid.className = 'lb-stats';
   const cell = (k, v) => { const d = document.createElement('div'); d.innerHTML = `<span class="muted">${k}</span><b>${v}</b>`; grid.appendChild(d); };
-  cell('Distance travelled', fmtDist(s.dist)); cell('Time submerged', fmtTime(s.time)); cell('Deepest dive', s.maxDepth.toFixed(0) + ' m'); cell('Dives', s.dives);
-  cell('Dives below 30 m', s.d30); cell('Dives below 60 m', s.d60); cell('Dives below 90 m', s.d90); cell('Snapshots taken', s.shots);
+  cell(t('Distance travelled'), fmtDist(s.dist)); cell(t('Time submerged'), fmtTime(s.time)); cell(t('Deepest dive'), s.maxDepth.toFixed(0) + nbsp + 'm'); cell(t('Dives'), s.dives);
+  cell(t('Dives below 30 m'), s.d30); cell(t('Dives below 60 m'), s.d60); cell(t('Dives below 90 m'), s.d90); cell(t('Snapshots taken'), s.shots);
   body.appendChild(grid);
-  const h2 = document.createElement('h3'); h2.textContent = 'Levels'; body.appendChild(h2);
+  const h2 = document.createElement('h3'); h2.textContent = t('Levels'); body.appendChild(h2);
   const list = document.createElement('div'); list.className = 'lb-levels';
   for (let l = 2; l <= MAX_LEVEL; l++) {
     const row = document.createElement('div'); row.className = 'lb-row' + (inf.level >= l ? ' got' : '');
-    const n = document.createElement('b'); n.textContent = l; const t = document.createElement('span'); t.innerHTML = unlocksAt(id, l).map((x) => `<div>${x}</div>`).join('');
-    row.append(n, t); list.appendChild(row);
+    const n = document.createElement('b'); n.textContent = l; const tx = document.createElement('span'); tx.innerHTML = unlocksAt(id, l).map((x) => `<div>${x}</div>`).join('');
+    row.append(n, tx); list.appendChild(row);
   }
   body.appendChild(list);
-  const note = document.createElement('p'); note.className = 'muted'; note.textContent = 'Each submarine keeps its own log. Levels come slowly with distance, depth, time at sea and snapshots; they never cost anything and only grant small handling refinements and paint.'; body.appendChild(note);
+  const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Each submarine keeps its own log. Levels come slowly with distance, depth, time at sea and snapshots; they never cost anything and only grant small handling refinements and paint.'); body.appendChild(note);
   body.scrollTop = scroll;
 }
 

@@ -1,5 +1,6 @@
 import { addStyle, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
+import { t, LANGS, lang, setLang } from '../i18n.js';
 
 /** Title-screen extras: a heart button (PayPal donation, SDK loaded only on demand) and a link to the source repository. */
 const REPO = 'https://github.com/lordvlad/drift-sub';
@@ -23,23 +24,34 @@ export default {
 #donate h2{margin:6px 0 8px;font-weight:500;font-size:22px}#donate p{margin:6px 0;opacity:.85}
 #donate .big{width:54px;height:54px;color:#ff7aa8;margin:0 auto}
 #donate #donateX{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;background:#ffffff1a;border:1px solid #9fe3ff33;color:#dff6ff;cursor:pointer;display:grid;place-items:center;padding:0}
-#donate #donateNote{font-weight:600}#donate a{color:#9fe3ff}#donatePay{margin-top:12px;min-height:50px}`);
+#donate #donateNote{font-weight:600}#donate a{color:#9fe3ff}#donatePay{margin-top:12px;min-height:50px}
+#introLang{display:flex;gap:8px;justify-content:center;margin-top:2px}
+#introLang button{font:inherit;font-size:12px;letter-spacing:.06em;color:#dff6ff;background:#ffffff14;border:1px solid #ffffff33;border-radius:999px;padding:6px 15px;cursor:pointer}
+#introLang button:hover{background:#ffffff2c}
+#introLang button[aria-pressed=true]{background:#ffd21f;color:#06222f;border-color:#ffd21f;cursor:default}`);
     const intro = document.getElementById('intro'); if (!intro) return;
     const row = document.createElement('div'); row.id = 'introLinks';
     const heart = document.createElement('button'); heart.id = 'heartBtn'; ib(heart, 'heart', 'Support Drift with a donation');
     const gh = document.createElement('a'); gh.className = 'ib'; gh.href = REPO; gh.target = '_blank'; gh.rel = 'noopener'; ib(gh, 'github', 'Source code on GitHub');
     row.append(heart, gh); intro.appendChild(row);
+    // language selector (native names); switching persists the choice and reloads the page (src/i18n.js)
+    const langRow = document.createElement('div'); langRow.id = 'introLang'; langRow.setAttribute('role', 'group'); langRow.setAttribute('aria-label', t('Language'));
+    for (const l of LANGS) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = l.native; b.lang = l.code; b.dataset.lang = l.code; b.setAttribute('aria-pressed', String(l.code === lang()));
+      b.addEventListener('click', () => { if (l.code !== lang()) setLang(l.code); }); langRow.appendChild(b);
+    }
+    intro.insertBefore(langRow, row);
 
     const box = document.createElement('div'); box.id = 'donate'; box.hidden = true;
-    box.innerHTML = `<div class="card"><button id="donateX" aria-label="Close"></button>
+    box.innerHTML = `<div class="card"><button id="donateX" aria-label="${t('Close')}"></button>
       <svg class="big" viewBox="0 0 24 24" fill="#ff7aa8" stroke="#ff7aa8" stroke-width="1.6" stroke-linejoin="round"><path d="${'M12 20.5C5 15.5 3 12 3 8.6 3 6 5 4 7.5 4c1.8 0 3.4 1 4.5 2.6C13.1 5 14.7 4 16.5 4 19 4 21 6 21 8.6c0 3.4-2 6.9-9 11.9z'}"/></svg>
-      <h2>Thank you for diving</h2>
-      <p>Drift is free, has no ads and no tracking. If it made a quiet moment brighter, you can chip in a little for its upkeep. Nothing in the game depends on it.</p>
+      <h2>${t('Thank you for diving')}</h2>
+      <p>${t('Drift is free, has no ads and no tracking. If it made a quiet moment brighter, you can chip in a little for its upkeep. Nothing in the game depends on it.')}</p>
       <div id="donatePay"><div id="paypal-container-${BTN_ID}"></div></div><p id="donateNote" hidden></p>
-      <p class="muted" style="font-size:12px">Payment is handled by PayPal in a separate window; the PayPal script only loads when you open this. Source code: <a href="${REPO}" target="_blank" rel="noopener">${REPO.replace('https://', '')}</a></p></div>`;
+      <p class="muted" style="font-size:12px">${t('Payment is handled by PayPal in a separate window; the PayPal script only loads when you open this. Source code: {link}', { link: `<a href="${REPO}" target="_blank" rel="noopener">${REPO.replace('https://', '')}</a>` })}</p></div>`;
     document.body.appendChild(box);
     ib(box.querySelector('#donateX'), 'close', 'Close');
-    const note = (t) => { const n = box.querySelector('#donateNote'); n.textContent = t; n.hidden = !t; };
+    const note = (msg) => { const n = box.querySelector('#donateNote'); n.textContent = msg ? t(msg) : ''; n.hidden = !msg; };
     let state = 'idle';
     function load() {
       if (state !== 'idle') return;

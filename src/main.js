@@ -1,3 +1,4 @@
+import './locales/de/index.js';   // German dictionaries: must be registered before any module builds its text
 import * as THREE from 'three';
 import { createField } from './world.js';
 import { buildTemplates } from './templates.js';
@@ -20,7 +21,8 @@ import { ib, svg } from './icons.js';
 import { Bestiary } from './bestiary.js';
 import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
-import { addStyle } from './ui.js';
+import { addStyle, localizeDom } from './ui.js';
+import { t as tr, nameOf, locale } from './i18n.js';
 import { FEATURES } from './features.js';
 import './groups/deep.js';   // dark-sea species (registers bestiary pages at import time)
 import './groups/pelagic.js';   // open-ocean and cave / wreck species (registers bestiary pages at import time)
@@ -29,6 +31,8 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const seed = params.has('seed') ? Number(params.get('seed')) | 0 : (Math.random() * 1e9) | 0;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const nf1 = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });   // decimal comma in German
+localizeDom(); document.title = tr('Drift — a quiet submarine');   // static text of index.html
 
 // ---------- renderer / scene ----------
 const canvas = $('view');
@@ -63,8 +67,9 @@ const quality = matchMedia('(pointer: coarse)').matches ? 0.7 : 1;
 const fauna = new Fauna(scene, field, quality);
 const audio = new Audio();
 const weather = new Weather(() => {
-  const auto = weather.mode === 'auto', st = weather.status;
-  ib($('waveBtn'), weather.state, auto ? `Waves: auto — ${weather.state}${st === 'locating' ? ' (locating…)' : st === 'unavailable' ? ' (drifting, no weather data)' : ` (${st})`}. Click to override` : `Waves: ${weather.state}. Click to change`);
+  const auto = weather.mode === 'auto', st = weather.status, sn = tr(weather.state);
+  const extra = st === 'locating' ? ` (${tr('locating…')})` : st === 'unavailable' ? ` (${tr('drifting, no weather data')})` : ` (${st === 'idle' ? tr('idle') : st})`;
+  ib($('waveBtn'), weather.state, auto ? tr('Waves: auto — {state}{extra}. Click to override', { state: sn, extra }) : tr('Waves: {state}. Click to change', { state: sn }));
 });
 
 const [sx, sz] = field.findStart();
@@ -78,46 +83,53 @@ const ui = {
   joy: $('joy'), knob: $('knob'), btnUp: $('btnUp'), btnDown: $('btnDown'),
   applyMode(mode, touch) {
     document.body.classList.toggle('touch', touch);
-    ib($('modeBtn'), touch ? 'touch' : 'keys', 'Controls: ' + (mode === 'auto' ? `auto (${touch ? 'touch' : 'keyboard + mouse'})` : mode === 'touch' ? 'touch' : 'keyboard + mouse') + '. Click to switch');
+    ib($('modeBtn'), touch ? 'touch' : 'keys', tr('Controls: {mode}. Click to switch', { mode: ctlName(mode, touch) }));
     setIntroText(touch);
   },
 };
 const input = new Input(canvas, ui);
+/** keyboard / touch / auto, translated */
+function ctlName(mode, touch) { const k = (x) => x ? tr('touch') : tr('keyboard + mouse'); return mode === 'auto' ? tr('auto ({state})', { state: k(touch) }) : k(mode === 'touch'); }
+function kbd(...ks) { return ks.map((k) => `<kbd>${tr(k)}</kbd>`).join(' '); }
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 function setIntroText(touch) {
-  $('vfHint').textContent = touch ? 'drag to aim' : 'mouse / A D to aim · Space or Enter to shoot · Esc to exit' + (fst.zoomLevels.length > 1 ? ' · wheel or + − to zoom' : '');
+  const zoomable = fst.zoomLevels.length > 1, chip = (txt, ...ks) => `<span style="white-space:nowrap">${tr(txt, { keys: kbd(...ks) })}</span>`;
+  $('vfHint').textContent = touch ? tr('drag to aim') : zoomable ? tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit · wheel or + − to zoom') : tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit');
   $('introText').innerHTML = touch
-    ? `Left ${fst.lateral ? 'joystick: thrust forward &amp; reverse, strafe sideways' : 'lever: thrust forward &amp; reverse'}.<br>Drag anywhere else to steer left, right, up, down.<br>▲ ▼ rise and dive. The cart button is the shop. Nothing to find, nowhere to be.`
-    : `<kbd>W</kbd> <kbd>S</kbd> thrust &nbsp; <kbd>A</kbd> <kbd>D</kbd> turn &nbsp; mouse to steer<br><kbd>Space</kbd> rise &nbsp; <kbd>C</kbd> dive &nbsp; <kbd>Shift</kbd> burst &nbsp; ${fst.lateral ? '<kbd>Q</kbd> <kbd>E</kbd> strafe &nbsp; ' : ''}${fst.hasLamp ? '<kbd>F</kbd> lamps &nbsp; ' : ''}<kbd>P</kbd> camera<br>Click to capture the mouse. Esc releases it. The cart button is the shop. Nothing to find, nowhere to be.`;
+    ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The cart button is the shop. Nothing to find, nowhere to be.')].map(esc).join('<br>')
+    : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
+      [chip('{keys} rise', 'Space'), chip('{keys} dive', 'C'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'F'), chip('{keys} camera', 'P')].filter(Boolean).join(' &nbsp; '),
+      esc(tr('Click to capture the mouse. Esc releases it. The cart button is the shop. Nothing to find, nowhere to be.'))].join('<br>');
 }
-$('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(`controls: ${modeLabel()}`); e.currentTarget.blur(); });
+$('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(tr('controls: {mode}', { mode: modeLabel() })); e.currentTarget.blur(); });
 // toggle feedback goes to the same quiet line as the other calming notes
 let sayT = 0;
-function say(msg, ms = 2600) { const h = $('hint'); h.textContent = msg; h.classList.add('fast', 'show'); clearTimeout(sayT); sayT = setTimeout(() => { h.classList.remove('show'); setTimeout(() => h.classList.remove('fast'), 300); }, ms); }
-const modeLabel = () => input.mode === 'auto' ? `auto (${input.touchUI ? 'touch' : 'keyboard + mouse'})` : input.mode === 'touch' ? 'touch' : 'keyboard + mouse';
-const waveLabel = () => weather.mode === 'auto' ? `auto (${weather.state})` : weather.mode;
-const timeLabel = () => daylight.mode === 'auto' ? `auto (${daylight.phase})` : daylight.mode;
-const soundIcon = () => ib($('soundBtn'), audio.muted ? 'soundOff' : 'soundOn', 'Sound: ' + (audio.muted ? 'off' : 'on'));
+function say(msg, ms = 2600) { const h = $('hint'); h.textContent = tr(msg); h.classList.add('fast', 'show'); clearTimeout(sayT); sayT = setTimeout(() => { h.classList.remove('show'); setTimeout(() => h.classList.remove('fast'), 300); }, ms); }
+const modeLabel = () => ctlName(input.mode, input.touchUI);
+const waveLabel = () => weather.mode === 'auto' ? tr('auto ({state})', { state: tr(weather.state) }) : tr(weather.mode);
+const timeLabel = () => daylight.mode === 'auto' ? tr('auto ({state})', { state: tr(daylight.phase) }) : tr(daylight.mode);
+const soundIcon = () => ib($('soundBtn'), audio.muted ? 'soundOff' : 'soundOn', audio.muted ? 'Sound: off' : 'Sound: on');
 soundIcon();
-$('soundBtn').addEventListener('click', (e) => { audio.setMuted(!audio.muted); soundIcon(); say(`sound ${audio.muted ? 'off' : 'on'}`); e.currentTarget.blur(); });
-$('waveBtn').addEventListener('click', (e) => { weather.cycle(); say(`waves ${waveLabel()}`); e.currentTarget.blur(); });
+$('soundBtn').addEventListener('click', (e) => { audio.setMuted(!audio.muted); soundIcon(); say(audio.muted ? 'sound off' : 'sound on'); e.currentTarget.blur(); });
+$('waveBtn').addEventListener('click', (e) => { weather.cycle(); say(tr('waves {state}', { state: waveLabel() })); e.currentTarget.blur(); });
 weather.onChange();
-const daylight = new Daylight(() => { const ph = daylight.phase; ib($('timeBtn'), { night: 'moon', dawn: 'sunrise', morning: 'sunrise', day: 'sun', evening: 'sunset' }[ph], daylight.mode === 'auto' ? `Time: auto (${ph}, your clock). Click to override` : `Time: ${daylight.mode}. Click to change`); });
+const daylight = new Daylight(() => { const ph = daylight.phase; ib($('timeBtn'), { night: 'moon', dawn: 'sunrise', morning: 'sunrise', day: 'sun', evening: 'sunset' }[ph], daylight.mode === 'auto' ? tr('Time: auto ({phase}, your clock). Click to override', { phase: tr(ph) }) : tr('Time: {mode}. Click to change', { mode: tr(daylight.mode) })); });
 daylight.onChange();
 let lampMode = 'auto', lampLevel = 0;
 const lampModes = () => fst.redLight ? ['auto', 'on', 'red', 'off'] : ['auto', 'on', 'off'];   // red-light filter adds a mode (equipment feature)
-const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lampMode === 'on' ? 'lampOn' : lampMode === 'red' ? 'lampRed' : lampMode === 'off' ? 'lampOff' : 'lamp', `Lamps: ${lampMode} (F)`); };
-const cycleLamps = () => { if (!fst.hasLamp) return; const m = lampModes(); lampMode = m[(m.indexOf(lampMode) + 1) % m.length]; lampLabel(); say(`lamps ${lampMode}`); };
+const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lampMode === 'on' ? 'lampOn' : lampMode === 'red' ? 'lampRed' : lampMode === 'off' ? 'lampOff' : 'lamp', tr('Lamps: {mode} (F)', { mode: tr(lampMode) })); };
+const cycleLamps = () => { if (!fst.hasLamp) return; const m = lampModes(); lampMode = m[(m.indexOf(lampMode) + 1) % m.length]; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); };
 lampLabel();
-$('timeBtn').addEventListener('click', (e) => { daylight.cycle(); say(`time ${timeLabel()}`); e.currentTarget.blur(); });
+$('timeBtn').addEventListener('click', (e) => { daylight.cycle(); say(tr('time {mode}', { mode: timeLabel() })); e.currentTarget.blur(); });
 $('lampBtn').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat) cycleLamps(); });
 $('tools').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 let started = false;
-$('go').disabled = false; $('go').textContent = 'DIVE';
+$('go').disabled = false; $('go').textContent = tr('DIVE');
 $('go').addEventListener('click', () => {
   started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
-  setTimeout(() => { $('hint').textContent = input.touchUI ? 'steer gently — the sea is in no hurry' : 'steer gently — the sea is in no hurry'; $('hint').classList.add('show'); setTimeout(() => { if (!$('hint').classList.contains('fast')) $('hint').classList.remove('show'); }, 7000); }, 2500);
+  setTimeout(() => { $('hint').textContent = tr('steer gently — the sea is in no hurry'); $('hint').classList.add('show'); setTimeout(() => { if (!$('hint').classList.contains('fast')) $('hint').classList.remove('show'); }, 7000); }, 2500);
 });
 if (params.has('skip')) { started = true; $('intro').classList.add('gone'); }
 if (params.has('waves')) weather.setMode(params.get('waves')); else if (params.has('skip')) weather.start();
@@ -125,13 +137,13 @@ if (params.has('waves')) weather.setMode(params.get('waves')); else if (params.h
 // ---------- snapshots (sub's point of view) ----------
 const store = new Store(), wallet = new Wallet();
 const toastEl = $('toast'); let toastT = 0;
-function toast(msg) { toastEl.textContent = msg; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2600); }
+function toast(msg) { toastEl.textContent = tr(msg); toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2600); }
 let encyclopedia;
 const bestiary = new Bestiary(() => encyclopedia && encyclopedia.changed(), wallet);   // Fauna tab: stars, grants, page unlocks
-encyclopedia = new Encyclopedia(bestiary, { toast, onCount: (n) => ib($('bookBtn'), 'book', `Encyclopedia (${n} pages)`) });
+encyclopedia = new Encyclopedia(bestiary, { toast, onCount: (n) => ib($('bookBtn'), 'book', tr('Encyclopedia ({n} pages)', { n })) });
 $('bookBtn').addEventListener('click', (e) => { setViewfinder(false); encyclopedia.open(); e.currentTarget.blur(); });
 const album = new AlbumUI(store, wallet, (n) => albumIcon(n), toast);
-const albumIcon = (n) => { ib($('albumBtn'), 'album', `Album (${n})`); ib($('vfAlbum'), 'album', `Album (${n})`); };
+const albumIcon = (n) => { ib($('albumBtn'), 'album', tr('Album ({n})', { n })); ib($('vfAlbum'), 'album', tr('Album ({n})', { n })); };
 albumIcon(0); store.list().then((l) => albumIcon(l.length));
 ib($('vfExit'), 'close', 'Exit viewfinder (Esc)');
 $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.blur(); });
@@ -144,11 +156,11 @@ const VF_FOV = 58;
 // zoom objective: 2x / 4x narrow the viewfinder so that the subject appears 2x / 4x larger (tan(fov/2) / zoom)
 let zoom = 1, vfFovNow = VF_FOV, lastShot = null;
 const zoomFov = (z) => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(VF_FOV) / 2) / z));
-const zoomLabel = () => ib($('vfZoom'), 'zoom', `Zoom ${zoom}× (click, mouse wheel or + / − to change)`);
+const zoomLabel = () => ib($('vfZoom'), 'zoom', tr('Zoom {z}× (click, mouse wheel or + / − to change)', { z: zoom }));
 function setZoom(z) {
   if (!fst.zoomLevels.includes(z)) z = 1;
   if (z === zoom) return;
-  zoom = z; zoomLabel(); say(`zoom ${z}×`);
+  zoom = z; zoomLabel(); say(tr('zoom {z}×', { z }));
 }
 /** dir +1 / -1 steps within the owned levels; 0 cycles (and wraps) */
 function stepZoom(dir) {
@@ -165,9 +177,9 @@ const motionGauge = (() => {
 #vfMotion i{display:block;width:100%;height:0;border-radius:5px;transition:background .2s}
 #vfMotion::before,#vfMotion::after{content:'';position:absolute;left:0;right:0;border-top:1px solid #ffffff55}#vfMotion::before{top:33%}#vfMotion::after{top:66%}
 #vfMotionIc{position:absolute;right:calc(4.5% + 8px);top:calc(50% + 74px);font-size:11px;opacity:.7;letter-spacing:.06em}`);
-  const box = document.createElement('div'); box.id = 'vfMotion'; box.title = 'Motion: a taller bar means a blurrier shot';
+  const box = document.createElement('div'); box.id = 'vfMotion'; box.title = tr('Motion: a taller bar means a blurrier shot');
   const fill = document.createElement('i'); box.appendChild(fill);
-  const lab = document.createElement('div'); lab.id = 'vfMotionIc'; lab.textContent = 'motion';
+  const lab = document.createElement('div'); lab.id = 'vfMotionIc'; lab.textContent = tr('motion');
   $('vf').append(box, lab);
   let cur = 0;
   return { set(b) {
@@ -302,7 +314,9 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
     return c.toDataURL('image/jpeg', 0.84);
   } })), score.shot);
   try { const rec = { t: Date.now(), full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot };
-    await store.add(rec); bus.emit('snapshot', { rec, shot: score.shot, score, zoom: lastShot ? lastShot.zoom : 1 }); const n = (await store.list()).length; albumIcon(n); toast((fresh.length ? fresh.join(' · ') : `Snapshot saved${score.species.length ? ' · ' + score.species.slice(0, 3).join(', ') : ''} · ${n} / ${MAX_SHOTS}`) + (rec.commission ? ' · fulfils a commission' : '')); }
+    await store.add(rec); bus.emit('snapshot', { rec, shot: score.shot, score, zoom: lastShot ? lastShot.zoom : 1 }); const n = (await store.list()).length; albumIcon(n);
+    const ids = new Map(score.shot.spots.map((s) => [s.name, s.id])), sp = score.species.slice(0, 3).map((nm) => ids.has(nm) ? nameOf('fauna', ids.get(nm), nm) : nm);
+    toast((fresh.length ? fresh.join(' · ') : sp.length ? tr('Snapshot saved · {species} · {n} / {max}', { species: sp.join(', '), n, max: MAX_SHOTS }) : tr('Snapshot saved · {n} / {max}', { n, max: MAX_SHOTS })) + (rec.commission ? ' · ' + tr('fulfils a commission') : '')); }
   catch { toast('Could not save snapshot (storage full?)'); }
 }
 
@@ -364,11 +378,11 @@ function updateGauge() {
   const d = clamp(-sub.pos.y, 0, gaugeMax);
   gMark.style.top = (d / gaugeMax * 100) + '%';
   const txt = d.toFixed(1), red = sub.limit > 0.01;
-  if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + txt + 'm'; $('gNow').textContent = Math.round(d) + 'm'; }
+  if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm'; $('gNow').textContent = Math.round(d) + 'm'; }
   gauge.classList.toggle('red', red);
   const em = Math.round(sub.maxDepth);
   $('gDanger').style.height = ((gaugeMax - sub.maxDepth + 8) / gaugeMax * 100) + '%';
-  $('gMax').textContent = em + 'm' + (em < gaugeMax - 1 ? ' (damaged)' : '') + (sub.limit > 0.95 ? ' — limit reached' : '');
+  $('gMax').textContent = em + 'm' + (em < gaugeMax - 1 ? ' ' + tr('(damaged)') : '') + (sub.limit > 0.95 ? ' — ' + tr('limit reached') : '');
 }
 
 // ---------- fleet wiring: active stats, model swap, shop-driven controls ----------
@@ -380,7 +394,7 @@ function applyFleet() {
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
   $('vfZoom').hidden = fst.zoomLevels.length < 2; if (!fst.zoomLevels.includes(zoom)) zoom = 1; zoomLabel();
   $('swapBtn').hidden = fleet.owned.length < 2;
-  ib($('swapBtn'), 'swap', `Switch submarine (now ${fst.name})`);
+  ib($('swapBtn'), 'swap', tr('Switch submarine (now {name})', { name: fst.name }));
   setIntroText(input.touchUI);
 }
 const note = (m) => shop.isOpen ? toast(m) : say(m);   // the quiet line sits under the shop overlay
@@ -388,14 +402,14 @@ const note = (m) => shop.isOpen ? toast(m) : say(m);   // the quiet line sits un
 function swapSub(id) {
   if (id === fleet.active || !fleet.owns(id)) return false;
   const to = SUBS[id], limit = fleet.stats(id).maxDepth * (1 - 0.6 * fleet.damageOf(id));
-  if (-sub.pos.y > limit - 3) { note(`too deep for ${to.name} — rise first`); return false; }
+  if (-sub.pos.y > limit - 3) { note(tr('too deep for {name} — rise first', { name: to.name })); return false; }
   const old = subModel; old.setHidden(false); old.setLamps(0); scene.remove(old.group);
   subModel = modelOf(id); scene.add(subModel.group);
   subModel.group.position.copy(old.group.position); subModel.group.rotation.copy(old.group.rotation);
   sub.setModel(subModel);
   fleet.switchTo(id);   // moves hull damage to the new sub, then applyFleet() applies its stats
   lampLevel = 0;
-  note(`sub: ${to.name}`);
+  note(tr('sub: {name}', { name: to.name }));
   bus.emit('swap', { id });
   return true;
 }
@@ -487,8 +501,8 @@ function frame(now) {
   hurtEl.style.opacity = (glow * (sub.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(3);
   if (sub.hurtFlash > 0.02) { const k = sub.hurtFlash * sub.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
   if (vf) { const q = Math.round(sub.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, sub.damage); } }
-  if (vf) { $('vfDepth').textContent = `${(-sub.pos.y).toFixed(0)} m · ${daylight.phase}${zoom !== 1 ? ` · ${zoom}×` : ''}`; }
-  $('speed').textContent = `speed ${(sub.speed * 1.94).toFixed(1)} kn`;
+  if (vf) { $('vfDepth').textContent = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (zoom !== 1 ? ` · ${zoom}×` : ''); }
+  $('speed').textContent = tr('speed {v} kn', { v: nf1.format(sub.speed * 1.94) });
   bus.emit('frame', { dt, t });
   for (const f of FEATURES) if (f.update) f.update(dt, game);
   renderer.render(scene, camera);

@@ -42,17 +42,17 @@ function apply() {
   if (!st.strobe) strobeOn = false;
   iconHydro(); iconStrobe();
 }
-const iconHydro = () => ib(hydroBtn, hydro.on ? 'hydro' : 'hydroOff', `Hydrophone: ${hydro.on ? 'listening' : 'off'} (H)`);
-const iconStrobe = () => { ib(strobeBtn, strobeOn ? 'strobe' : 'strobeOff', `Strobe: ${strobeOn ? 'on' : 'off'} (R)`); strobeBtn.classList.toggle('cool', strobeOn && strobeCool > 0); };
+const iconHydro = () => ib(hydroBtn, hydro.on ? 'hydro' : 'hydroOff', hydro.on ? 'Hydrophone: listening (H)' : 'Hydrophone: off (H)');
+const iconStrobe = () => { ib(strobeBtn, strobeOn ? 'strobe' : 'strobeOff', strobeOn ? 'Strobe: on (R)' : 'Strobe: off (R)'); strobeBtn.classList.toggle('cool', strobeOn && strobeCool > 0); };
 
 function toggleHydro() {
   if (!st.hydro) return;
-  hydro.set(!hydro.on); iconHydro(); G.say(`hydrophone ${hydro.on ? 'listening' : 'off'}`);
+  hydro.set(!hydro.on); iconHydro(); G.say(hydro.on ? 'hydrophone listening' : 'hydrophone off');
   G.bus.emit('equipment', { kind: 'hydrophone', on: hydro.on });
 }
 function toggleStrobe() {
   if (!st.strobe) return;
-  strobeOn = !strobeOn; iconStrobe(); G.say(`strobe ${strobeOn ? 'on' : 'off'}`);
+  strobeOn = !strobeOn; iconStrobe(); G.say(strobeOn ? 'strobe on' : 'strobe off');
   if (strobeOn) warmStrobe();
   G.bus.emit('equipment', { kind: 'strobe', on: strobeOn });
 }

@@ -1,0 +1,223 @@
+/** German encyclopedia pages: flora (ids = src/data/flora-sheets.js). */
+export const FLORA_DE = {
+  staghorn: {
+    name: 'Hirschgeweihkoralle',
+    hint: 'Geweihartige Äste auf warmen Riffflächen.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Verzweigte Geweihe'], ['Heimat', 'Warmer westlicher Atlantik'], ['Wachstum', 'Schnell']],
+    text: [
+      'Die Hirschgeweihkoralle wächst in schlanken, gegabelten Ästen, die tatsächlich wie das Geweih eines Hirschs aussehen. Jeder Ast ist eine Kolonie aus Tausenden winziger Polypen, und der sanfte braungoldene Farbton stammt von Algen, die in ihnen leben und ihre Zuckerstoffe mit dem Wirt teilen.',
+      'Sie gehört zu den am schnellsten wachsenden Riffbildnern und legt pro Jahr mehrere Zentimeter zu, sodass sich ihre Dickichte in der Karibik früher über ganze Riffplattformen ausbreiteten. Kleine Fische schlüpfen zwischen die Äste, um Schutz zu finden, und das Dickicht bremst die Wellen wie ein lebender Wellenbrecher.',
+      'Krankheiten, Hitze und Stürme haben die Bestände der Hirschgeweihkoralle in den letzten Jahrzehnten stark dezimiert. Heute hängen Riffgärtner abgebrochene Bruchstücke in Unterwasser-Baumschulen auf und pflanzen sie anschließend wieder aufs Riff.',
+    ],
+    fun: 'Weil aus einem abgebrochenen Ast eine neue Kolonie wachsen kann, kann ein einziges vom Sturm abgebrochenes Stück der Anfang eines ganzen Dickichts werden.',
+  },
+  'blue-coral': {
+    name: 'Blaue Koralle',
+    hint: 'Eine kühl gefärbte, verzweigte Koralle in Türkis, Violett oder Blau.',
+    facts: [['Gruppe', 'Achtstrahlige Koralle mit hartem Skelett'], ['Form', 'Äste und Platten'], ['Heimat', 'Indopazifik'], ['Skelett', 'Blau']],
+    text: [
+      'Die Blaue Koralle ist ein merkwürdiges Mitglied des Riffs: Sie ist gar keine Steinkoralle, sondern eine Verwandte der Weichkorallen und Fächerkorallen, die zufällig ein festes Skelett baut. Ihre Kolonien bilden Finger, Klingen und Platten, und jeder Polyp trägt acht gefiederte Tentakel – statt der sechs oder Vielfachen von sechs, die man bei Steinkorallen findet.',
+      'Das Skelett selbst ist blau, eine Farbe, die vermutlich von Eisenverbindungen im Kalkstein stammt. In einer lebenden Kolonie verbirgt sich das Blau unter dem braunen Gewebe; sichtbar wird es, wenn die Polypen absterben oder ausbleichen, und bläuliche Stücke können an tropischen Stränden angespült werden.',
+      'Sie ist robust und verträgt flaches, warmes und mitunter trübes Wasser, deshalb behauptet sie sich oft dort, wo empfindlichere Korallen Mühe haben.',
+    ],
+    fun: 'Ihr blaues Skelett überdauert das Tier: Wenn eine Kolonie stirbt, bleibt die Farbe zurück.',
+  },
+  'brain-coral': {
+    name: 'Hirnkoralle',
+    hint: 'Ein runder Felsblock mit einem Labyrinth gewundener Furchen, in warmen Farben.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Gefurchte Kuppel'], ['Wachstum', 'Sehr langsam'], ['Lebensdauer', 'Jahrhunderte']],
+    text: [
+      'Eine Hirnkoralle sieht aus wie ein Felsblock, in den gewundene Täler geschnitzt wurden. Jedes Tal ist eine Reihe von Polypen, deren Münder zu einer langen Furche verschmolzen sind, und die Kämme dazwischen sind die gemeinsamen Wände. Nachts strecken die Polypen sich aus, um treibendes Plankton zu fangen.',
+      'Hirnkorallen wachsen sehr langsam, oft nur etwa einen Zentimeter oder weniger pro Jahr, doch sie hören nie auf. Eine Kuppel von der Größe eines Autos kann Jahrhunderte lang gewachsen sein, und im Skelett bleiben feine Wachstumsbänder erhalten, ähnlich wie die Jahresringe eines Baums.',
+      'Ihre feste, runde Form hält Wellen besser stand als zarte Äste, deshalb zählen sie auf zerzausten Riffen zu den häufigen Überlebenden.',
+    ],
+    fun: 'Das Skelett führt ein Tagebuch: Forschende lesen die Jahresbänder alter Kuppeln, um etwas über vergangene Wassertemperaturen zu erfahren.',
+  },
+  'star-coral': {
+    name: 'Große Sternkoralle',
+    hint: 'Eine schwere Kuppel, übersät mit sternförmigen Kelchen, in kühlen Tönen.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Blöcke und Platten'], ['Heimat', 'Atlantische Riffe'], ['Bereich', 'Flach bis tief']],
+    text: [
+      'Die Große Sternkoralle bildet runde Blöcke und manchmal breite Platten, die mit großen, dicht gepackten Kelchen bedeckt sind. Jeder Kelch ist das Zuhause eines Polypen, und wenn die Polypen sich öffnen, sehen sie aus wie weiche, sternförmige Blumen in Grün, Braun oder Grau.',
+      'Berühmt ist sie für ihren großen Tiefenbereich. Anders als viele Korallen, die im schwachen Licht unterhalb weniger Dutzend Meter verschwinden, wächst diese hier auch tief unten weiter und flacht zu Platten ab, die das wenige Licht auffangen. So ist sie ein Grundpfeiler der tieferen Riffhänge.',
+      'Die Polypen sind groß, und neben dem Sonnenlicht, das ihre Algen mit ihnen teilen, fangen sie auch kleine treibende Tiere. Die Koralle hat also zwei Wege, sich zu ernähren.',
+    ],
+    fun: 'Jeder sternförmige Kelch ist groß genug, um ihn einzeln zu erkennen – die Koralle wirkt wie ein Felsblock, besetzt mit winzigen Sternen.',
+  },
+  'table-coral': {
+    name: 'Tischkoralle',
+    hint: 'Eine breite, flache Platte auf einem kurzen Stiel, wie ein Terrassentisch im Riff.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Tischplatte'], ['Heimat', 'Indopazifik'], ['Breite', 'Bis zu einigen Metern']],
+    text: [
+      'Die Tischkoralle baut eine breite, waagerechte Platte auf einem kurzen Mittelstiel, und ihre Oberfläche ist mit winzigen, aufwärts gerichteten Ästchen bedeckt. Die flache Form fängt möglichst viel Sonnenlicht für die Algen im Inneren ein, und der Stiel hält sie frei vom Meeresboden.',
+      'Die Platten können einige Meter breit werden. Darunter spendet der Schatten ein kühles Versteck für Fische, Garnelen und Krabben, und Tauchende finden unter einer Platte oft einen ganzen Schwarm Schutz suchen.',
+      'Große Platten brechen leicht bei Stürmen oder werden von ungeschickten Flossenschlägen zerbrochen, doch Stücke, die an einer guten Stelle landen, können wieder anwachsen.',
+    ],
+    fun: 'Die Platte beschattet das Riff darunter, und oft versammeln sich Fische in ihrem kühlen Schatten wie Gäste unter einem Sonnenschirm.',
+  },
+  'organ-pipe': {
+    name: 'Orgelkoralle',
+    hint: 'Gebündelte rote oder rosa Röhren.',
+    facts: [['Gruppe', 'Achtstrahlige Koralle'], ['Form', 'Parallele Röhren'], ['Skelett', 'Roter Kalkstein'], ['Heimat', 'Indopazifik']],
+    text: [
+      'Die Orgelkoralle besteht aus schlanken, parallelen Röhren, die dicht nebeneinander stehen wie die Pfeifen einer Kirchenorgel. Jede Röhre ist das harte Zuhause eines Polypen und mit den Nachbarröhren durch dünne waagerechte Böden verbunden, die die ganze Kolonie fest und zugleich leicht machen.',
+      'Nur wenige Korallen haben ein rotes Skelett, und dies ist eine der ganz wenigen achtstrahligen Korallen, die ein festes Kalkskelett bilden. Sind die Polypen ausgefahren, verschwinden die roten Röhren unter einem grüngrauen Flaum aus achtarmigen, gefiederten Tentakeln; ziehen sie sich zurück, werden die Pfeifen sichtbar.',
+      'Sie lebt in flachem, warmem, klarem Wasser und wächst langsam. Abgestorbene Kolonien behalten ihre rote Farbe noch lange, nachdem das Tier verschwunden ist.',
+    ],
+    fun: 'Ihr Name ist wörtlich gemeint: Ziehen sich die Polypen zurück, sieht die Kolonie aus wie eine Miniaturorgel.',
+  },
+  'tube-sponge': {
+    name: 'Röhrenschwamm',
+    hint: 'Hohle Röhren in warmem Gelb, Orange und Violett, oben offen.',
+    facts: [['Gruppe', 'Schwamm (ein Tier)'], ['Form', 'Hohle Röhren'], ['Ernährung', 'Filtert Wasser'], ['Farbe', 'Gelb bis Violett']],
+    text: [
+      'Ein Röhrenschwamm ist eine lebende Pumpe. Das Wasser strömt durch unzählige winzige Poren in den Wänden hinein, fließt durch Kanäle, die mit schlagenden Zellen ausgekleidet sind und Bakterien und Plankton herausfiltern, und verlässt den Schwamm durch die weite Öffnung oben. Ein großer Schwamm kann täglich riesige Wassermengen durch seinen Körper bewegen.',
+      'Schwämme sind Tiere, doch sie haben weder Gehirn noch Muskeln oder Organe. Sie gehören zu den einfachsten Tieren, die es gibt, und leben schon seit Hunderten Millionen Jahren auf Riffen.',
+      'Ihre Röhren sind ein beliebter Platz für Garnelen, kleine Fische und Schlangensterne. Viele Schwämme schützen sich mit bitteren Stoffen, weshalb Forschende sie auf der Suche nach neuen Medikamenten untersuchen.',
+    ],
+    fun: 'Ein Schwamm, der durch ein feines Sieb in einzelne Zellen gepresst wird, kann sich wieder zu einem neuen Schwamm zusammenfügen.',
+  },
+  'sea-fan': {
+    name: 'Gorgonie (Fächerkoralle)',
+    hint: 'Ein flacher, spitzenartiger Fächer, auf Riff, Felsgarten oder Wrack.',
+    facts: [['Gruppe', 'Achtstrahlige Koralle (Gorgonie)'], ['Form', 'Gitterfächer'], ['Farben', 'Violett, Orange, Gelb'], ['Skelett', 'Biegsam']],
+    text: [
+      'Gorgonien oder Fächerkorallen sind Verwandte der Weichkorallen, die statt eines steinernen ein biegsames, hornartiges Skelett ausbilden. Der Fächer ist ein flaches Netz aus Ästen, und jeder Ast ist mit Polypen bedeckt, die acht gefiederte Tentakel haben und damit Plankton aus dem vorbeiströmenden Wasser kämmen.',
+      'Der Fächer steht meist quer zur Strömung, wie ein über einen Bach gespanntes Netz. So haben seine Polypen die besten Chancen, Nahrung zu fangen, und an einem ruhigen Riff sieht man oft ein ganzes Feld von ihnen, die alle in dieselbe Richtung zeigen.',
+      'Fächer wiegen sich sanft und können sich in der Brandung biegen, statt zu brechen. Außerdem bieten sie kleinen Schnecken, Garnelen und Fischen Sitzplätze, und alte Wracks bekommen bald ihre eigenen Fächerkorallengärten.',
+    ],
+    fun: 'Viele Gorgonien wachsen in einer einzigen flachen Ebene und wirken so wie ein Planktonnetz, das der Strömung entgegenblickt.',
+  },
+  anemone: {
+    name: 'Seeanemone',
+    hint: 'Ein weiches Kissen aus wogenden Tentakeln.',
+    facts: [['Gruppe', 'Nesseltier'], ['Form', 'Tentakelscheibe'], ['Abwehr', 'Nesselzellen'], ['Partner', 'Anemonenfisch']],
+    text: [
+      'Eine Seeanemone ist ein weiches, blumenähnliches Tier: ein kurzer Stiel, gekrönt von einem Tentakelkranz um eine zentrale Mundöffnung. Die Tentakel tragen Nesselzellen, die winzige Harpunen in kleine Fische und Garnelen schießen, welche dann zum Mund weitergereicht werden.',
+      'Mehrere Fischarten, darunter die Anemonenfische, leben sicher zwischen den Tentakeln. Sie sind durch eine Schleimschicht geschützt, die verhindert, dass die Anemone auf sie feuert, und bringen dafür Essensreste, halten die Anemone sauber und vertreiben Besucher, die an ihr knabbern könnten.',
+      'Anemonen sitzen nicht ein Leben lang fest. Sie können langsam auf ihrer Fußscheibe gleiten oder sich lösen und an eine neue Stelle treiben.',
+    ],
+    fun: 'Eine Anemone hat nur eine einzige Öffnung als Mund, und durch sie wird sie auch ihre Abfallstoffe wieder los.',
+  },
+  'pillar-coral': {
+    name: 'Säulenkoralle',
+    hint: 'Korallentürme auf dem Kamm eines großen Riffs.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Hohe Säulen'], ['Heimat', 'Karibik'], ['Höhe', 'Bis zu einigen Metern']],
+    text: [
+      'Die Säulenkoralle wächst in aufrechten Säulen, die sich aus einem festen Sockel erheben und manchmal zwei Meter oder mehr erreichen. Ein Dickicht davon sieht aus wie die Ruinen eines versunkenen Tempels.',
+      'Die meisten Korallen öffnen ihre Polypen nachts, doch die Säulenkorallen halten ihre auch tagsüber ausgestreckt. Das gibt jeder Säule ein weiches, flaumiges Aussehen, und die Kolonie ist leicht zu erkennen, weil die Polypen das gefurchte Muster darunter oft verwischen.',
+      'Sie ist selten und wächst langsam, und die karibischen Bestände wurden von Krankheiten und erwärmtem Wasser getroffen. Wo sie überlebt, wird sie von Tauchenden sehr geschätzt und von Forschenden sorgfältig beobachtet.',
+    ],
+    fun: 'Die Säulenkoralle hat getrennt geschlechtliche Kolonien, männliche und weibliche – ungewöhnlich in einer Gruppe, in der die meisten Arten beides zugleich sind.',
+  },
+  porites: {
+    name: 'Porites-Koralle (Bommie)',
+    hint: 'Riesige, knollige Korallenköpfe auf einem Riffkamm oder dem Lagunenboden.',
+    facts: [['Gruppe', 'Steinkoralle'], ['Form', 'Massive Kuppel, ein Bommie'], ['Heimat', 'Indopazifik'], ['Lebensdauer', 'Jahrhunderte']],
+    text: [
+      'Die großen, gelappten Köpfe, die Seeleute und Tauchende „Bommies“ nennen, werden oft von Porites-Korallen gebaut. Sie gehören zu den widerstandsfähigsten Riffbildnern: ein glatter oder knotiger Hügel, der mehrere Meter breit werden kann und seine Form auch Stürmen standhält.',
+      'Ein Bommie in einer sandigen Lagune wird zu einer Insel des Lebens. Putzergarnelen, Riffbarsche und Zackenbarsche sammeln sich um ihn, und schlafende Fische verstecken sich nachts in seinen Spalten.',
+      'Weil die Kolonien langsam wachsen und Hunderte von Jahren weiterwachsen, sind ihre Skelette eine Art Archiv. Von einer riesigen Kolonie in Amerikanisch-Samoa heißt es, sie sei rund fünf Jahrhunderte alt.',
+    ],
+    fun: 'Forschende lesen ihre Wachstumsbänder wie Baumringe, um Meerestemperaturen aus einer Zeit zu rekonstruieren, lange bevor es Thermometer gab.',
+  },
+  'soft-coral': {
+    name: 'Weichkoralle',
+    hint: 'Wogende Büschel in Riff-Farben, zwischen den Steinkorallen.',
+    facts: [['Gruppe', 'Achtstrahlige Koralle'], ['Form', 'Fleischige, wiegende Büschel'], ['Skelett', 'Winzige Kalkkörnchen'], ['Ernährung', 'Plankton und Sonnenlicht']],
+    text: [
+      'Weichkorallen haben keinen harten Kalkbecher wie ihre steinernen Verwandten. Ihr Körper ist fleischig und biegsam und nur durch mikroskopisch kleine Kalknadeln versteift, sodass sie sich mit jeder Dünung wiegen und zwischen den Steinkorallen wie weiche Sträuße aussehen.',
+      'Jeder Polyp hat acht gefiederte Tentakel. Viele Weichkorallen beherbergen außerdem Algen in ihrem Gewebe, sodass sie sich von Sonnenlicht ebenso wie von Plankton ernähren und helles, klares Wasser brauchen, um zu gedeihen.',
+      'Weil sie sich nicht hinter einem steinernen Skelett verstecken können, bilden viele bittere oder giftige Stoffe, um Fressfeinde abzuschrecken. Diese Substanzen werden von Forschenden untersucht, die auf nützliche Medikamente hoffen.',
+    ],
+    fun: 'Manche Weichkorallen pumpen sich mit Wasser voll und schwellen an, dann lassen sie wieder Luft ab, wie ein langsam atmender Garten.',
+  },
+  'sea-whip': {
+    name: 'Peitschenkoralle',
+    hint: 'Hohe, schlanke Stängel, die über einem Riff wogen.',
+    facts: [['Gruppe', 'Achtstrahlige Koralle (Gorgonie)'], ['Form', 'Lange unverzweigte Peitsche'], ['Skelett', 'Biegsam'], ['Sitzplatz für', 'Kleine Krebstiere']],
+    text: [
+      'Eine Peitschenkoralle ist eine Gorgonie, die nie einen Fächer ausgebildet hat. Sie wächst als einzelner langer, schlanker Stängel, manchmal mit ein paar Seitentrieben, ist im Fels verankert und wiegt sich über dem Riff wie ein Schilffeld.',
+      'Der Länge nach sitzen Reihen von Polypen, jeder mit acht gefiederten Tentakeln, die Plankton aus dem Wasser kämmen. Weil der Stängel biegsam ist, beugt er sich mit der Dünung, anstatt zu brechen.',
+      'Peitschenkorallen sind winzige Sitzstangen für Tiere, die sonst keinen Platz zum Festhalten haben. Kleine Garnelen, Krabben und Grundeln klammern sich an sie, oft so genau in der Farbe der Peitsche, dass sie kaum zu entdecken sind.',
+    ],
+    fun: 'Manche kleinen Fische und Garnelen verbringen ihr ganzes Leben auf einer einzigen Peitschenkoralle, passend zu ihr gefärbt.',
+  },
+  seagrass: {
+    name: 'Seegras',
+    hint: 'Kurze grüne Halme in dichten Wiesen auf Sandgrund.',
+    facts: [['Gruppe', 'Blütenpflanze'], ['Form', 'Wiesen aus Bandblättern'], ['Wurzeln', 'In Sand oder Schlick'], ['Rolle', 'Kinderstube und Nahrung']],
+    text: [
+      'Seegräser sind keine Algen, sondern echte Blütenpflanzen, die vom Land ins Meer zurückgekehrt sind. Sie haben Wurzeln, Stängel, Blätter, Blüten und Samen und wachsen in breiten Wiesen auf Sandböden in klarem, flachem Wasser.',
+      'Diese Unterwasserrasen sind geschäftige Kinderstuben. Junge Fische, Garnelen und Seepferdchen suchen zwischen den Halmen Schutz, und Schildkröten und Seekühe weiden sie ab. Die Wurzeln halten den Sand zusammen, und die Blätter bremsen die Strömung, sodass sich feiner Schlick absetzt.',
+      'Seegraswiesen speichern außerdem große Mengen Kohlenstoff in ihrem Sediment, was sie für weit mehr wertvoll macht als nur für ihr Aussehen.',
+    ],
+    fun: 'Seegräser gehören zu den ganz wenigen Blütenpflanzen, die vollständig untergetaucht in Salzwasser leben.',
+  },
+  eelgrass: {
+    name: 'Echtes Seegras (Zostera)',
+    hint: 'Hohe, schmale grüne Bänder, die in der Dünung wogen.',
+    facts: [['Gruppe', 'Blütenpflanze'], ['Form', 'Lange Bandblätter'], ['Heimat', 'Kühlere Küsten'], ['Rolle', 'Kinderstube']],
+    text: [
+      'Das Gewöhnliche Seegras hat lange, schmale, bandartige Blätter, die einen Meter oder mehr erreichen können und sich in der Dünung kräuseln. Es wächst in Sand oder Schlick, verankert durch kriechende Sprosse, und bildet entlang gemäßigter Küsten weite grüne Wiesen.',
+      'Es ist eine Blütenpflanze, doch ihre Blüten sind winzig und unscheinbar. Der Pollen wird als lange, dünne Fäden freigesetzt, die treiben, bis sie an einer weiblichen Blüte hängen bleiben – ein kluger Trick für die Bestäubung im Wasser.',
+      'Junge Fische und Krabben verstecken sich zwischen den Blättern, und Gänse und Schwäne fressen sie im flachen Wasser. Gesundes Seegras hilft außerdem, das Wasser klar zu halten, indem es feine Sedimente festhält.',
+    ],
+    fun: 'Sein Pollen wandert als fadenförmige Stränge durchs Wasser – eine seltene Art, bestäubt zu werden.',
+  },
+  sargassum: {
+    name: 'Sargassum (Golftang)',
+    hint: 'Goldbrauner Tang mit kleinen runden Schwimmblasen.',
+    facts: [['Gruppe', 'Braunalgen'], ['Form', 'Buschige Äste mit Schwimmern'], ['Schwimmer', 'Gasblasen'], ['Heimat', 'Warme Meere']],
+    text: [
+      'Sargassum ist ein buschiger brauner Tang mit blattähnlichen Spreiten und kleinen runden, gasgefüllten Blasen. Die Blasen wirken als Schwimmer, die die Äste im Wasser aufrecht halten, sodass ein Bestand wie ein winziger Unterwasserstrauch aussieht.',
+      'Manche Arten wachsen auf Felsen und Riffen fest, andere aber verbringen ihr ganzes Leben treibend an der Oberfläche, in riesigen schwimmenden Flößen. Diese Flöße bieten jungen Schildkröten, Fischen und Krabben Schutz, und manche Arten, wie der Sargassumfisch, tragen Muster, die den Tang nachahmen.',
+      'Die Sargassosee im Atlantik ist nach dem Tang benannt und das einzige Meer der Welt, das durch Meeresströmungen statt durch Land begrenzt wird.',
+    ],
+    fun: 'Die Sargassosee hat keine Küste: Sie wird allein von Strömungen begrenzt und ist nach diesem treibenden Tang benannt.',
+  },
+  'red-algae': {
+    name: 'Rotalgen',
+    hint: 'Violette und weinrote Tangwedel.',
+    facts: [['Gruppe', 'Algen'], ['Farbe', 'Rot bis Violett'], ['Farbstoff', 'Phycoerythrin'], ['Nutzung', 'Nori, Agar']],
+    text: [
+      'Rotalgen sind eine riesige und uralte Gruppe von Tangen, und das Rot in ihrem Namen ist ein Trick des Lichts. Ihre Farbstoffe nehmen das blaugrüne Licht auf, das ins tiefe Wasser vordringt, sodass sie dort Photosynthese betreiben können, wo grüne Pflanzen verhungern würden.',
+      'Sie reichen von gefiederten, verzweigten Büscheln über flache, blattartige Spreiten bis zu harten, rosa Krusten. Die krustigen Kalkrotalgen verkitten Geröll und helfen, Riffe zusammenzuhalten, und manche wurden weit tiefer gefunden als alle anderen Algen.',
+      'Auch Menschen nutzen Rotalgen. Nori, die Hülle um Sushi, ist getrocknete Rotalge, und die Gele Agar und Carrageen, die in Laborschalen und vielen Lebensmitteln stecken, stammen von anderen Arten.',
+    ],
+    fun: 'Die Sushi-Hülle Nori ist eine gepresste Rotalge.',
+  },
+  'giant-kelp': {
+    name: 'Riesenkelp',
+    hint: 'Ein hoch aufragender brauner Tang, der dem Licht entgegenstrebt.',
+    facts: [['Gruppe', 'Braunalgen'], ['Höhe', 'Zehn Meter und mehr'], ['Wachstum', 'Bis zu einem halben Meter am Tag'], ['Heimat', 'Kühle Felsküsten']],
+    text: [
+      'Riesenkelp ist der größte aller Tange. Eine einzelne Pflanze kann sich vom Meeresboden bis zur Oberfläche erheben, zig Meter über sich, und breitet dort ein Blätterdach aus goldenen Spreiten aus. Jede Spreite wird von einer kleinen gasgefüllten Schwimmblase getragen, und die ganze Pflanze ist mit einer wurzelähnlichen Haftkralle verankert.',
+      'Unter guten Bedingungen kann sie am Tag um etwa einen halben Meter wachsen und gehört damit zu den am schnellsten wachsenden Lebewesen der Erde. Ein Kelpwald wird zu einer Kathedrale aus wogenden Säulen und gefiltertem Licht.',
+      'Der Wald bietet Ottern, Seeigeln, Fischen und vielen Wirbellosen Schutz, und Menschen ernten ihn für Alginat, ein Verdickungsmittel in Lebensmitteln, Farben und Medikamenten.',
+    ],
+    fun: 'Alginat aus Kelp sorgt dafür, dass Eiscreme cremig bleibt und Zahnpasta geschmeidig.',
+  },
+  'tube-worm': {
+    name: 'Riesenröhrenwurm',
+    hint: 'Weiße Röhren mit roten Federbüschen an einer heißen Quelle.',
+    facts: [['Gruppe', 'Ringelwurm'], ['Länge', 'Bis zu etwa 2\u00a0m'], ['Heimat', 'Hydrothermalquellen'], ['Nahrung', 'Bakterien im Inneren']],
+    text: [
+      'Der Riesenröhrenwurm lebt in einer weißen, selbst gebauten Röhre, die in den Fels nahe heißer Quellen geklemmt ist. Oben ragt ein leuchtend roter Federbusch heraus. Es sind die Kiemen des Wurms, und das Rot stammt vom Blut, das Sauerstoff und Sulfid zu den Partnern des Wurms transportiert.',
+      'Als erwachsenes Tier hat er weder Mund noch Darm. Stattdessen birgt sein Körper ein besonderes Organ voller Bakterien, die das Sulfid der Quelle in Nahrung verwandeln. Der Wurm versorgt die Bakterien mit dem, was sie brauchen, und sie ernähren im Gegenzug den Wurm.',
+      'Echte Röhrenwürmer leben weit unterhalb der Tiefen, die U-Boote erreichen, doch die Tiere in diesem Meer versammeln sich an Quellen, um zu zeigen, wie Leben von Chemie statt von Sonnenlicht leben kann. Entdeckt wurden sie 1977 am Galápagos-Graben, und sie überraschten Forschende auf der ganzen Welt.',
+    ],
+    fun: 'Die gesamte Lebensgemeinschaft an der Quelle lebt von chemischer Energie statt von Sonnenlicht – eine Entdeckung, die die Biologie verändert hat.',
+  },
+  'microbial-mat': {
+    name: 'Bakterienmatte',
+    hint: 'Blasse, fleckige Teppiche rund um eine Quelle.',
+    facts: [['Gruppe', 'Bakterien'], ['Form', 'Dicke blasse Teppiche'], ['Brennstoff', 'Sulfid'], ['Vorkommen', 'Hydrothermalquellen und Sickerstellen']],
+    text: [
+      'Die weißen und cremefarbenen Teppiche rund um eine Hydrothermalquelle sind keine Mineralkrusten, sondern Milliarden von Bakterien. Schwefeloxidierende Bakterien wie Beggiatoa wachsen in langen Fäden und verflechten sich zu einer Matte, die blass leuchtet, weil in ihnen winzige Schwefelkörnchen gespeichert sind.',
+      'Ihre Energie gewinnen sie, indem sie Sulfid aus der Quelle mit Sauerstoff aus dem Wasser verbinden, ein Vorgang namens Chemosynthese. Damit bilden sie die Basis der Nahrungskette rund um eine Quelle, abgeweidet von Schnecken, Garnelen und kleinen Fischen.',
+      'Geschichtete mikrobielle Matten gehören zu den ältesten Lebensgemeinschaften der Erde. Fossile Verwandte sind rund dreieinhalb Milliarden Jahre alt.',
+    ],
+    fun: 'Diese Bakterien fressen Sulfid statt Sonnenlicht und gedeihen deshalb an Orten, an die gar kein Licht gelangt.',
+  },
+};

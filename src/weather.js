@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 /** Sea state from the user's local wind (Open-Meteo, no key). Coordinates are rounded to ~11 km and never stored. */
 export const STATES = ['still', 'calm', 'windy', 'gusty', 'stormy'];
 
@@ -40,7 +41,7 @@ export class Weather {
       const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&current=wind_speed_10m,wind_gusts_10m&wind_speed_unit=kmh`);
       const j = (await r.json()).current;
       this.detected = classify(j.wind_speed_10m, j.wind_gusts_10m); this.live = true;
-      this.status = `${Math.round(j.wind_speed_10m)} km/h, gusts ${Math.round(j.wind_gusts_10m)}`;
+      this.status = t('{wind} km/h, gusts {gust}', { wind: Math.round(j.wind_speed_10m), gust: Math.round(j.wind_gusts_10m) });
     } catch (e) { this.status = 'unavailable'; this.live = false; }
     this.onChange();
   }

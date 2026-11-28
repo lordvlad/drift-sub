@@ -3,6 +3,8 @@
  * Reads the core fauna directly and asks every plug-in group for its `sightings(emit)` (the same contract the photo scorer uses).
  * A contact: { x, y, z, d (distance, m), name, kind, big (large animal), count }.
  */
+import { t, nameOf } from '../i18n.js';
+
 const BIG_KINDS = new Set(['big', 'pod', 'whale', 'giantsquid']);
 
 /**
@@ -17,12 +19,13 @@ export function collectContacts(game, { range = 120, bigOnly = false, landmarks 
     if (bigOnly && !big) return;
     out.push({ x, y, z, d, name, kind, big, count, len });
   };
-  const w = fauna.whale; if (w.active) push(w.sp ? w.sp.name : 'whale', 'whale', true, w.pos.x, w.pos.y, w.pos.z, 1, w.len);
-  for (const c of fauna.cruisers) if (c.active) { const gs = c.sp && c.sp.id === 'giantsquid'; push(c.sp ? c.sp.name : 'animal', gs ? 'giantsquid' : 'manta', gs, c.pos.x, c.pos.y, c.pos.z, 1, c.len); }
-  for (const p of fauna.pods) if (p.active) push(p.sp ? p.sp.name : 'pod', 'pod', true, p.pos.x, p.pos.y, p.pos.z, p.n, p.len);
+  const nm = (sp, fb) => (sp ? nameOf('fauna', sp.id, sp.name) : t(fb));
+  const w = fauna.whale; if (w.active) push(nm(w.sp, 'whale'), 'whale', true, w.pos.x, w.pos.y, w.pos.z, 1, w.len);
+  for (const c of fauna.cruisers) if (c.active) { const gs = c.sp && c.sp.id === 'giantsquid'; push(nm(c.sp, 'animal'), gs ? 'giantsquid' : 'manta', gs, c.pos.x, c.pos.y, c.pos.z, 1, c.len); }
+  for (const p of fauna.pods) if (p.active) push(nm(p.sp, 'pod'), 'pod', true, p.pos.x, p.pos.y, p.pos.z, p.n, p.len);
   if (!bigOnly) {
-    for (const s of fauna.sharks) if (s.active) push(s.sp ? s.sp.name : 'shark', 'shark', false, s.pos.x, s.pos.y, s.pos.z, 1, s.len);
-    for (const s of fauna.swarms) if (s.active) push(s.sp ? s.sp.name : 'school', 'school', false, s.c.x, s.c.y, s.c.z, s.n, 0);
+    for (const s of fauna.sharks) if (s.active) push(nm(s.sp, 'shark'), 'shark', false, s.pos.x, s.pos.y, s.pos.z, 1, s.len);
+    for (const s of fauna.swarms) if (s.active) push(nm(s.sp, 'school'), 'school', false, s.c.x, s.c.y, s.c.z, s.n, 0);
   }
   // plug-in groups report individuals; merge everything of one species inside the same 10 m cell into one contact
   if (fauna.groups.length) {
@@ -33,7 +36,7 @@ export function collectContacts(game, { range = 120, bigOnly = false, landmarks 
       const key = `${sp && sp.id}|${Math.round(x / 10)}|${Math.round(y / 10)}|${Math.round(z / 10)}`, e = cells.get(key);
       const n = (o && o.count) || 1;
       if (e) { e.count += n; return; }
-      cells.set(key, { x, y, z, d, name: (sp && (sp.name || sp.id)) || 'animal', kind, big, count: n, len });
+      cells.set(key, { x, y, z, d, name: sp ? nameOf('fauna', sp.id, sp.name || sp.id) : t('animal'), kind, big, count: n, len });
     };
     emit.occluded = () => false;
     for (const g of fauna.groups) if (g.sightings) { try { g.sightings(emit); } catch { /* a misbehaving group must not break the instruments */ } }

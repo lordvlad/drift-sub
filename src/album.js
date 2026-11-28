@@ -1,5 +1,6 @@
 import { ib } from './icons.js';
 import { bus } from './bus.js';
+import { t, locale } from './i18n.js';
 
 const DB = 'drift-album', ST = 'shots';
 /** Album capacity (live binding): 100 plus the album expansions owned; set through setMaxShots() by the equipment feature. */
@@ -72,6 +73,12 @@ export class Wallet {
   }
 }
 
+const fmt = (n) => n.toLocaleString(locale());
+/** Snapshot descriptors are stored in English ("25 m deep · evening · calm seas"): shown in the active language. */
+export function metaText(meta) {
+  const m = /^(\d+) m deep · (\w+) · (\w+) seas$/.exec(meta || '');
+  return m ? t('{d} m deep · {phase} · {state} seas', { d: m[1], phase: t(m[2]), state: t(m[3]) }) : meta || '';
+}
 const pad = (n) => String(n).padStart(2, '0');
 export const fileName = (t) => { const d = new Date(t); return `drift-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`; };
 export function download(rec) {
@@ -88,6 +95,7 @@ export class AlbumUI {
     this.root = $('album'); this.grid = $('albumGrid'); this.count = $('albumCount'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
     ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'back', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
     ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
+    $('albumEmpty').innerHTML = t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' });
     $('albumClose').addEventListener('click', () => this.close());
     $('viewClose').addEventListener('click', () => this.closeViewer());
     $('viewPrev').addEventListener('click', () => this.show(this.cur + 1));   // list is newest-first: "previous" = older
@@ -115,7 +123,7 @@ export class AlbumUI {
     this.root.classList.toggle('empty', !this.items.length);
     this.items.forEach((rec, i) => {
       const u = URL.createObjectURL(rec.thumb); this.urls.push(u);
-      const b = document.createElement('button'); b.className = 'thumb'; b.style.backgroundImage = `url(${u})`; b.title = new Date(rec.t).toLocaleString();
+      const b = document.createElement('button'); b.className = 'thumb'; b.style.backgroundImage = `url(${u})`; b.title = new Date(rec.t).toLocaleString(locale());
       b.addEventListener('click', () => this.show(i)); this.grid.appendChild(b);
     });
     this.onChange(this.items.length);
@@ -125,13 +133,13 @@ export class AlbumUI {
     this.cur = i; const rec = this.items[i];
     if (this.fullUrl) URL.revokeObjectURL(this.fullUrl);
     this.fullUrl = URL.createObjectURL(rec.full); this.img.src = this.fullUrl;
-    this.cap.textContent = `${new Date(rec.t).toLocaleString()} · ${rec.meta || ''}`;
+    this.cap.textContent = `${new Date(rec.t).toLocaleString(locale())} · ${metaText(rec.meta)}`;
     this.viewer.hidden = false;
     bus.emit('album:view', { rec, bar: document.getElementById('viewBar'), before: this.sellBtn });   // lets features (gallery Pin) add viewer buttons
   }
   closeViewer() { this.viewer.hidden = true; this.img.removeAttribute('src'); if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; } }
   updateCoins() {
-    this.coins.textContent = `◎ ${this.wallet.n} pearls`;
+    this.coins.textContent = t('◎ {n} pearls', { n: fmt(this.wallet.n) });
   }
   async sell() {
     const rec = this.items[this.cur]; if (!rec) return;
@@ -139,7 +147,7 @@ export class AlbumUI {
     this.wallet.add(v); this.wallet.markSold(rec.key); await this.store.remove(rec.id);
     const next = Math.min(this.cur, this.items.length - 2);
     await this.refresh(); next >= 0 ? this.show(next) : this.closeViewer();
-    this.say(`Sold for ◎ ${v}${bonus ? ` (commission bonus ◎ ${bonus})` : ''} · ${this.wallet.n} pearls`);
+    this.say(bonus ? t('Sold for ◎ {n} (commission bonus ◎ {bonus}) · {m} pearls', { n: fmt(v), bonus: fmt(bonus), m: fmt(this.wallet.n) }) : t('Sold for ◎ {n} · {m} pearls', { n: fmt(v), m: fmt(this.wallet.n) }));
     bus.emit('sold', { rec, price: v, bonus });
   }
   async del() {

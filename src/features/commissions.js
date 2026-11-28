@@ -4,9 +4,10 @@
  * AlbumUI.sell() when THAT snapshot is sold (never shown as a price before). Done / expired commissions rotate out.
  * State persists in localStorage 'drift-commissions'. See commission-gen.js for the generator and the matching rules.
  */
+import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
 import { bus } from '../bus.js';
-import { generate, matches, SLOTS, CLIENTS, LIFETIME } from './commission-gen.js';
+import { generate, matches, SLOTS, CLIENTS, LIFETIME, commissionText, flavorText } from './commission-gen.js';
 
 const KEY = 'drift-commissions';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -32,12 +33,12 @@ export default {
       const cards = st.slots.map((c, i) => {
         if (!c) return '';
         const hrs = Math.max(1, Math.round((c.exp - now) / 3600e3)), done = c.status === 'done';
-        return `<div class="ccard${done ? ' done' : ''}"><div class="cclient">${esc(CLIENTS[c.client]?.name || c.client)}</div>
-          <div class="creq">${esc(c.text)}</div><div class="cflav">\u201C${esc(c.flavor)}\u201D</div>
-          <div class="cfoot"><span class="gold">\u25CE ${c.reward} bonus</span>
-          ${done ? '<span>Photographed \u2013 sell that snapshot to collect it.</span>' : `<span class="muted">about ${hrs} h left</span><span class="sp"></span><button data-i="${i}" class="decline">Not now</button>`}</div></div>`;
+        return `<div class="ccard${done ? ' done' : ''}"><div class="cclient">${esc(t(CLIENTS[c.client]?.name || c.client))}</div>
+          <div class="creq">${esc(commissionText(c))}</div><div class="cflav">${esc(t('\u201C{text}\u201D', { text: flavorText(c) }))}</div>
+          <div class="cfoot"><span class="gold">${esc(t('\u25CE {n} bonus', { n: c.reward.toLocaleString(locale()) }))}</span>
+          ${done ? `<span>${esc(t('Photographed \u2013 sell that snapshot to collect it.'))}</span>` : `<span class="muted">${esc(t('about {n} h left', { n: hrs }))}</span><span class="sp"></span><button data-i="${i}" class="decline">${esc(t('Not now'))}</button>`}</div></div>`;
       }).join('');
-      panel.body.innerHTML = `<p class="cintro">Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive as old ones are done.</p>${cards}`;
+      panel.body.innerHTML = `<p class="cintro">${esc(t('Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive as old ones are done.'))}</p>${cards}`;
       for (const b of panel.body.querySelectorAll('.decline')) b.addEventListener('click', () => {
         const i = +b.dataset.i, others = st.slots.filter((c, k) => c && k !== i);
         st.slots[i] = generate(game, others, { once: st.once, recent: st.recent }) || null; refill(); render();

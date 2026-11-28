@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getModel } from '../models/registry.js';
 import { addStyle } from '../ui.js';
 import { ib, registerIcons } from '../icons.js';
+import { t } from '../i18n.js';
 
 registerIcons({
   cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9',
@@ -47,12 +48,12 @@ export function openViewer(host, id, { name = '', onClose } = {}) {
   const bar = document.createElement('div'); bar.className = 'b3bar';
   const reset = document.createElement('button'), x = document.createElement('button');
   ib(reset, 'rotate', 'Reset view'); ib(x, 'close', 'Close 3D view'); bar.append(reset, x);
-  const hint = document.createElement('div'); hint.className = 'b3hint'; hint.textContent = 'Drag to turn · pinch or scroll to zoom · double-tap to reset';
+  const hint = document.createElement('div'); hint.className = 'b3hint'; hint.textContent = t('Drag to turn · pinch or scroll to zoom · double-tap to reset');
   box.append(nameEl, bar, hint); host.appendChild(box);
 
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' }); }
-  catch { hint.textContent = '3D view is not available on this device'; renderer = null; }
+  catch { hint.textContent = t('3D view is not available on this device'); renderer = null; }
 
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, 1.6, 0.01, 100);
   scene.add(new THREE.HemisphereLight(0xcdf1ff, 0x0b3550, 1.35));

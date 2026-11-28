@@ -18,6 +18,8 @@
  * Section unlocks pay no pearls. Storage: localStorage `drift-enc-<section>` = { entryId: { t, img (jpeg data URL), frac } }.
  */
 export const sections = [];
+import { t, lang, tc, nameOf } from '../i18n.js';
+
 
 const LS = 'drift-enc-';
 const store = new Map();            // section id -> { entryId: record }
@@ -56,7 +58,7 @@ async function unlockNow(sectionId, entryId, rec, at) {
     if (!write(sectionId)) { entry.img = ''; write(sectionId); }
   }
   const sec = sections.find((o) => o.id === sectionId), def = sec && sec.entries.find((e) => e.id === entryId);
-  if (!prev && enc.hooks.toast) enc.hooks.toast(`New page: ${def ? def.name : entryId}`);
+  if (!prev && enc.hooks.toast) enc.hooks.toast(t('New page: {name}', { name: nameOf(sectionId, entryId, def ? def.name : entryId) }));
   emit();
   return { fresh: !prev };
 }
@@ -112,8 +114,74 @@ export function wikiImage(title) {
 export function showWikiImage(box, title, alt, alive = () => true) {
   wikiImage(title).then((src) => {
     if (!alive()) return;
-    const img = new Image(); img.alt = alt + ' (photo)'; img.referrerPolicy = 'no-referrer'; img.src = src;
-    img.onerror = () => { box.innerHTML = '<span>image unavailable</span>'; };
+    const img = new Image(); img.alt = t('{name} (photo)', { name: alt }); img.referrerPolicy = 'no-referrer'; img.src = src;
+    img.onerror = () => { box.innerHTML = `<span>${esc(t('image unavailable'))}</span>`; };
     box.textContent = ''; box.appendChild(img);
-  }).catch(() => { if (alive()) box.innerHTML = '<span>web image unavailable (offline?)</span>'; });
+  }).catch(() => { if (alive()) box.innerHTML = `<span>${esc(t('web image unavailable (offline?)'))}</span>`; });
+}
+
+// ---------------- language-aware content and links ----------------
+/**
+ * Page fields of entry `id` of `kind` ('fauna' | 'flora' | 'terrain' | 'wrecks') in the active language: the localized content table
+ * (src/locales) where it has the field, the English `base` (name, sci, hint, facts) / `sheet` (text, fun) otherwise.
+ * English fact labels and values pass through t() so a dictionary can still cover them.
+ */
+export function pageOf(kind, id, base = {}, sheet = {}) {
+  const c = tc(kind, id) || {};
+  return {
+    name: c.name || base.name,
+    sci: c.sci || base.sci || '',
+    hint: c.hint || base.hint || '',
+    text: c.text && c.text.length ? c.text : (sheet.text || []),
+    fun: c.fun || sheet.fun || '',
+    facts: c.facts || (base.facts || []).map(([k, v]) => [t(k), t(v)]),
+  };
+}
+
+const DE_KEY = 'drift-wikide';
+const deUrl = (title) => 'https://de.wikipedia.org/wiki/' + encodeURIComponent(String(title).replace(/ /g, '_'));
+const dePending = new Map();
+
+/**
+ * German Wikipedia title of the English article `title` ('' when there is none), from the langlinks API (CORS: origin=*).
+ * Answers are cached on this device in `drift-wikide`; a failed request is not cached. Resolves null when it could not be asked.
+ */
+export function wikiDeTitle(title) {
+  const key = String(title).replace(/_/g, ' '), cache = jget(DE_KEY);
+  if (key in cache) return Promise.resolve(cache[key]);
+  if (dePending.has(key)) return dePending.get(key);
+  const p = (async () => {
+    const r = await fetch('https://en.wikipedia.org/w/api.php?action=query&prop=langlinks&lllang=de&redirects=1&formatversion=2&format=json&origin=*&titles=' + encodeURIComponent(key));
+    if (!r.ok) throw new Error('wikide ' + r.status);
+    const j = await r.json(), page = ((j.query || {}).pages || [])[0], de = (page && page.langlinks && page.langlinks[0] && page.langlinks[0].title) || '';
+    const c = jget(DE_KEY); c[key] = de; try { localStorage.setItem(DE_KEY, JSON.stringify(c)); } catch {}
+    return de;
+  })().catch((e) => { console.warn(e); return null; }).finally(() => dePending.delete(key));
+  dePending.set(key, p);
+  return p;
+}
+
+const WIKI_EN = /^https:\/\/en\.wikipedia\.org\/wiki\/([^#?]+)/;
+/** `<a>` markup for a page link; English Wikipedia links carry their article title so German pages can upgrade them (see localizeWikiLinks) */
+export function linkHtml(label, url, main = false) {
+  const m = WIKI_EN.exec(url);
+  const wiki = m ? ` data-wiki="${esc(decodeURIComponent(m[1]).replace(/_/g, ' '))}"${main ? ' data-main="1"' : ''}` : '';
+  return `<a target="_blank" rel="noopener" href="${esc(url)}"${wiki}><span>${esc(t(label))}</span> ↗</a>`;
+}
+
+/**
+ * German only: point the English-Wikipedia links under `root` (made by linkHtml) at the German article when it exists. The main link reads
+ * 'Wikipedia (DE)' (or 'Wikipedia (EN)' when there is no German article); further links take the German title as their label.
+ */
+export function localizeWikiLinks(root, alive = () => true) {
+  if (lang() !== 'de') return;
+  for (const a of root.querySelectorAll('a[data-wiki]')) {
+    const en = a.dataset.wiki, label = a.firstElementChild, plain = label.textContent;
+    wikiDeTitle(en).then((de) => {
+      if (de === null || !alive()) return;
+      if (de) a.href = deUrl(de);
+      if (a.dataset.main) label.textContent = t(de ? 'Wikipedia (DE)' : 'Wikipedia (EN)');
+      else if (de) label.textContent = /^Wikipedia: /.test(plain) ? t('Wikipedia (DE)') + ': ' + de : de;
+    });
+  }
 }

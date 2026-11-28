@@ -1,0 +1,6 @@
+// German dictionaries and content tables. Imported first by src/main.js, before any UI module builds its text.
+import './core.js';    // title screen, HUD, toggles, album, donate, README-level strings
+import './game.js';    // shop, fleet, equipment, commissions, logbook, wardrobe, gallery
+import './ency.js';    // encyclopedia shell and pages
+import './fauna.js';   // animal names and fact sheets
+import './world.js';   // flora, terrain, wreck pages
