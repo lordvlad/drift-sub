@@ -87,12 +87,17 @@ export function download(rec) {
   setTimeout(() => URL.revokeObjectURL(u), 4000);
 }
 
-/** Album overlay: thumbnail grid + single-image viewer with download / delete. */
+/**
+ * Album overlay: tab bar (Snapshots built in; features add more through addTab, e.g. the Gallery) + thumbnail grid + single-image
+ * viewer with download / delete. A tab is { id, title, count(): string, render(el), back(): boolean, leave() } (everything but id/title/render optional):
+ * `back` closes a tab-local overlay on Esc (returns true when it did), `leave` runs when the tab is hidden or the album closes.
+ */
 export class AlbumUI {
   constructor(store, wallet, onChange, say) {
-    this.store = store; this.wallet = wallet; this.onChange = onChange; this.say = say; this.urls = []; this.items = []; this.cur = -1; this.fullUrl = null;
+    this.store = store; this.wallet = wallet; this.onChange = onChange; this.say = say; this.urls = []; this.items = []; this.cur = -1; this.fullUrl = null; this.tab = 0;
     const $ = (id) => document.getElementById(id);
-    this.root = $('album'); this.grid = $('albumGrid'); this.count = $('albumCount'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
+    this.root = $('album'); this.grid = $('albumGrid'); this.tabsEl = $('albumTabs'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
+    this.tabs = [{ id: 'snaps', title: 'Snapshots', count: () => `${this.items.length} / ${MAX_SHOTS}` }]; this.root.dataset.tab = 'snaps'; this._drawTabs();
     ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'back', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
     ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
     $('albumEmpty').innerHTML = t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' });
@@ -105,21 +110,47 @@ export class AlbumUI {
     this.sellBtn.addEventListener('click', () => this.sell());
     addEventListener('keydown', (e) => {
       if (this.root.hidden) return;
-      if (e.code === 'Escape') this.viewer.hidden ? this.close() : this.closeViewer();
+      const gone = () => { e.stopPropagation(); e.preventDefault(); };
+      if (e.code === 'Escape') { if (!this.viewer.hidden) this.closeViewer(); else if (!this.tabs[this.tab].back?.()) this.close(); }
+      else if (e.code === 'Tab') { this.setTab((this.tab + (e.shiftKey ? -1 : 1) + this.tabs.length) % this.tabs.length); gone(); }
       else if (!this.viewer.hidden && e.code === 'ArrowLeft') this.show(this.cur + 1);
       else if (!this.viewer.hidden && e.code === 'ArrowRight') this.show(this.cur - 1);
     }, true);
   }
   get isOpen() { return !this.root.hidden; }
+  get activeTab() { return this.tabs[this.tab].id; }
+  /** register an extra tab (see above); returns its content element */
+  addTab(def) {
+    const el = document.createElement('section'); el.className = 'atab'; el.id = `albumTab-${def.id}`; el.hidden = true;
+    this.root.insertBefore(el, this.viewer); this.tabs.push({ ...def, el }); this._drawTabs(); return el;
+  }
+  _drawTabs() {
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    this.tabsEl.textContent = ''; this.tabsEl.hidden = this.tabs.length < 2;
+    this.tabs.forEach((v, i) => {
+      const b = document.createElement('button'), title = t(v.title);
+      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === this.tab); b.className = i === this.tab ? 'on' : '';
+      b.innerHTML = `${esc(title)} <em>${esc(v.count ? v.count() : '')}</em>`; b.title = `${title} (Tab)`;
+      b.addEventListener('click', () => this.setTab(i)); this.tabsEl.appendChild(b);
+    });
+  }
+  /** refresh the count chips (features call this when their count changes) */
+  updateTabs() { this._drawTabs(); }
+  async setTab(i) {
+    this.closeViewer(); this.tabs[this.tab].leave?.(); this.tab = i;
+    const v = this.tabs[i]; this.root.dataset.tab = v.id; this.grid.hidden = i !== 0;
+    this.tabs.forEach((x, j) => { if (x.el) x.el.hidden = j !== i; });
+    this._drawTabs(); if (v.render) await v.render(v.el);
+  }
   async open() {
     if (document.exitPointerLock) document.exitPointerLock();
-    this.root.hidden = false; await this.refresh();
+    this.root.hidden = false; await this.refresh(); if (this.tab !== 0) await this.setTab(0);   // always opens on Snapshots
   }
-  close() { this.closeViewer(); this.root.hidden = true; this._revoke(); this.grid.textContent = ''; }
+  close() { this.closeViewer(); this.tabs[this.tab].leave?.(); this.root.hidden = true; this._revoke(); this.grid.textContent = ''; }
   _revoke() { for (const u of this.urls) URL.revokeObjectURL(u); this.urls = []; }
   async refresh() {
     this.items = await this.store.list(); this._revoke(); this.grid.textContent = '';
-    this.count.textContent = `${this.items.length} / ${MAX_SHOTS}`; this.updateCoins();
+    this.updateTabs(); this.updateCoins();
     this.root.classList.toggle('empty', !this.items.length);
     this.items.forEach((rec, i) => {
       const u = URL.createObjectURL(rec.thumb); this.urls.push(u);

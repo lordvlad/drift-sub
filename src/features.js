@@ -5,6 +5,7 @@
 import donate from './features/donate.js';
 import logbook from './features/logbook.js';
 import wardrobe from './features/wardrobe.js';
+import submarine from './features/submarine.js';
 import gallery from './features/gallery.js';
 import { equipment } from './features/equipment.js';
 import commissions from './features/commissions.js';
@@ -14,4 +15,4 @@ import pelagic from './groups/pelagic.js';
 import flora from './encyclopedia/flora.js';   // registers the Encyclopedia Flora tab at import time
 import terrain from './encyclopedia/terrain-pages.js';   // registers the Encyclopedia Terrain tab at import time
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
-export const FEATURES = [donate, logbook, wardrobe, gallery, commissions, equipment, deep, places, pelagic, flora, terrain, wrecks];
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, places, pelagic, flora, terrain, wrecks];

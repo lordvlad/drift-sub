@@ -1,5 +1,5 @@
 /**
- * The fleet: submarine types, the shop's item catalogue, and what the player owns (persisted on this device).
+ * The fleet: submarine types, the equipment catalogue, and what the player owns (persisted on this device).
  * Items are bought per submarine and never transfer; each sub also keeps its own hull damage.
  */
 const KEY = 'drift-fleet';
@@ -17,7 +17,7 @@ export const PRICE_MULT = { lemon: 1, manta: 1.5, barracuda: 2, squid: 3 };
 export const BASE_ALBUM = 100;
 
 /**
- * Shop catalogue (base prices, Lemon). `group` only sorts the shop list; `requires` is an earlier tier; `shared` items belong to the whole
+ * Equipment catalogue (base prices, Lemon). `group` only sorts the Equipment tab; `requires` is an earlier tier; `shared` items belong to the whole
  * profile (the album) instead of one sub. The repair kit is priced by damage: base * (0.3 + 1.7 * damage).
  */
 export const ITEMS = [
@@ -104,21 +104,23 @@ export class Fleet {
     };
   }
 
-  /** '' when the item can be bought for the active sub, otherwise the reason. */
-  itemBlock(id, wallet) {
+  /** '' when the item can be bought for `sub` (any owned sub, default the active one), otherwise the reason. */
+  itemBlock(id, wallet, sub = this.active) {
     const it = ITEM[id]; if (!it) return 'unknown item';
-    if (!it.consumable && this.has(id)) return 'owned';
-    if (it.requires && !this.has(it.requires)) return 'needs ' + ITEM[it.requires].name;
-    if (id === 'repair' && this.damageOf() < 0.005) return 'undamaged';
-    if (wallet.n < this.priceOf(id)) return 'pearls';
+    if (!this.owns(sub)) return 'not owned';
+    if (!it.consumable && this.has(id, sub)) return 'owned';
+    if (it.requires && !this.has(it.requires, sub)) return 'needs ' + ITEM[it.requires].name;
+    if (id === 'repair' && this.damageOf(sub) < 0.005) return 'undamaged';
+    if (wallet.n < this.priceOf(id, sub)) return 'pearls';
     return '';
   }
-  buyItem(id, wallet) {
-    const why = this.itemBlock(id, wallet); if (why) return { ok: false, reason: why };
-    const it = ITEM[id], price = this.priceOf(id); wallet.spend(price);
-    if (it.consumable) { if (id === 'repair' && this.sub) this.sub.damage = 0; this.damage[this.active] = 0; }
+  /** Buy an item for an owned sub (default the active one); its effects show when that sub is (or becomes) active. */
+  buyItem(id, wallet, sub = this.active) {
+    const why = this.itemBlock(id, wallet, sub); if (why) return { ok: false, reason: why };
+    const it = ITEM[id], price = this.priceOf(id, sub); wallet.spend(price);
+    if (it.consumable) { if (id === 'repair') { if (sub === this.active && this.sub) this.sub.damage = 0; this.damage[sub] = 0; } }
     else if (it.shared) this.shared.push(id);
-    else this.items[this.active].push(id);
+    else this.items[sub].push(id);
     this._emit('items');
     return { ok: true, item: it, price };
   }
@@ -143,5 +145,4 @@ export class Fleet {
     this._emit('switch');
     return true;
   }
-  next() { return this.owned[(this.owned.indexOf(this.active) + 1) % this.owned.length]; }
 }

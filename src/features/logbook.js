@@ -1,9 +1,10 @@
 /**
  * Submarine logbook: per-sub distance, dives, time submerged and snapshots; slow levels 1..10 that unlock tiny handling
  * tweaks (never more than +15% per stat) and cosmetics (see cosmetics.js). Persisted in localStorage 'drift-logbook'.
+ * The UI is the Logbook tab of the Submarine panel (features/submarine.js) via renderLogbook().
  */
 import { t, locale } from '../i18n.js';
-import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
+import { addStyle } from '../ui.js';
 import { SUBS } from '../fleet.js';
 import { atLevel } from './cosmetics.js';
 
@@ -21,9 +22,9 @@ export const TWEAKS = {
 const TWEAK_TEXT = { turn: (p) => t('Tighter turning +{p}%', { p }), thrust: (p) => t('Thrust efficiency +{p}%', { p }), bump: (p) => t('Softer hull bumps −{p}% damage', { p }), repair: (p) => t('Self-repair +{p}% faster', { p }) };
 /** [buyable text, unlocked text] per cosmetic slot (English templates are the translation keys) */
 const SLOT_TEXT = {
-  paint: ['{item} paint scheme can be bought in the wardrobe', '{item} paint scheme unlocked'],
-  lamp: ['{item} headlight beam can be bought in the wardrobe', '{item} headlight beam unlocked'],
-  prop: ['{item} propeller blades can be bought in the wardrobe', '{item} propeller blades unlocked'],
+  paint: ['{item} paint scheme can be bought in the Skins tab', '{item} paint scheme unlocked'],
+  lamp: ['{item} headlight beam can be bought in the Skins tab', '{item} headlight beam unlocked'],
+  prop: ['{item} propeller blades can be bought in the Skins tab', '{item} propeller blades unlocked'],
 };
 
 const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1 });
@@ -62,13 +63,11 @@ export function unlocksAt(sub, level) {
   return out;
 }
 
-registerIcons({ logbook: 'M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2z M5 18a2 2 0 0 1 2-2h12 M12 6.4a1 1 0 1 0 .01 0 M12 7.6V13 M9.8 9.4h4.4 M9.2 11.8c.5 1.3 1.5 1.9 2.8 1.9s2.3-.6 2.8-1.9' });
-
 const nbsp = '\u00a0';
 const fmtDist = (m) => m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm';
 const fmtTime = (s) => { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}${nbsp}h ${String(m % 60).padStart(2, '0')}${nbsp}min` : `${m}${nbsp}min`; };
 
-let game, panel, shown = null, lastPos = null, lastSub = null, ex = null, saveT = 0, checkT = 0, renderT = 0;
+let game, lastPos = null, lastSub = null, ex = null, saveT = 0, checkT = 0;
 const started = () => document.getElementById('intro')?.classList.contains('gone');
 const newExcursion = () => ({ max: 0, d30: false, d60: false, d90: false, counted: false });
 
@@ -87,7 +86,6 @@ function checkLevel(announce = true) {
     const extra = []; for (let k = from + 1; k <= l; k++) for (const u of atLevel(id, k)) if (!u.item.cost) extra.push(t(u.slot === 'paint' ? '{item} paint' : u.slot === 'lamp' ? '{item} beam' : '{item} blades', { item: t(u.item.name) }));
     game.say(extra.length ? t('logbook: {sub} level {level} · {items} unlocked', { sub: SUBS[id].name, level: l, items: extra.join(', ') }) : t('logbook: {sub} level {level}', { sub: SUBS[id].name, level: l }), 4200);
   }
-  if (panel && panel.isOpen) render();
 }
 
 /** advance the logbook (called every frame by the game loop; exported for tests) */
@@ -106,25 +104,15 @@ function track(dt, g = game) {
   if (depth > 10 && !ex.counted) { ex.counted = true; s.dives++; }
   for (const m of [30, 60, 90]) if (depth >= m && !ex['d' + m]) { ex['d' + m] = true; s['d' + m]++; }
   if (depth < 8 && ex.counted) ex = newExcursion();
-  checkT += dt; saveT += dt; renderT += dt;
+  checkT += dt; saveT += dt;
   if (checkT > 1) { checkT = 0; checkLevel(); }
-  if (renderT > 3) { renderT = 0; if (panel && panel.isOpen) render(); }
   if (saveT > 5) { saveT = 0; save(); }
 }
 
-function render() {
-  if (!game) return;
-  const body = panel.body, scroll = body.scrollTop, owned = game.fleet.owned;
-  if (!owned.includes(shown)) shown = game.fleet.active;
-  body.textContent = '';
-  const tabs = document.createElement('div'); tabs.className = 'lb-tabs';
-  for (const id of owned) {
-    const b = document.createElement('button'); b.textContent = `${SUBS[id].name} · ${levelOf(id)}`; if (id === shown) b.classList.add('on');
-    b.addEventListener('click', () => { shown = id; render(); }); tabs.appendChild(b);
-  }
-  body.appendChild(tabs);
-  const id = shown, s = rec(id), inf = info(id);
-  const h = document.createElement('h3'); h.innerHTML = `${SUBS[id].name} <span class="gold">${t('level {n}', { n: inf.level })}</span>${inf.level >= MAX_LEVEL ? ' · ' + t('full logbook') : ''}`; body.appendChild(h);
+/** Logbook tab: level, progress bar, stats and the level list of `id` rendered into `body` (the Submarine panel adds the sub tabs). */
+function renderLogbook(body, id) {
+  const s = rec(id), inf = info(id);
+  const h = document.createElement('h3'); h.innerHTML = `<span class="gold" style="text-transform:capitalize">${t('level {n}', { n: inf.level })}</span>${inf.level >= MAX_LEVEL ? ' · ' + t('full logbook') : ''}`; body.appendChild(h);
   const bar = document.createElement('div'); bar.className = 'lb-bar'; const fill = document.createElement('i'); fill.style.width = (inf.frac * 100).toFixed(1) + '%'; bar.appendChild(fill); body.appendChild(bar);
   const grid = document.createElement('div'); grid.className = 'lb-stats';
   const cell = (k, v) => { const d = document.createElement('div'); d.innerHTML = `<span class="muted">${k}</span><b>${v}</b>`; grid.appendChild(d); };
@@ -140,25 +128,20 @@ function render() {
   }
   body.appendChild(list);
   const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Each submarine keeps its own log. Levels come slowly with distance, depth, time at sea and snapshots; they never cost anything and only grant small handling refinements and paint.'); body.appendChild(note);
-  body.scrollTop = scroll;
 }
 
-export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, render: () => render(), get data() { return data; }, save };
+export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, renderLogbook, get data() { return data; }, save };
 
 export default {
   name: 'logbook',
   init(g) {
     game = g; g.logbook = logbook; window.__logbook = logbook;
-    addStyle(`.lb-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.lb-tabs button.on{background:#ffd21f;color:#06222f;border:0}
-.lb-bar{height:8px;border-radius:99px;background:#ffffff1a;overflow:hidden}.lb-bar i{display:block;height:100%;background:linear-gradient(90deg,#4fd1ff,#ffd21f);border-radius:99px;transition:width .6s}
+    addStyle(`.lb-bar{height:8px;border-radius:99px;background:#ffffff1a;overflow:hidden}.lb-bar i{display:block;height:100%;background:linear-gradient(90deg,#4fd1ff,#ffd21f);border-radius:99px;transition:width .6s}
 .lb-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:14px}.lb-stats div{display:flex;flex-direction:column;background:#ffffff0d;border-radius:12px;padding:8px 12px}.lb-stats b{font-weight:500;font-size:17px}
 .lb-row{display:flex;gap:14px;align-items:center;padding:8px 12px;border-radius:12px;background:#ffffff08;margin-bottom:6px;opacity:.5}.lb-row.got{opacity:1;background:#ffd21f14}
 .lb-row>b{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid #9fe3ff55;flex:none;font-weight:500;font-size:13px}.lb-row.got>b{background:#ffd21f;color:#06222f;border:0}`);
-    panel = addPanel('logbookPanel', 'Logbook');
-    panel.onOpen = () => { shown = g.fleet.active; render(); };
-    addTool('logbookBtn', 'logbook', 'Logbook', () => panel.open());
     lastSub = g.fleet.active; ex = newExcursion();
-    g.bus.on('snapshot', () => { rec(g.fleet.active).shots++; if (panel.isOpen) render(); });
+    g.bus.on('snapshot', () => { rec(g.fleet.active).shots++; });
     g.bus.on('swap', () => { applyTweaks(); });
     checkLevel(false); applyTweaks();
     addEventListener('pagehide', save); addEventListener('visibilitychange', () => { if (document.hidden) save(); });

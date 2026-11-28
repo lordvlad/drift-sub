@@ -1,5 +1,5 @@
 /**
- * Equipment feature: the effects of the shop items that are not plain stat changes (fleet.js owns the catalogue and prices).
+ * Equipment feature: the effects of the equipment items that are not plain stat changes (fleet.js owns the catalogue and prices).
  *   quiet propeller  -> stealth.noise / game.noiseFactor / sub.noise / audio.noise (fauna.alarm() shrinks every notice radius)
  *   red-light filter -> lamp mode 'red' (main.js cycles it): red beam, and white lamps startle shy animals at night (stealth.lamp)
  *   hydrophone       -> listen toggle + compass arc of large animals (equipment-hud.js)
@@ -108,7 +108,7 @@ function tintLamps(red, level) {
   } else if (r.red) { for (const s of r.spots) s.color.setHex(0xdff6ff); r.red = false; }   // main's setLamps() restores bulbs / beams
 }
 
-function panelOpen() { return !!document.querySelector('#shop:not([hidden]), .fpanel:not([hidden]), #album:not([hidden]), #bestiary:not([hidden])') || !$('intro').classList.contains('gone'); }
+function panelOpen() { return !!document.querySelector('.fpanel:not([hidden]), #album:not([hidden]), #bestiary:not([hidden])') || !$('intro').classList.contains('gone'); }
 
 export const equipment = {
   name: 'equipment',

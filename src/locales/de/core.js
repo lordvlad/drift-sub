@@ -1,7 +1,7 @@
 import { registerStrings } from '../../i18n.js';
 
 // German strings for the title screen, HUD, toggles, album and donate card (index.html, main.js, album.js, weather.js, donate.js, places.js).
-// Style: informal "du", calm and friendly. "Sub" = "U-Boot", pearls = "Perlen", shop = "Laden".
+// Style: informal "du", calm and friendly. "Sub" = "U-Boot", pearls = "Perlen", .
 const NB = '\u00a0';
 
 registerStrings('de', {
@@ -14,7 +14,7 @@ registerStrings('de', {
   'Left joystick: thrust forward & reverse, strafe sideways.': 'Linker Joystick: Schub vor und zurück, seitwärts gleiten.',
   'Left lever: thrust forward & reverse.': 'Linker Hebel: Schub vor und zurück.',
   'Drag anywhere else to steer left, right, up, down.': 'Zieh irgendwo sonst, um nach links, rechts, oben und unten zu steuern.',
-  '▲ ▼ rise and dive. The cart button is the shop. Nothing to find, nowhere to be.': '▲ ▼ auftauchen und abtauchen. Der Einkaufswagen ist der Laden. Nichts zu finden, nirgends zu sein.',
+  '▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.': '▲ ▼ auftauchen und abtauchen. Der U-Boot-Knopf ist dein Boot: Ausrüstung, Anstrich, Logbuch. Nichts zu finden, nirgends zu sein.',
   '{keys} thrust': '{keys} Schub',
   '{keys} turn': '{keys} drehen',
   'mouse to steer': 'Maus zum Steuern',
@@ -24,7 +24,7 @@ registerStrings('de', {
   '{keys} strafe': '{keys} seitwärts',
   '{keys} lamps': '{keys} Lampen',
   '{keys} camera': '{keys} Kamera',
-  'Click to capture the mouse. Esc releases it. The cart button is the shop. Nothing to find, nowhere to be.': 'Klick, um die Maus einzufangen. Esc gibt sie wieder frei. Der Einkaufswagen ist der Laden. Nichts zu finden, nirgends zu sein.',
+  'Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.': 'Klick, um die Maus einzufangen. Esc gibt sie wieder frei. Der U-Boot-Knopf ist dein Boot: Ausrüstung, Anstrich, Logbuch. Nichts zu finden, nirgends zu sein.',
   'Support Drift with a donation': 'Drift mit einer Spende unterstützen',
   'Source code on GitHub': 'Quellcode auf GitHub',
 
@@ -79,7 +79,6 @@ registerStrings('de', {
   'lamps {mode}': 'Lampen: {mode}',
   'Zoom {z}× (click, mouse wheel or + / − to change)': 'Zoom {z}× (Klicken, Mausrad oder + / − zum Ändern)',
   'zoom {z}×': 'Zoom {z}×',
-  'Switch submarine (now {name})': 'U-Boot wechseln (aktuell: {name})',
   'too deep for {name} — rise first': 'zu tief für {name} — steig zuerst auf',
   'sub: {name}': 'U-Boot: {name}',
   'Encyclopedia ({n} pages)': 'Enzyklopädie ({n} Seiten)',
@@ -101,7 +100,7 @@ registerStrings('de', {
   'Album': 'Album',
   'Encyclopedia': 'Enzyklopädie',
   'Encyclopedia sections': 'Bereiche der Enzyklopädie',
-  'Shop': 'Laden',
+  'Submarine': 'U-Boot',
   'snapshot': 'Schnappschuss',
 
   // ---- snapshots and album ----
@@ -115,6 +114,8 @@ registerStrings('de', {
   'Sold for ◎ {n} · {m} pearls': 'Verkauft für ◎ {n} · {m} Perlen',
   'Sold for ◎ {n} (commission bonus ◎ {bonus}) · {m} pearls': 'Verkauft für ◎ {n} (Auftragsbonus ◎ {bonus}) · {m} Perlen',
   'Close album': 'Album schließen',
+  'Snapshots': 'Schnappschüsse',
+  'Album sections': 'Bereiche des Albums',
   'Back to album': 'Zurück zum Album',
   'Older': 'Älter',
   'Newer': 'Neuer',

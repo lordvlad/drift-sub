@@ -1,14 +1,20 @@
 import { registerStrings } from '../../i18n.js';
 
-// German strings: shop, fleet catalogue, equipment, logbook, wardrobe + cosmetics, gallery, commissions, star hints.
+// German strings: Submarine panel (equipment, purchase), fleet catalogue, logbook, skins + cosmetics, gallery, commissions, star hints.
 // Keys are the exact English source strings. U+00A0 (no-break space) sits before units and percent signs.
 const N = '\u00a0';
 
 registerStrings('de', {
-  // ---------- shop ----------
-  'Close shop': 'Laden schließen',
+  // ---------- submarine panel (tabs, equipment, purchase) ----------
+  'Submarine': 'U-Boot',
+  'Equipment': 'Ausrüstung',
+  'Skins': 'Anstrich',
+  'Take out this submarine': 'Mit diesem U-Boot tauchen',
+  '{item} fitted on {sub} · ◎ {price}': '{item} auf {sub} angebracht · ◎ {price}',
+  'Hull of {sub} repaired · ◎ {price}': 'Rumpf von {sub} repariert · ◎ {price}',
+  '{n} more pearls needed': 'Es fehlen noch {n} Perlen',
+  'Drag to turn': 'Zum Drehen ziehen',
   '◎ {n} pearls': '◎ {n} Perlen',
-  'Upgrades · {sub}': 'Aufrüstungen · {sub}',
   'Upgrades are fitted to this submarine only; they do not move to another sub (album expansions are the exception: they apply to the whole album).':
     'Aufrüstungen werden nur in dieses U-Boot eingebaut und wandern nicht auf ein anderes (Ausnahme: Albumerweiterungen – sie gelten für das ganze Album).',
   'Everything on the {sub} costs ×{mult} (consumables too).': 'Auf {sub} kostet alles das {mult}-Fache (auch Verbrauchsmaterial).',
@@ -23,11 +29,9 @@ registerStrings('de', {
   'Hull repaired · ◎ {price}': 'Rumpf repariert · ◎ {price}',
   '{item} fitted · ◎ {price}': '{item} angebracht · ◎ {price}',
   'Applies to all submarines': 'Gilt für alle U-Boote',
-  'Submarines': 'U-Boote',
   'Submarines are very expensive. Each keeps its own upgrades and its own hull damage.': 'U-Boote sind sehr teuer. Jedes behält seine eigenen Aufrüstungen und seinen eigenen Rumpfschaden.',
   'max depth {depth} m · damage taken ×{dmg} · thrust ×{thrust} · turning ×{turn}': `max.${N}Tiefe {depth}${N}m · Schaden ×{dmg} · Schub ×{thrust} · Wendigkeit ×{turn}`,
   'Active': 'Aktiv',
-  'Switch': 'Wechseln',
   '{sub} bought · ◎ {price}': '{sub} gekauft · ◎ {price}',
 
   // ---------- submarines ----------
@@ -36,7 +40,7 @@ registerStrings('de', {
   'A needle built for speed. Covers the sea fast, and dents easily.': 'Eine Nadel, gebaut für Tempo. Durchquert das Meer schnell und bekommt leicht Dellen.',
   'A deep-sea explorer that reaches 95 m. Slow, and the most fragile of all.': `Ein Tiefsee-Forscher, der 95${N}m erreicht. Langsam und das empfindlichste von allen.`,
 
-  // ---------- shop catalogue ----------
+  // ---------- equipment catalogue ----------
   'Headlights': 'Scheinwerfer',
   'Twin headlights for the dark and the deep (F).': 'Zwei Scheinwerfer für Dunkelheit und Tiefe (F).',
   'Hull repair kit': 'Rumpfreparatursatz',
@@ -113,11 +117,11 @@ registerStrings('de', {
   'Thrust efficiency +{p}%': `Schubeffizienz +{p}${N}%`,
   'Softer hull bumps −{p}% damage': `Sanftere Rumpfstöße: −{p}${N}% Schaden`,
   'Self-repair +{p}% faster': `Selbstreparatur {p}${N}% schneller`,
-  '{item} paint scheme can be bought in the wardrobe': 'Lackierung „{item}“ ist in der Garderobe erhältlich',
+  '{item} paint scheme can be bought in the Skins tab': 'Lackierung „{item}“ ist im Reiter Anstrich erhältlich',
   '{item} paint scheme unlocked': 'Lackierung „{item}“ freigeschaltet',
-  '{item} headlight beam can be bought in the wardrobe': 'Scheinwerferlicht „{item}“ ist in der Garderobe erhältlich',
+  '{item} headlight beam can be bought in the Skins tab': 'Scheinwerferlicht „{item}“ ist im Reiter Anstrich erhältlich',
   '{item} headlight beam unlocked': 'Scheinwerferlicht „{item}“ freigeschaltet',
-  '{item} propeller blades can be bought in the wardrobe': 'Propellerblätter „{item}“ sind in der Garderobe erhältlich',
+  '{item} propeller blades can be bought in the Skins tab': 'Propellerblätter „{item}“ sind im Reiter Anstrich erhältlich',
   '{item} propeller blades unlocked': 'Propellerblätter „{item}“ freigeschaltet',
   '{item} paint': 'Lackierung „{item}“',
   '{item} beam': 'Scheinwerferlicht „{item}“',
@@ -138,11 +142,10 @@ registerStrings('de', {
   'Each submarine keeps its own log. Levels come slowly with distance, depth, time at sea and snapshots; they never cost anything and only grant small handling refinements and paint.':
     'Jedes U-Boot führt sein eigenes Logbuch. Die Stufen kommen langsam mit Strecke, Tiefe, Zeit auf See und Schnappschüssen; sie kosten nie etwas und bringen nur kleine Verbesserungen beim Fahrverhalten und neue Farben.',
 
-  // ---------- wardrobe + cosmetics ----------
-  'Wardrobe': 'Garderobe',
+  // ---------- skins + cosmetics ----------
   'not enough pearls': 'nicht genug Perlen',
   'logbook level {n} · looks only, no effect on performance': 'Logbuch-Stufe {n} · nur fürs Aussehen, keine Auswirkung auf die Leistung',
-  'Headlights are not fitted yet (shop). Colours show once they are.': 'Scheinwerfer sind noch nicht eingebaut (Laden). Die Farben zeigen sich, sobald sie es sind.',
+  'Headlights are not fitted yet (Equipment tab). Colours show once they are.': 'Scheinwerfer sind noch nicht eingebaut (Reiter Ausrüstung). Die Farben zeigen sich, sobald sie es sind.',
   'Fitted': 'Angebracht',
   'Fit': 'Anbringen',
   'Level {n}': 'Stufe {n}',
@@ -185,6 +188,9 @@ registerStrings('de', {
   'unpinned from the gallery': 'von der Galerie gelöst',
   'Visitors this session: {n}': 'Besucher in dieser Sitzung: {n}',
   '{n} / {max} frames': '{n} / {max} Rahmen',
+  'Pinned to the gallery ({n}/{max}) · see the Gallery tab': 'An die Galerie geheftet ({n}/{max}) · siehe Reiter „Galerie“',
+  'Back to the gallery': 'Zurück zur Galerie',
+  'Open frame': 'Rahmen öffnen',
   'Pin snapshots from the album (pin button in the viewer)': 'Hefte Schnappschüsse aus dem Album an (Pin-Knopf in der Ansicht)',
   'Visitors drop by while you dive and leave a small entry fee. Well-framed, sharp, rare and varied pictures draw more of them.': 'Besucher schauen vorbei, während du tauchst, und hinterlassen einen kleinen Eintritt. Gut komponierte, scharfe, seltene und abwechslungsreiche Bilder locken mehr von ihnen an.',
   'pinned snapshot': 'angehefteter Schnappschuss',

@@ -7,7 +7,6 @@ import { makeTerrainMaterial, makeDecorMaterial, shared } from './materials.js';
 import { Sub } from './sub.js';
 import { createSubModel } from './subs.js';
 import { Fleet, SUBS } from './fleet.js';
-import { ShopUI } from './shop.js';
 import { Bubbles, Snow, Shafts, Surface } from './effects.js';
 import { Fauna } from './fauna.js';
 import { Input } from './input.js';
@@ -96,10 +95,10 @@ function setIntroText(touch) {
   const zoomable = fst.zoomLevels.length > 1, chip = (txt, ...ks) => `<span style="white-space:nowrap">${tr(txt, { keys: kbd(...ks) })}</span>`;
   $('vfHint').textContent = touch ? tr('drag to aim') : zoomable ? tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit · wheel or + − to zoom') : tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit');
   $('introText').innerHTML = touch
-    ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The cart button is the shop. Nothing to find, nowhere to be.')].map(esc).join('<br>')
+    ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.')].map(esc).join('<br>')
     : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
       [chip('{keys} rise', 'Space'), chip('{keys} dive', 'C'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'F'), chip('{keys} camera', 'P')].filter(Boolean).join(' &nbsp; '),
-      esc(tr('Click to capture the mouse. Esc releases it. The cart button is the shop. Nothing to find, nowhere to be.'))].join('<br>');
+      esc(tr('Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.'))].join('<br>');
 }
 $('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(tr('controls: {mode}', { mode: modeLabel() })); e.currentTarget.blur(); });
 // toggle feedback goes to the same quiet line as the other calming notes
@@ -121,6 +120,7 @@ const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lamp
 const cycleLamps = () => { if (!fst.hasLamp) return; const m = lampModes(); lampMode = m[(m.indexOf(lampMode) + 1) % m.length]; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); };
 lampLabel();
 $('timeBtn').addEventListener('click', (e) => { daylight.cycle(); say(tr('time {mode}', { mode: timeLabel() })); e.currentTarget.blur(); });
+document.body.appendChild($('lampBtn'));   // the flashlight lives at the bottom, next to the camera button
 $('lampBtn').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat) cycleLamps(); });
 $('tools').addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -147,9 +147,7 @@ const albumIcon = (n) => { ib($('albumBtn'), 'album', tr('Album ({n})', { n }));
 albumIcon(0); store.list().then((l) => albumIcon(l.length));
 ib($('vfExit'), 'close', 'Exit viewfinder (Esc)');
 $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.blur(); });
-const shop = new ShopUI(fleet, wallet, { toast, onSwitch: (id) => swapSub(id) });
-ib($('shopBtn'), 'cart', 'Shop');
-$('shopBtn').addEventListener('click', (e) => { setViewfinder(false); shop.open(); e.currentTarget.blur(); });
+const submarineOpen = () => !!document.querySelector('#submarinePanel:not([hidden])');   // the Submarine panel (features/submarine.js)
 
 // viewfinder mode: aim the sub (turn only, no thrust), then press the shutter
 const VF_FOV = 58;
@@ -173,7 +171,7 @@ const vfEl = $('vf');
 const vfCross = $('vfCross');
 
 function setViewfinder(on) {
-  if (on === vf || (on && (!started || album.isOpen || shop.isOpen))) return;
+  if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
   if (on) { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); fsBanner.hidden = true; }
   else if (zoom !== 1) { zoom = 1; zoomLabel(); }   // back out of the viewfinder = back to 1x
@@ -185,13 +183,13 @@ $('vfLamp').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blu
 $('vfZoom').addEventListener('click', (e) => { stepZoom(0); e.currentTarget.blur(); });
 let wheelT = 0;
 addEventListener('wheel', (e) => {
-  if (!vf || album.isOpen || shop.isOpen) return;
+  if (!vf || album.isOpen || submarineOpen()) return;
   e.preventDefault(); const now = performance.now(); if (now - wheelT < 160) return;
   wheelT = now; stepZoom(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
 $('shutter').addEventListener('click', (e) => { wantSnap = true; e.currentTarget.blur(); });
 addEventListener('keydown', (e) => {
-  if (album.isOpen || encyclopedia.isOpen || shop.isOpen || e.repeat) return;
+  if (album.isOpen || encyclopedia.isOpen || submarineOpen() || e.repeat) return;
   if (e.code === 'KeyP') setViewfinder(!vf);
   else if (vf && e.code === 'Escape') setViewfinder(false);
   else if (vf && (e.code === 'Enter' || e.code === 'Space')) wantSnap = true;
@@ -369,7 +367,7 @@ function updateGauge() {
   $('gMax').textContent = em + 'm' + (em < gaugeMax - 1 ? ' ' + tr('(damaged)') : '') + (sub.limit > 0.95 ? ' — ' + tr('limit reached') : '');
 }
 
-// ---------- fleet wiring: active stats, model swap, shop-driven controls ----------
+// ---------- fleet wiring: active stats, model swap, equipment-driven controls ----------
 function applyFleet() {
   fst = fleet.stats(); sub.setStats(fst);
   if (fst.maxDepth !== gaugeMax) buildGauge(fst.maxDepth);
@@ -377,11 +375,9 @@ function applyFleet() {
   if (lampMode === 'red' && !fst.redLight) { lampMode = 'on'; lampLabel(); }
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
   $('vfZoom').hidden = fst.zoomLevels.length < 2; if (!fst.zoomLevels.includes(zoom)) zoom = 1; zoomLabel();
-  $('swapBtn').hidden = fleet.owned.length < 2;
-  ib($('swapBtn'), 'swap', tr('Switch submarine (now {name})', { name: fst.name }));
   setIntroText(input.touchUI);
 }
-const note = (m) => shop.isOpen ? toast(m) : say(m);   // the quiet line sits under the shop overlay
+const note = (m) => submarineOpen() ? toast(m) : say(m);   // the quiet line sits under the Submarine panel
 /** Swap the active submarine: new model in place (position, heading and velocity kept), new stats, items and damage. */
 function swapSub(id) {
   if (id === fleet.active || !fleet.owns(id)) return false;
@@ -398,7 +394,6 @@ function swapSub(id) {
   return true;
 }
 fleet.onChange(applyFleet);
-$('swapBtn').addEventListener('click', (e) => { swapSub(fleet.next()); e.currentTarget.blur(); });
 buildGauge(fst.maxDepth); applyFleet();
 
 // ---------- loop ----------
@@ -494,14 +489,14 @@ const idleInput = { thrust: 0, turn: 0, rise: 0, boost: false, sens: 0, takeLook
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
 const game = { THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
-  bubbles, snow, shafts, surface, say, toast, bus, params, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
+  bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; } };
 window.__game = game;
 for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });
 window.__sim = { smearCanvas,
   bestiary, encyclopedia, drawCracks, setViewfinder, scorePhoto, album, wallet, store, weather, sub, fauna, terrain, field, camera, scene, input, renderer, seed,
-  fleet, shop, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur,
+  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur,
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },
 };
 
