@@ -4,3 +4,4 @@ import './game.js';    // submarine panel, fleet, equipment, commissions, logboo
 import './ency.js';    // encyclopedia shell and pages
 import './fauna.js';   // animal names and fact sheets
 import './world.js';   // flora, terrain, wreck pages
+import './pursuit.js';

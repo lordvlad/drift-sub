@@ -46,6 +46,8 @@ registerStrings('de', {
   'mouse / A D to aim · Space or Enter to shoot · Esc to exit': 'Maus / A D zum Zielen · Leertaste oder Enter zum Auslösen · Esc zum Verlassen',
   'mouse / A D to aim · Space or Enter to shoot · Esc to exit · wheel or + − to zoom': 'Maus / A D zum Zielen · Leertaste oder Enter zum Auslösen · Esc zum Verlassen · Mausrad oder + − zum Zoomen',
   'steer gently — the sea is in no hurry': 'steure sanft — das Meer hat keine Eile',
+  'motor overheating — ease off': 'Motor überhitzt — nimm das Tempo raus',
+  'motor cooled down': 'Motor abgekühlt',
   'Fullscreen is more immersive.': 'Im Vollbild taucht man tiefer ein.',
   'Go fullscreen': 'Vollbild',
   'Dismiss': 'Schließen',

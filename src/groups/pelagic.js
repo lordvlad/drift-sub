@@ -118,13 +118,13 @@ class School {
     this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.D = new Float32Array(n * 3); this.O = new Float32Array(n * 3);
     this.W = new Float32Array(n); this.PH = new Float32Array(n); this.SZ = new Float32Array(n); this.FL = new Float32Array(n);
     this.c = new THREE.Vector3(); this.vc = new THREE.Vector3(); this.home = new THREE.Vector3();
-    this.active = false; this.timer = R(1, 12); this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0];
+    this.active = false; this.timer = R(1, 12); this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1;
   }
   spawn(spot, sub, ctx) {
     const sp = this.sp, n = this.n = Math.floor(R(sp.count[0], sp.count[1] + 1));
     this.size = R(sp.len[0], sp.len[1]);
     this.radius = clamp(sp.r0 + Math.cbrt(n) * sp.rk * (0.6 + this.size * 0.4), sp.r0, sp.rmax);
-    this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0;
+    this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0; this.hid = -1;
     this.t = Math.random() * 100; this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
     this.depth = R(sp.depth[0], sp.depth[1]);
     this.home.set(spot.x, 0, spot.z);
@@ -227,6 +227,7 @@ class School {
       arr[m + 4] = ux * s; arr[m + 5] = uy * s; arr[m + 6] = uz * s; arr[m + 7] = 0;
       arr[m + 8] = dx * s; arr[m + 9] = dy * s; arr[m + 10] = dz * s; arr[m + 11] = 0;
       arr[m + 12] = this.P[j]; arr[m + 13] = this.P[j + 1]; arr[m + 14] = this.P[j + 2]; arr[m + 15] = 1;
+      if (i === this.hid) { arr[m] = arr[m + 1] = arr[m + 2] = arr[m + 4] = arr[m + 5] = arr[m + 6] = arr[m + 8] = arr[m + 9] = arr[m + 10] = 0; }   // member taken out of the display (see take())
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mat.userData.u.uFreq.value = Math.min(sp.mode === 'hover' ? 9 : 15, sp.mat.freq * (0.55 + spd / Math.max(0.5, this.cruise) * 0.35) / (0.6 + this.size * 0.3));
@@ -240,8 +241,18 @@ class School {
   sights(emit) {
     if (emit.occluded(this.c.x, this.c.y, this.c.z)) return;
     const big = this.sp.id === 'hammerhead';
-    for (let i = 0; i < this.n; i++) emit(this.sp, big ? 'shark' : 'fish', 1.1 * this.SZ[i], this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2], { checked: true, maxDist: big ? 160 : 120, minFrac: big ? 0.01 : 0.006 });
+    for (let i = 0; i < this.n; i++) if (i !== this.hid) emit(this.sp, big ? 'shark' : 'fish', 1.1 * this.SZ[i], this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2], { checked: true, maxDist: big ? 160 : 120, minFrac: big ? 0.01 : 0.006 });
   }
+  /** state of member i (position, velocity, heading, size, instance colour) for code that follows or adopts one fish */
+  member(i, out = {}) {
+    const j = i * 3, c = this.mesh.instanceColor.array;
+    out.x = this.P[j]; out.y = this.P[j + 1]; out.z = this.P[j + 2]; out.vx = this.V[j]; out.vy = this.V[j + 1]; out.vz = this.V[j + 2];
+    out.dx = this.D[j]; out.dy = this.D[j + 1]; out.dz = this.D[j + 2]; out.size = this.SZ[i]; out.r = c[j]; out.g = c[j + 1]; out.b = c[j + 2];
+    return out;
+  }
+  /** hide member i from the display (it keeps being simulated invisibly); cleared when the school despawns / respawns */
+  take(i) { this.hid = i; }
+  release() { this.hid = -1; }
 }
 
 // ───────────────────────────── single animals ─────────────────────────────
@@ -630,7 +641,7 @@ const GEOS = { yellowfin: () => M.tunaGeometry(), mahi: () => M.mahiGeometry(), 
   sailfish: () => M.sailfishGeometry(), moray: () => M.morayGeometry(), goliath: () => M.grouperGeometry(), hawksbill: () => M.hawksbillGeometry(), moonfish: () => M.moonfishGeometry(), octopus: () => M.octopusGeometry() };
 
 class PelagicGroup {
-  constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.frame = 0; }
+  constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.frame = 0; this.extras = []; }
   init(game) {
     this.fauna = game.fauna; const scene = game.scene, geos = {};
     for (const sp of PELAGIC) {
@@ -661,7 +672,7 @@ class PelagicGroup {
   }
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }
   collide(pos, vel, radius) { let best = 0; for (const a of this.singles) if (a.active && a.collide) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
-  sightings(emit) { for (const a of this.slots) if (a.active) a.sights(emit); }
+  sightings(emit) { for (const a of this.slots) if (a.active) a.sights(emit); for (const e of this.extras) e.sights(emit); }   // extras: individually driven animals (features/pursuit.js)
   hideAll() { for (const a of this.slots) if (a.active) a.despawn(); }
 }
 

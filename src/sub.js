@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { bus } from './bus.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-
+/** Motor overheating. Heat rises when the sub runs above HEAT_FROM of its full-power top speed (boost about doubles that), cools faster the slower it goes. */
+const HEAT_FROM = 0.6, HEAT_GAIN = 0.0365, HEAT_COOL = 0.034, HEAT_RELEASE = 0.55, HEAT_CAP = 0.35, HEAT_CAP_SPEED = 0.38, HEAT_CRAWL = 1.5;
 
 export class Sub {
   constructor(model) {
@@ -17,11 +18,14 @@ export class Sub {
     this.radius = model.radius ?? 0.9; this.latThrottle = 0; this.hurtFlash = 0; this.scrape = 0; this.hitCool = 0; this.hitCount = 0; this.hitSev = 0;
     /** small handling multipliers earned through the logbook (see features/logbook.js): turn, thrust, bump (hull damage taken), repair (self-repair rate). Each within ±15%. */
     this.tweaks = { turn: 1, thrust: 1, bump: 1, repair: 1 };
+    /** motor heat: heat 0..1 (overheated at 1, released at HEAT_RELEASE), capK thrust/speed cap multiplier (1 normal .. HEAT_CAP), gain/cool: current rates per second */
+    this.motor = { heat: 0, overheated: false, capK: 1, gain: HEAT_GAIN, cool: HEAT_COOL };
   }
   /** Swap in another submarine model (position, heading and velocity are kept). */
   setModel(model) { this.model = model; this.radius = model.radius ?? 0.9; }
   /** Apply the effective stats of the active sub (see fleet.js); the depth limit jumps to the new value, then eases with damage as usual. */
   setStats(st) {
+    if (this.stats.id !== st.id && this.stats.id) { this.motor.heat = 0; this.motor.overheated = false; }   // each sub has its own motor
     this.stats = st; this.depthCap = st.maxDepth;
     if (!st.lateral) this.latThrottle = 0;
     this.maxDepth = st.maxDepth * (1 - 0.6 * this.damage);
@@ -69,8 +73,18 @@ export class Sub {
     const vf = v.dot(f);
     const lx = v.x - f.x * vf, ly = v.y - f.y * vf, lz = v.z - f.z * vf;
     const lm = Math.hypot(lx, ly, lz);
-    const thrust = this.throttle * 5.2 * this.stats.thrust * this.tweaks.thrust * (input.boost ? 1.6 : 1);
-    const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf));
+    // motor heat (see HEAT_*): load is the actual speed against this sub's full-power top speed (no boost). Overheated = capped thrust and a speed limit, no boost.
+    const mo = this.motor, st = this.stats, tt = 5.2 * st.thrust * this.tweaks.thrust;
+    const vtop = (Math.sqrt(0.1024 + 0.14 * tt) - 0.32) / 0.07, vcap = Math.max(HEAT_CRAWL, HEAT_CAP_SPEED * vtop);
+    const load = sp / vtop, th = Math.max(0, this.throttle);
+    mo.gain = HEAT_GAIN * (st.heatGain ?? 1); mo.cool = HEAT_COOL * (st.coolRate ?? 1);
+    const hot = clamp((load - HEAT_FROM) / (1 - HEAT_FROM), 0, 2), calm = 1 - clamp(Math.max(load, th * 0.6), 0, 1);
+    mo.heat = clamp(mo.heat + (mo.gain * hot - mo.cool * (0.15 + 0.85 * calm)) * dt, 0, 1);
+    if (!mo.overheated && mo.heat >= 1) mo.overheated = true; else if (mo.overheated && mo.heat <= HEAT_RELEASE) mo.overheated = false;
+    mo.capK += ((mo.overheated ? HEAT_CAP : 1) - mo.capK) * (1 - Math.exp(-dt * (mo.overheated ? 1.2 : 0.8)));
+    const boost = input.boost && !mo.overheated, over = clamp((1 - mo.capK) / (1 - HEAT_CAP), 0, 1);
+    const thrust = this.throttle * tt * (boost ? 1.6 : 1) * mo.capK;
+    const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
     const latK = 1.5 + 0.25 * lm;
     let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK + input.rise * 2.4, az = f.z * along - lz * latK;
     const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust;

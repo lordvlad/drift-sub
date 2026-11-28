@@ -30,7 +30,8 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, w = Math.abs(sub.omega);
     const quiet = Math.pow(this.noise, 2.5);   // a quiet propeller hums softer and duller
-    this.eng.frequency.setTargetAtTime(38 + w * 1.6, t, 0.2);
+    const mo = sub.motor, strain = mo ? Math.min(1, Math.max(0, mo.heat - 0.5) * 2) : 0;   // a hot motor drops in pitch and rattles faintly
+    this.eng.frequency.setTargetAtTime((38 + w * 1.6) * (1 - 0.22 * strain) + (strain > 0.5 ? (Math.random() - 0.5) * 5 * strain : 0), t, 0.2);
     this.engF.frequency.setTargetAtTime((120 + w * 6) * (0.6 + 0.4 * this.noise), t, 0.2);
     this.engG.gain.setTargetAtTime(Math.min(0.05, w * 0.0022) * quiet, t, 0.2);
     this.whaleT -= dt;

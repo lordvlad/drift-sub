@@ -10,6 +10,14 @@ registerStrings('de', {
   'Optical image stabilizer': 'Optischer Bildstabilisator',
   'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.': 'Ein kreiselstabilisiertes Objektiv: Verwacklungen und Bewegungsunschärfe in Schnappschüssen sinken um mehr als die Hälfte, und das Fadenkreuz zittert weniger.',
   'the hot water barely touches the hull': 'das heiße Wasser macht dem Rumpf kaum etwas aus',
+  'Heat sinks Mk I': 'Kühlrippen Mk I',
+  'The motor heats up 25% more slowly when run hard.': `Der Motor heizt sich bei hoher Last um 25${N}% langsamer auf.`,
+  'Heat sinks Mk II': 'Kühlrippen Mk II',
+  'The motor heats up 45% more slowly (total).': `Der Motor heizt sich um 45${N}% langsamer auf (insgesamt).`,
+  'Coolant pump Mk I': 'Kühlmittelpumpe Mk I',
+  'The motor cools down 40% faster once you ease off.': `Der Motor kühlt um 40${N}% schneller ab, sobald du vom Gas gehst.`,
+  'Coolant pump Mk II': 'Kühlmittelpumpe Mk II',
+  'The motor cools down 80% faster (total).': `Der Motor kühlt um 80${N}% schneller ab (insgesamt).`,
 
   // ---------- submarine panel (tabs, equipment, purchase) ----------
   'Submarine': 'U-Boot',

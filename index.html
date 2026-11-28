@@ -108,6 +108,10 @@
   #sgFill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 6px; background: #3fdc8a; transition: background .25s; }
   #sgText { display: flex; flex-direction: column; justify-content: flex-end; font-size: 12px; letter-spacing: .05em; line-height: 1.35; opacity: .85; white-space: nowrap; }
   #sgText b { font-weight: 600; font-size: 13px; } #sgNoise { opacity: .7; }
+  #sgHeat { width: 4px; border-radius: 2px; background: #ffffff1f; overflow: hidden; position: relative; opacity: 0; transition: opacity .6s; }   /* motor temperature: invisible while cool (see main.js updateGauge) */
+  #sgHeatFill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 2px; background: #ffb43a; }
+  #sgHeat.over { animation: sgPulse 1.1s ease-in-out infinite; }
+  @keyframes sgPulse { 0%, 100% { filter: brightness(.8); } 50% { filter: brightness(1.5); } }
   body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #fsBanner { display: none !important; }
   body.vf #hint { bottom: auto; top: 20%; z-index: 7; }
   body.vf #touchui { display: none !important; }
@@ -169,7 +173,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="speedGauge" title=""><div id="sgTrack"><i id="sgFill"></i></div><div id="sgText"><b id="speed"></b><span id="sgNoise"></span></div></div>
+<div id="speedGauge" title=""><div id="sgTrack"><i id="sgFill"></i></div><div id="sgHeat"><i id="sgHeatFill"></i></div><div id="sgText"><b id="speed"></b><span id="sgNoise"></span></div></div>
 <div id="gauge"><div id="gHead"><span data-i18n>Units below sea level:</span> <b id="gNow">0m</b></div><div id="gLim"><span data-i18n>Max dive depth</span> <span id="gMax"></span></div>
   <div id="gRule"><div id="gDanger"></div><div id="gTicks"></div><div id="gMark"><span id="gVal"></span><i></i></div></div></div>
 <div id="tools"><button id="modeBtn" title="Switch between touch / keyboard+mouse controls"></button><button id="bookBtn" title="Encyclopedia"></button><button id="albumBtn" title="Snapshot album"></button><button id="timeBtn" title="Time of day (auto = your clock)"></button><button id="lampBtn" title="Headlights (F)" hidden></button><button id="waveBtn" title="Sea state"></button><button id="soundBtn"></button></div>

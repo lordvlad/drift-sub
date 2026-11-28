@@ -5,10 +5,10 @@
 const KEY = 'drift-fleet';
 
 export const SUBS = {
-  lemon:     { id: 'lemon',     name: 'Lemon',     price: 0,     maxDepth: 60, fragility: 1,   thrust: 1,    turn: 1,   desc: 'The little yellow all-rounder: sturdy, steady and easy to steer.' },
-  manta:     { id: 'manta',     name: 'Manta',     price: 45000, maxDepth: 45, fragility: 1.5, thrust: 1.05, turn: 1.6, desc: 'Winged and flexible: it turns on a coin and glides like a ray, but its hull is thin.' },
-  barracuda: { id: 'barracuda', name: 'Barracuda', price: 80000, maxDepth: 45, fragility: 1.7, thrust: 1.7,  turn: 1,   desc: 'A needle built for speed. Covers the sea fast, and dents easily.' },
-  squid:     { id: 'squid',     name: 'Squid',     price: 150000, maxDepth: 95, fragility: 2.4, thrust: 0.9,  turn: 1,   desc: 'A deep-sea explorer that reaches 95 m. Slow, and the most fragile of all.' },
+  lemon:     { id: 'lemon',     name: 'Lemon',     price: 0,     maxDepth: 60, fragility: 1,   thrust: 1,    turn: 1,   heat: 1,    desc: 'The little yellow all-rounder: sturdy, steady and easy to steer.' },
+  manta:     { id: 'manta',     name: 'Manta',     price: 45000, maxDepth: 45, fragility: 1.5, thrust: 1.05, turn: 1.6, heat: 1.05, desc: 'Winged and flexible: it turns on a coin and glides like a ray, but its hull is thin.' },
+  barracuda: { id: 'barracuda', name: 'Barracuda', price: 80000, maxDepth: 45, fragility: 1.7, thrust: 1.7,  turn: 1,   heat: 1.45, desc: 'A needle built for speed. Covers the sea fast, and dents easily.' },
+  squid:     { id: 'squid',     name: 'Squid',     price: 150000, maxDepth: 95, fragility: 2.4, thrust: 0.9,  turn: 1,   heat: 0.7,  desc: 'A deep-sea explorer that reaches 95 m. Slow, and the most fragile of all.' },
 };
 export const SUB_IDS = Object.keys(SUBS);
 
@@ -30,6 +30,10 @@ export const ITEMS = [
   { id: 'hull1',  group: 'Hull & drive',  name: 'Hull strengthener I',  price: 1500, effect: '+10 m maximum dive depth.' },
   { id: 'hull2',  group: 'Hull & drive',  name: 'Hull strengthener II', price: 5000, requires: 'hull1', effect: '+20 m maximum dive depth (total).' },
   { id: 'heat',   group: 'Hull & drive',  name: 'Heat-resistant hull',  price: 6500, effect: 'Ceramic-coated plating: hot water near lava rifts and volcanoes hurts the hull about 85% less. (Vents are always safe to approach.)' },
+  { id: 'sink1',  group: 'Hull & drive',  name: 'Heat sinks Mk I',      price: 3000, effect: 'The motor heats up 25% more slowly when run hard.' },
+  { id: 'sink2',  group: 'Hull & drive',  name: 'Heat sinks Mk II',     price: 9000, requires: 'sink1', effect: 'The motor heats up 45% more slowly (total).' },
+  { id: 'pump1',  group: 'Hull & drive',  name: 'Coolant pump Mk I',    price: 4000, effect: 'The motor cools down 40% faster once you ease off.' },
+  { id: 'pump2',  group: 'Hull & drive',  name: 'Coolant pump Mk II',   price: 12000, requires: 'pump1', effect: 'The motor cools down 80% faster (total).' },
   { id: 'strafe', group: 'Hull & drive',  name: 'Manoeuvring kit',      price: 3500, effect: 'Sideways thrusters: strafe left / right (Q / E, or the touch joystick).' },
   { id: 'redlight', group: 'Lights & lenses', name: 'Red-light filter', price: 3000, requires: 'lamp', effect: 'A fourth lamp mode: red light. Animals are not startled by it (white lamps mildly alarm shy animals at night within 15 m).' },
   { id: 'zoom2',  group: 'Lights & lenses', name: 'Zoom objective 2×',  price: 1200, effect: 'Viewfinder zoom: step to 2× (zoom button, mouse wheel, + / −).' },
@@ -102,6 +106,8 @@ export class Fleet {
       zoomLevels: [...(h('wide') ? [0.6] : []), 1, ...(h('zoom2') ? [2] : []), ...(h('zoom4') ? [4] : [])],   // ascending; zoom4 without zoom2 is not buyable
       lateral: h('strafe'),
       noise: h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1,   // multiplies how far animals notice the sub
+      heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
+      coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab'), heatProof: h('heat'),
       redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'),
     };

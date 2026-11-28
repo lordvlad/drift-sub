@@ -398,7 +398,7 @@ fleet.onChange(applyFleet);
 buildGauge(fst.maxDepth); applyFleet();
 
 // ---------- loop ----------
-const sgFill = $('sgFill'), hurtEl = $('hurt'); let seenHits = 0, crackKey = '';
+const sgFill = $('sgFill'), hurtEl = $('hurt'), heatEl = $('sgHeat'), heatFill = $('sgHeatFill'); let seenHits = 0, crackKey = '', wasHot = false;
 let last = performance.now(), fpsAcc = 0, fpsN = 0, lowTime = 0;
 const _tmp = new THREE.Vector3(); let baseFov = 62;
 function frame(now) {
@@ -488,6 +488,12 @@ function frame(now) {
     sgFill.style.background = noise < 0.3 ? '#3fdc8a' : noise < 0.6 ? '#ffd21f' : '#ff5d4d';
     $('sgNoise').textContent = noise < 0.3 ? tr('quiet') : noise < 0.6 ? tr('audible') : tr('loud');
     $('speedGauge').title = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) });
+    // motor temperature: a thin strip beside the speed bar, invisible while cool, amber to red as it heats, pulsing red when overheated
+    const mo = sub.motor, hk = clamp((mo.heat - 0.2) / 0.8, 0, 1);
+    heatEl.style.opacity = mo.overheated ? 1 : clamp((mo.heat - 0.2) / 0.2, 0, 1).toFixed(2);
+    heatFill.style.height = Math.round(mo.heat * 100) + '%'; heatFill.style.background = `hsl(${(40 - 40 * hk).toFixed(0)} 95% ${(58 - 8 * hk).toFixed(0)}%)`;
+    heatEl.classList.toggle('over', mo.overheated);
+    if (mo.overheated !== wasHot) { wasHot = mo.overheated; say(wasHot ? 'motor overheating — ease off' : 'motor cooled down'); }
   }
   bus.emit('frame', { dt, t });
   for (const f of FEATURES) if (f.update) f.update(dt, game);
