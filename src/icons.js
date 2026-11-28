@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 /** Inline stroke icons (24x24). ib() turns a <button> into an icon button with an accessible label. */
 const P = {
   gamepad: 'M6 8h12a4 4 0 0 1 4 4v3a3 3 0 0 1-5.2 2L15 15H9l-1.8 2A3 3 0 0 1 2 15v-3a4 4 0 0 1 4-4z M8 10.5v3 M6.5 12h3 M16 11.5h.01 M18 13.5h.01',
@@ -36,6 +37,7 @@ export const registerIcons = (map) => Object.assign(P, map);
 export const svg = (name, size = 22) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name]}"/></svg>`;
 
 export function ib(el, name, title) {
+  title = t(title);
   if (el._ib !== name) { el._ib = name; el.innerHTML = svg(name); }
   el.classList.add('ib'); el.title = title; el.setAttribute('aria-label', title);
 }
