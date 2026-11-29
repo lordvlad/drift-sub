@@ -133,7 +133,6 @@ registerStrings('de', {
   // ---- donate card ----
   'Thank you for diving': 'Danke fürs Tauchen',
   'Drift is free, has no ads and no tracking. If it made a quiet moment brighter, you can chip in a little for its upkeep. Nothing in the game depends on it.': 'Drift ist kostenlos, hat keine Werbung und kein Tracking. Wenn es einen ruhigen Moment ein bisschen heller gemacht hat, kannst du etwas zum Unterhalt beitragen. Nichts im Spiel hängt davon ab.',
-  'Payment is handled by PayPal in a separate window; the PayPal script only loads when you open this. Source code: {link}': 'Die Zahlung läuft über PayPal in einem separaten Fenster; das PayPal-Skript wird erst geladen, wenn du das hier öffnest. Quellcode: {link}',
-  'You are offline. Connect to the internet to donate.': 'Du bist offline. Verbinde dich mit dem Internet, um zu spenden.',
-  'PayPal could not be loaded. Please try again later, or use the link on the project page.': 'PayPal konnte nicht geladen werden. Versuch es später noch einmal oder nutze den Link auf der Projektseite.',
+  'Support on Ko-fi': 'Auf Ko-fi unterstützen',
+  'The link opens Ko-fi in a new tab; nothing is loaded from Ko-fi until you click it. Source code: {link}': 'Der Link öffnet Ko-fi in einem neuen Tab; von Ko-fi wird erst etwas geladen, wenn du ihn anklickst. Quellcode: {link}',
 });

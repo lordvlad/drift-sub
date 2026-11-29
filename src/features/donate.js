@@ -2,10 +2,9 @@ import { addStyle, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
 import { t, LANGS, lang, setLang } from '../i18n.js';
 
-/** Title-screen extras: a heart button (PayPal donation, SDK loaded only on demand) and a link to the source repository. */
+/** Title-screen extras: a heart button (donation card with a link to Ko-fi; nothing third-party is loaded) and a link to the source repository. */
 const REPO = 'https://github.com/lordvlad/drift-sub';
-const PAYPAL_SDK = 'https://www.paypal.com/sdk/js?client-id=BAA3I7Ebq_jrRrnlIQTorf96Vylh95OQRNrqVHNIKrAZwR_W_TSGVwxmFpKQHdeP5y6_VcXKmOZ57oqBc8&components=hosted-buttons&disable-funding=venmo&currency=EUR';
-const BTN_ID = '7TRVZVKH42ZM6';
+const KOFI = 'https://ko-fi.com/waldemarreusch';
 
 registerIcons({
   heart: 'M12 20.5C5 15.5 3 12 3 8.6 3 6 5 4 7.5 4c1.8 0 3.4 1 4.5 2.6C13.1 5 14.7 4 16.5 4 19 4 21 6 21 8.6c0 3.4-2 6.9-9 11.9z',
@@ -24,7 +23,8 @@ export default {
 #donate h2{margin:6px 0 8px;font-weight:500;font-size:22px}#donate p{margin:6px 0;opacity:.85}
 #donate .big{width:54px;height:54px;color:#ff7aa8;margin:0 auto}
 #donate #donateX{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;background:#ffffff1a;border:1px solid #9fe3ff33;color:#dff6ff;cursor:pointer;display:grid;place-items:center;padding:0}
-#donate #donateNote{font-weight:600}#donate a{color:#9fe3ff}#donatePay{margin-top:12px;min-height:50px}
+#donate a{color:#9fe3ff}#donatePay{margin-top:14px}
+#donate a.kofi{display:inline-block;padding:10px 22px;border-radius:999px;background:#ff7aa8;color:#06222f;font-weight:600;text-decoration:none}#donate a.kofi:hover{background:#ff93b8}
 #introLang{display:flex;gap:8px;justify-content:center;margin-top:2px}
 #introLang button{font:inherit;font-size:12px;letter-spacing:.06em;color:#dff6ff;background:#ffffff14;border:1px solid #ffffff33;border-radius:999px;padding:6px 15px;cursor:pointer}
 #introLang button:hover{background:#ffffff2c}
@@ -47,24 +47,12 @@ export default {
       <svg class="big" viewBox="0 0 24 24" fill="#ff7aa8" stroke="#ff7aa8" stroke-width="1.6" stroke-linejoin="round"><path d="${'M12 20.5C5 15.5 3 12 3 8.6 3 6 5 4 7.5 4c1.8 0 3.4 1 4.5 2.6C13.1 5 14.7 4 16.5 4 19 4 21 6 21 8.6c0 3.4-2 6.9-9 11.9z'}"/></svg>
       <h2>${t('Thank you for diving')}</h2>
       <p>${t('Drift is free, has no ads and no tracking. If it made a quiet moment brighter, you can chip in a little for its upkeep. Nothing in the game depends on it.')}</p>
-      <div id="donatePay"><div id="paypal-container-${BTN_ID}"></div></div><p id="donateNote" hidden></p>
-      <p class="muted" style="font-size:12px">${t('Payment is handled by PayPal in a separate window; the PayPal script only loads when you open this. Source code: {link}', { link: `<a href="${REPO}" target="_blank" rel="noopener">${REPO.replace('https://', '')}</a>` })}</p></div>`;
+      <div id="donatePay"><a class="kofi" href="${KOFI}" target="_blank" rel="noopener">${t('Support on Ko-fi')}</a></div>
+      <p class="muted" style="font-size:12px">${t('The link opens Ko-fi in a new tab; nothing is loaded from Ko-fi until you click it. Source code: {link}', { link: `<a href="${REPO}" target="_blank" rel="noopener">${REPO.replace('https://', '')}</a>` })}</p></div>`;
     document.body.appendChild(box);
     ib(box.querySelector('#donateX'), 'close', 'Close');
-    const note = (msg) => { const n = box.querySelector('#donateNote'); n.textContent = msg ? t(msg) : ''; n.hidden = !msg; };
-    let state = 'idle';
-    function load() {
-      if (state !== 'idle') return;
-      if (!navigator.onLine) return note('You are offline. Connect to the internet to donate.');
-      state = 'loading'; note('Loading…');
-      const fail = () => { state = 'idle'; note('PayPal could not be loaded. Please try again later, or use the link on the project page.'); };
-      const s = document.createElement('script'); s.src = PAYPAL_SDK;
-      s.onload = () => { window.paypal.HostedButtons({ hostedButtonId: BTN_ID }).render('#paypal-container-' + BTN_ID).then(() => { state = 'ready'; note(''); }).catch(fail); };
-      s.onerror = () => { s.remove(); fail(); };
-      document.head.append(s);
-    }
     const close = () => { box.hidden = true; };
-    heart.addEventListener('click', () => { box.hidden = false; load(); });
+    heart.addEventListener('click', () => { box.hidden = false; });
     box.querySelector('#donateX').addEventListener('click', close);
     box.addEventListener('pointerdown', (e) => { if (e.target === box) close(); });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && !box.hidden) { close(); e.stopPropagation(); } }, true);
