@@ -361,11 +361,13 @@ function updateGauge() {
   const d = clamp(-sub.pos.y, 0, gaugeMax);
   gMark.style.top = (d / gaugeMax * 100) + '%';
   const txt = d.toFixed(1), red = sub.limit > 0.01;
-  if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm'; $('gNow').textContent = Math.round(d) + 'm'; }
+  if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm' }
   gauge.classList.toggle('red', red);
   const em = Math.round(sub.maxDepth);
   $('gDanger').style.height = ((gaugeMax - sub.maxDepth + 8) / gaugeMax * 100) + '%';
-  $('gMax').textContent = em + 'm' + (em < gaugeMax - 1 ? ' ' + tr('(damaged)') : '') + (sub.limit > 0.95 ? ' — ' + tr('limit reached') : '');
+  // dim the gauge with the surroundings: bright in sunlit water, quiet in the dark depths (full strength when the limit warning is red)
+  const bg = scene.background, lum = bg ? 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b : 0.3;
+  gauge.style.opacity = (red ? 1 : clamp(0.28 + lum * 2.6, 0.28, 1)).toFixed(2);
 }
 
 // ---------- fleet wiring: active stats, model swap, equipment-driven controls ----------
