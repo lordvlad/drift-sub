@@ -123,6 +123,15 @@ export function scorePhoto(ctx) {
   };
   emit.occluded = (x, y, z) => occluded(field, cp, v.set(x, y, z));
   for (const g of fauna.groups) if (g.sightings) g.sightings(emit);
+  // ---- recognisability: an animal only counts (price, species list, bestiary) when it is big enough to make out and not lost in the dark ----
+  for (const [id, e] of [...seen]) {
+    if (e.kind === 'calf') continue;
+    const cover = Math.sqrt(Math.max(0, e.x1 - e.x0) * Math.max(0, e.y1 - e.y0)) / 2;
+    const bigEnough = e.frac >= 0.05 || (e.count >= 3 && e.frac >= 0.025 && cover >= 0.08);
+    const px = e.cx / e.count, py = e.cy / e.count;
+    const visible = !sampleLuma || sampleLuma(px, py, clamp(e.frac * 0.2, 0.01, 0.06)) >= 0.045 || e.sp.glow || strobe;
+    if (!bigEnough || !visible) seen.delete(id);
+  }
   // ---- price: skill first (frame fill, composition, sharpness, light), then rarity, group, variety, scenery ----
   const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame

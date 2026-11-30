@@ -17,6 +17,7 @@ import { Store, AlbumUI, Wallet, MAX_SHOTS } from './album.js';
 import { scorePhoto } from './photo.js';
 import { drawCracks } from './cracks.js';
 import { ib, svg } from './icons.js';
+import { addJpegMeta } from './jpegmeta.js';
 import { Bestiary } from './bestiary.js';
 import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
@@ -287,7 +288,9 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
   drawCracks(cx2, w, h, damage);   // a damaged sub has a cracked lens
   const tw = 320, th = Math.round(320 * h / w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
   tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
-  const [full, thumb] = await Promise.all([blobOf(cv, 0.9), blobOf(tc, 0.8)]);
+  const [full0, thumb] = await Promise.all([blobOf(cv, 0.9), blobOf(tc, 0.8)]);
+  // EXIF + XMP: the visible animals and the game's address travel with the file (download, share)
+  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), url: location.origin + location.pathname, created: new Date() });
   // Fauna pages: crop each animal out of the (possibly cracked) snapshot
   const fresh = bestiary.record(score.spots.filter((p) => p.frac >= 0.03).map(   // must be recognisable: >= 3% of frame height
     (p) => ({ id: p.id, frac: p.frac, crop: () => {
