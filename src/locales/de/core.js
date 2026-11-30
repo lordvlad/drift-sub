@@ -127,6 +127,10 @@ registerStrings('de', {
   'Older': 'Älter',
   'Newer': 'Neuer',
   'Download': 'Herunterladen',
+  'Share': 'Teilen',
+  'Look at {the} {name}! What will you discover in Drift?': 'Sieh dir {the} {name} an! Was entdeckst du in Drift?',
+  'Look at my snapshot! What will you discover in Drift?': 'Sieh dir mein Foto an! Was entdeckst du in Drift?',
+  'Link copied to the clipboard': 'Link in die Zwischenablage kopiert',
   'Delete': 'Löschen',
   'Sell this snapshot': 'Diesen Schnappschuss verkaufen',
 

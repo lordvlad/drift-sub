@@ -1,6 +1,7 @@
-import { ib } from './icons.js';
+import { ib, registerIcons } from './icons.js';
+registerIcons({ share: 'M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6' });
 import { bus } from './bus.js';
-import { t, locale } from './i18n.js';
+import { t, locale, nameOf, lang, tc } from './i18n.js';
 
 const DB = 'drift-album', ST = 'shots';
 /** Album capacity (live binding): 100 plus the album expansions owned; set through setMaxShots() by the equipment feature. */
@@ -99,12 +100,13 @@ export class AlbumUI {
     this.root = $('album'); this.grid = $('albumGrid'); this.tabsEl = $('albumTabs'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
     this.tabs = [{ id: 'snaps', title: 'Snapshots', count: () => `${this.items.length} / ${MAX_SHOTS}` }]; this.root.dataset.tab = 'snaps'; this._drawTabs();
     ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'back', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
-    ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
+    ib($('viewShare'), 'share', 'Share'); ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
     $('albumEmpty').innerHTML = t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' });
     $('albumClose').addEventListener('click', () => this.close());
     $('viewClose').addEventListener('click', () => this.closeViewer());
     $('viewPrev').addEventListener('click', () => this.show(this.cur + 1));   // list is newest-first: "previous" = older
     $('viewNext').addEventListener('click', () => this.show(this.cur - 1));
+    $('viewShare').addEventListener('click', () => this.share(this.items[this.cur]));
     $('viewDl').addEventListener('click', () => download(this.items[this.cur]));
     $('viewDel').addEventListener('click', () => this.del());
     this.sellBtn.addEventListener('click', () => this.sell());
@@ -167,6 +169,23 @@ export class AlbumUI {
     this.cap.textContent = `${new Date(rec.t).toLocaleString(locale())} · ${metaText(rec.meta)}`;
     this.viewer.hidden = false;
     bus.emit('album:view', { rec, bar: document.getElementById('viewBar'), before: this.sellBtn });   // lets features (gallery Pin) add viewer buttons
+  }
+  /** native share sheet: the snapshot plus a short text naming the most prominent animal, with a link to the game */
+  async share(rec) {
+    if (!rec) return;
+    const top = ((rec.shot && rec.shot.spots) || []).slice().sort((a, b) => (b.frac || 0) - (a.frac || 0))[0];
+    const name = top ? nameOf('fauna', top.id, top.name) : '';
+    const url = location.origin + location.pathname;
+    const text = name ? t('Look at {the} {name}! What will you discover in Drift?', { the: lang() === 'de' ? ({ m: 'den', f: 'die', n: 'das' }[(tc('fauna', top.id) || {}).gender] || 'den') : 'the', name }) : t('Look at my snapshot! What will you discover in Drift?');
+    const data = { title: 'Drift', text, url };
+    try {
+      const file = new File([rec.full], fileName(rec.t), { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) data.files = [file];
+    } catch {}
+    try {
+      if (navigator.share) await navigator.share(data);
+      else { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); }
+    } catch (e) { if (e && e.name !== 'AbortError') { try { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); } catch {} } }
   }
   closeViewer() { this.viewer.hidden = true; this.img.removeAttribute('src'); if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; } }
   updateCoins() {

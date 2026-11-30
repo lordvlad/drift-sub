@@ -163,8 +163,11 @@
   #albumCoins { color: #ffd21f; font-size: 13px; }
   .thumb { position: relative; }
   @media (max-width: 640px) {  }
-  #viewBar { flex-wrap: wrap; }
-  #albumCap { opacity: .7; font-size: 12px; }
+  #viewBar { flex-wrap: wrap; justify-content: flex-end; }
+  #albumCap { opacity: .7; font-size: 12px; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; order: 2; }
+  #viewPrev { order: 1; } #viewNext { order: 3; }
+  #viewBar > .sp { order: 4; flex: 1 0 100%; height: 0; padding: 0; margin: -10px 0 0; }   /* line break: the actions always sit right-aligned on their own row */
+  #viewBar > button:not(#viewPrev):not(#viewNext) { order: 5; }
   #hint { z-index: 9; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); font-size: 13px; opacity: 0; transition: opacity 2s; pointer-events: none; text-shadow: 0 1px 6px #000a; letter-spacing: .05em; text-align: center; }
   #hint.show { opacity: .85; }
   #hint.fast { transition: opacity .2s; }
@@ -192,7 +195,7 @@
   <div id="albumBar"><b data-i18n>Album</b><span id="albumCoins"></span><span class="sp"></span><button id="albumClose"></button></div>
   <nav id="albumTabs" role="tablist" data-i18n-aria="Album sections" aria-label="Album sections"></nav>
   <div id="albumGrid"></div><div id="albumEmpty">No snapshots yet — press <kbd>P</kbd> or the camera button.</div>
-  <div id="albumView" hidden><div id="viewMain"><img id="albumImg" data-i18n-alt="snapshot" alt="snapshot"></div><div id="viewBar"><button id="viewPrev" aria-label="Older"></button><span id="albumCap"></span><button id="viewNext" aria-label="Newer"></button><span class="sp"></span><button id="viewSell" class="primary"></button><button id="viewDl"></button><button id="viewDel"></button><button id="viewClose"></button></div></div>
+  <div id="albumView" hidden><div id="viewMain"><img id="albumImg" data-i18n-alt="snapshot" alt="snapshot"></div><div id="viewBar"><button id="viewPrev" aria-label="Older"></button><span id="albumCap"></span><button id="viewNext" aria-label="Newer"></button><span class="sp"></span><button id="viewSell" class="primary"></button><button id="viewShare"></button><button id="viewDl"></button><button id="viewDel"></button><button id="viewClose"></button></div></div>
 </div>
 <div id="bestiary" hidden>
   <div class="bbar"><b data-i18n>Encyclopedia</b><span id="bCount"></span><span class="sp"></span><button id="bClose"></button></div>
