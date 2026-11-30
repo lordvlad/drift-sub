@@ -400,7 +400,19 @@ fleet.onChange(applyFleet);
 buildGauge(fst.maxDepth); applyFleet();
 
 // ---------- loop ----------
-const sgFill = $('sgFill'), hurtEl = $('hurt'), heatEl = $('sgHeat'), heatFill = $('sgHeatFill'); let seenHits = 0, crackKey = '', wasHot = false;
+const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgHeatI = $('sgHeatI');
+sgNoiseI.innerHTML = svg('soundOn', 26); sgHeatI.innerHTML = svg('thermo', 26);
+// ruler geometry: the shape of the lever (a 68 px pill) or, with the manoeuvring kit, the 172 px joystick circle; ticks follow its right edge
+const JOY_H = 172, RULER_PAD = 12, rulerMax = 10; let rulerKey = '';
+const rulerEdge = (yb) => { const lat = document.body.classList.contains('lat'), dy = yb - JOY_H / 2, R = JOY_H / 2;
+  if (lat) return R + Math.sqrt(Math.max(0, R * R - dy * dy)); const r = 34, flat = R - r, ad = Math.abs(dy);
+  return 34 + (ad <= flat ? r : Math.sqrt(Math.max(0, r * r - (ad - flat) * (ad - flat)))); };
+function layoutRuler() {
+  const key = document.body.classList.contains('lat') ? 'lat' : 'bar'; if (key === rulerKey) return; rulerKey = key;
+  sgTicks.textContent = '';
+  for (let i = 0; i <= 8; i++) { const yb = RULER_PAD + (i / 8) * (JOY_H - 2 * RULER_PAD), e = document.createElement('i');
+    e.style.bottom = yb + 'px'; e.style.left = (rulerEdge(yb) + 8) + 'px'; e.style.width = (i % 2 ? 12 : 20) + 'px'; sgTicks.appendChild(e); }
+} let seenHits = 0, crackKey = '', wasHot = false;
 let last = performance.now(), fpsAcc = 0, fpsN = 0, lowTime = 0;
 const _tmp = new THREE.Vector3(); let baseFov = 62;
 function frame(now) {
@@ -483,18 +495,15 @@ function frame(now) {
   if (sub.hurtFlash > 0.02) { const k = sub.hurtFlash * sub.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
   if (vf) { const q = Math.round(sub.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, sub.damage); } }
   if (vf) { $('vfDepth').textContent = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (zoom !== 1 ? ` · ${zoom}×` : ''); }
-  { // speed + noise gauge beside the throttle: the bar is speed, its colour is how loud the sub is (how far animals notice it)
+  { // speed ruler hugging the throttle lever / joystick; a speaker shows when loud, a thermometer when the motor is hot
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
+    layoutRuler(); const f = clamp(sp / rulerMax, 0, 1);
+    sgNow.style.bottom = (RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 'px'; sgNow.style.left = (rulerEdge(RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 6) + 'px'; sgNow.style.width = '34px';
     $('speed').textContent = tr('{v} kn', { v: nf1.format(sp * 1.94) });
-    sgFill.style.height = Math.round(clamp(sp / 9, 0, 1) * 100) + '%';
-    sgFill.style.background = noise < 0.3 ? '#3fdc8a' : noise < 0.6 ? '#ffd21f' : '#ff5d4d';
-    $('sgNoise').textContent = noise < 0.3 ? tr('quiet') : noise < 0.6 ? tr('audible') : tr('loud');
-    $('speedGauge').title = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) });
-    // motor temperature: a thin strip beside the speed bar, invisible while cool, amber to red as it heats, pulsing red when overheated
-    const mo = sub.motor, hk = clamp((mo.heat - 0.2) / 0.8, 0, 1);
-    heatEl.style.opacity = mo.overheated ? 1 : clamp((mo.heat - 0.2) / 0.2, 0, 1).toFixed(2);
-    heatFill.style.height = Math.round(mo.heat * 100) + '%'; heatFill.style.background = `hsl(${(40 - 40 * hk).toFixed(0)} 95% ${(58 - 8 * hk).toFixed(0)}%)`;
-    heatEl.classList.toggle('over', mo.overheated);
+    sgNoiseI.classList.toggle('on', noise >= 0.3); sgNoiseI.classList.toggle('r', noise >= 0.6); sgNoiseI.classList.toggle('y', noise < 0.6);
+    sgNoiseI.title = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) });
+    const mo = sub.motor, hot = mo.overheated || mo.heat >= 0.25;
+    sgHeatI.classList.toggle('on', hot); sgHeatI.classList.toggle('r', mo.overheated || mo.heat >= 0.7); sgHeatI.classList.toggle('y', !mo.overheated && mo.heat < 0.7); sgHeatI.classList.toggle('flash', mo.overheated);
     if (mo.overheated !== wasHot) { wasHot = mo.overheated; say(wasHot ? 'motor overheating — ease off' : 'motor cooled down'); }
   }
   bus.emit('frame', { dt, t });
