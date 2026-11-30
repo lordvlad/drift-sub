@@ -8,6 +8,7 @@ import { addStyle } from '../ui.js';
 import { SUBS } from '../fleet.js';
 import { atLevel } from './cosmetics.js';
 import { renderBest } from './pursuit-records.js';
+import { renderBest as renderDanceBest } from './dance-records.js';
 
 const KEY = 'drift-logbook';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -121,6 +122,7 @@ function renderLogbook(body, id) {
   cell(t('Dives below 30 m'), s.d30); cell(t('Dives below 60 m'), s.d60); cell(t('Dives below 90 m'), s.d90); cell(t('Snapshots taken'), s.shots);
   body.appendChild(grid);
   if (id === 'barracuda') renderBest(body);
+  if (id === 'manta') renderDanceBest(body);
   const h2 = document.createElement('h3'); h2.textContent = t('Levels'); body.appendChild(h2);
   const list = document.createElement('div'); list.className = 'lb-levels';
   for (let l = 2; l <= MAX_LEVEL; l++) {

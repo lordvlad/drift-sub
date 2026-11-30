@@ -471,3 +471,6 @@ export const MODELS = {
   angler: anglerGeometry, gulper: gulperGeometry, vampire: vampireGeometry, dumbo: dumboGeometry, lantern: lanternGeometry, atolla: atollaGeometry,
   oarfish: oarfishGeometry, spermwhale: spermWhaleGeometry, isopod: isopodGeometry, yeti: yetiGeometry, shrimp: shrimpGeometry, ventoctopus: ventOctopusGeometry,
 };
+
+// modelling helpers shared with other glow / pulse creature models (src/models/jellies.js)
+export { tag, assemble, lerpC, scaleRGB, GLOW_CYAN, GLOW_BLUE, GLOW_PINK };

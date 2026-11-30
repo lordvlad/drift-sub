@@ -54,7 +54,8 @@ const geo = (id) => (GEO[id] ||= M.MODELS[id]());
  * pulse: aMove >= 0 contracts the bell (xz), aMove < 0 sways trailing tentacles    (jellyfish)
  */
 function makeDeepMaterial({ mode = 'wave', freq = 2, amp = 0.1, wave = 4, axis = [1, 0, 0], pulse = 0.25 }) {
-  const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uWave: { value: wave }, uAxis: { value: new THREE.Vector3(...axis) }, uGlowPulse: { value: pulse } });
+  const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uWave: { value: wave }, uAxis: { value: new THREE.Vector3(...axis) }, uGlowPulse: { value: pulse },
+    uBoost: { value: 0 }, uFlash: { value: new THREE.Vector3() } });   // uBoost: extra bioluminescence (x glow); uFlash: additive emissive tint (jelly dance, see features/dance.js)
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.u = u; mat.userData.axis = axis;
   mat.defines = { [MODES[mode]]: '' };
@@ -87,8 +88,8 @@ uniform float uTime, uFreq, uOff, uAmp, uWave, uGlowPulse; uniform vec3 uAxis;`)
   vGlow = aGlow * (1.0 + uGlowPulse * sin(uTime * 2.1 + ph * 2.3));
 }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; uniform float uBoost; uniform vec3 uFlash;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * (1.0 + uBoost) + uFlash * (0.4 + 0.6 * length(diffuseColor.rgb));');
   };
   mat.customProgramCacheKey = () => 'deep-' + mode;
   return mat;
@@ -710,4 +711,4 @@ const feature = {
   init(game) { game.deep = game.fauna.addGroup(new DeepGroup(game)); },
 };
 export default feature;
-export { DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial };
+export { DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial, Cluster, setInst, current, findSpot, accept, profMul };
