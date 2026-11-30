@@ -368,6 +368,7 @@ function updateGauge() {
   // dim the gauge with the surroundings: bright in sunlit water, quiet in the dark depths (full strength when the limit warning is red)
   const bg = scene.background, lum = bg ? 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b : 0.3;
   gauge.style.opacity = (red ? 1 : clamp(0.28 + lum * 2.6, 0.28, 1)).toFixed(2);
+  $('speedGauge').style.opacity = clamp(0.28 + lum * 2.6, 0.28, 1).toFixed(2);   // the speed ruler dims exactly like the depth gauge
 }
 
 // ---------- fleet wiring: active stats, model swap, equipment-driven controls ----------

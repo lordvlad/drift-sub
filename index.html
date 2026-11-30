@@ -101,9 +101,9 @@
   @keyframes sgPulse { 0%, 100% { filter: brightness(.8); } 50% { filter: brightness(1.5); } }
   /* speed ruler hugging the throttle lever / joystick (ticks built in main.js), plus quiet noise + motor-heat icons above it */
   #speedGauge { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 120px; height: 172px; z-index: 4; pointer-events: none; text-shadow: 0 1px 6px #0008; font-variant-numeric: tabular-nums; }
-  #sgTicks i { position: absolute; height: 0; border-top: 2px solid #3fdc8a; opacity: .75; border-radius: 1px; }
-  #sgNow { position: absolute; height: 0; border-top: 2px solid #ffd21f; transition: bottom .12s linear; }
-  #sgNow b { position: absolute; left: calc(100% + 6px); top: -9px; font-size: 13px; font-weight: 600; color: #ffd21f; white-space: nowrap; letter-spacing: .04em; }
+  #sgTicks i { position: absolute; height: 0; border-top: 2px solid #dff6ff; border-radius: 1px; }
+  #sgNow { position: absolute; height: 0; border-top: 2px solid #dff6ff; transition: bottom .12s linear; }
+  #sgNow b { position: absolute; left: calc(100% + 6px); top: -9px; font-size: 13px; font-weight: 600; color: #dff6ff; white-space: nowrap; letter-spacing: .04em; }
   #sgIcons { position: absolute; left: 0; bottom: calc(100% + 8px); display: flex; gap: 8px; }
   #sgIcons .sgI { width: 30px; height: 30px; display: none; place-items: center; }
   #sgIcons .sgI svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 4px #0008); }
