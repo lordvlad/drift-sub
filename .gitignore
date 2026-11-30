@@ -1,3 +1,8 @@
 node_modules
 dist
 *.log
+android/build/
+android/assets/
+android/*.keystore
+android/upload-key.txt
+*.aab

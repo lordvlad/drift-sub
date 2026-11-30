@@ -22,6 +22,32 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run build
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Secret ANDROID_KEYSTORE_B64 = base64 -w0 of the signing keystore (password "android"). Without it a throwaway key
+      # is generated: the APK works, but a later build can't be installed over it.
+      - name: Restore signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/app.keystore"
+            echo "APP_KEYSTORE=$RUNNER_TEMP/app.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 is not set; signing the APK with a throwaway key."
+          fi
+
+      # The run number is the Android versionCode, so each deployed APK installs over the previous one.
+      - name: Build APK
+        env:
+          APP_VERSION_CODE: ${{ github.run_number }}
+        run: bun android/build.ts
+
+      - run: test -f dist/drift.apk
       - run: touch dist/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

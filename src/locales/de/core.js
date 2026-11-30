@@ -27,6 +27,7 @@ registerStrings('de', {
   'Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.': 'Klick, um die Maus einzufangen. Esc gibt sie wieder frei. Der U-Boot-Knopf ist dein Boot: Ausrüstung, Anstrich, Logbuch. Nichts zu finden, nirgends zu sein.',
   'Support Drift with a donation': 'Drift mit einer Spende unterstützen',
   'Source code on GitHub': 'Quellcode auf GitHub',
+  'Get the Android app': 'Android-App holen',
 
   // ---- HUD ----
   'Units below sea level:': 'Tiefe unter dem Meeresspiegel:',

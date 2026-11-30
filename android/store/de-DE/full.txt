@@ -1,0 +1,19 @@
+Drift ist ein ruhiges Unterwasser-Spiel: Steuere ein kleines gelbes U-Boot durch ein endloses, zufällig erzeugtes Meer. Es gibt nichts zu gewinnen und keine Eile, nur Licht, Strömung und Tiere.
+
+Was dich erwartet
+• Ein riesiges Meer, das sich beim Fahren immer neu zusammensetzt: Korallenriffe, Felsen, Höhlen, Wracks und tiefe Gräben.
+• Tiere in freier Wildbahn, von Schwärmen kleiner Fische bis zu Haien, Walen und Leuchtquallen. Sie scheuen schnelle Boote, wer langsam fährt, kommt näher heran.
+• Mach Schnappschüsse mit der Kamera. Ein gutes Foto bringt Perlen, mit denen du Ausrüstung kaufst und weitere U-Boote freischaltest.
+• Vier U-Boote mit eigenen Stärken (Lemon, Manta, Barracuda, Squid), Ausrüstung, Lampen und Farben.
+• Ein Lexikon mit Seiten zu Tieren, Pflanzen, Landschaften und Wracks. Neue Seiten schaltest du frei, wenn du etwas Neues entdeckst.
+• Tageszeit nach deiner Uhr, Wellen nach dem Wind an deinem Ort (nur mit deiner Erlaubnis, sonst treiben sie ruhig vor sich hin).
+• Deutsch und Englisch, Steuerung per Touch (Hebel und Wischen) oder mit Tastatur und Maus.
+• Deine Schnappschüsse kannst du als JPEG im Bilder-Ordner des Geräts speichern.
+
+Fair und ruhig
+• Keine Werbung, keine Anmeldung, keine Käufe in der App, kein Tracking.
+• Spielstand und Fotos bleiben auf dem Gerät.
+• Der ungefähre Standort (auf etwa 11 km gerundet) geht nur für die Wetterabfrage an Open-Meteo und wird nicht gespeichert.
+
+Freiwillige Spende
+Wer möchte, kann den Entwickler über eine Ko-fi-Seite unterstützen. Sie öffnet sich nur auf Tipp im Browser, im Spiel hängt nichts davon ab.

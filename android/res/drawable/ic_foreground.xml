@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The submarine from public/icons/icon.svg (local coordinates centred on the hull), scaled to fit the central 66 dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="54" android:translateY="56" android:scaleX="0.2" android:scaleY="0.2">
+        <path android:fillColor="#FF6F7A85" android:pathData="M-8,-98 h40 a5,5 0 0 1 5,5 v6 a5,5 0 0 1 -5,5 h-26 v28 h-14 z" />
+        <path android:fillColor="#FFFFCC1A" android:pathData="M-22,-62 h32 a16,16 0 0 1 16,16 v12 a16,16 0 0 1 -16,16 h-32 a16,16 0 0 1 -16,-16 v-12 a16,16 0 0 1 16,-16 z" />
+        <path android:fillColor="#FFFFCC1A" android:pathData="M-118,12 a118,64 0 1,0 236,0 a118,64 0 1,0 -236,0 z" />
+        <path android:fillColor="#FFE0A000" android:pathData="M-118,-4 h10 a8,8 0 0 1 8,8 v44 a8,8 0 0 1 -8,8 h-10 a8,8 0 0 1 -8,-8 v-44 a8,8 0 0 1 8,-8 z" />
+        <path android:fillColor="#FF9FE3FF" android:strokeColor="#FF6F7A85" android:strokeWidth="6" android:pathData="M48,6 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 z" />
+        <path android:fillColor="#FF9FE3FF" android:strokeColor="#FF6F7A85" android:strokeWidth="5" android:pathData="M1,14 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0 z" />
+        <path android:fillColor="#FF9FE3FF" android:strokeColor="#FF6F7A85" android:strokeWidth="5" android:pathData="M-47,14 a13,13 0 1,0 26,0 a13,13 0 1,0 -26,0 z" />
+        <path android:strokeColor="#FF6F7A85" android:strokeWidth="7" android:strokeLineCap="round" android:pathData="M-118,12 q-20,0 -22,-26 M-118,12 q-20,0 -22,26" />
+    </group>
+</vector>

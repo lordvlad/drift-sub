@@ -21,6 +21,7 @@ import { addJpegMeta } from './jpegmeta.js';
 import { Bestiary } from './bestiary.js';
 import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
+import { bridge, siteUrl } from './platform.js';
 import { addStyle, localizeDom } from './ui.js';
 import { t as tr, nameOf, locale } from './i18n.js';
 import { FEATURES } from './features.js';
@@ -290,7 +291,7 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
   tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
   const [full0, thumb] = await Promise.all([blobOf(cv, 0.9), blobOf(tc, 0.8)]);
   // EXIF + XMP: the visible animals and the game's address travel with the file (download, share)
-  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), url: location.origin + location.pathname, created: new Date() });
+  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), url: siteUrl, created: new Date() });
   // Fauna pages: crop each animal out of the (possibly cracked) snapshot
   const fresh = bestiary.record(score.spots.filter((p) => p.frac >= 0.03).map(   // must be recognisable: >= 3% of frame height
     (p) => ({ id: p.id, frac: p.frac, crop: () => {
@@ -307,7 +308,7 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
 }
 
 // ---------- fullscreen suggestion ----------
-const fsEl = document.documentElement, fsOK = !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);
+const fsEl = document.documentElement, fsOK = !bridge && !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);   // the app is already full screen
 const inFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const fsBanner = $('fsBanner');
 function maybeSuggestFs() {
@@ -529,4 +530,4 @@ window.__sim = { smearCanvas,
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },
 };
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:' && !params.has('nosw')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+if (!bridge && 'serviceWorker' in navigator && location.protocol !== 'file:' && !params.has('nosw')) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

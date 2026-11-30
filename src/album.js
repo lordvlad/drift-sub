@@ -1,6 +1,7 @@
 import { ib, registerIcons } from './icons.js';
 registerIcons({ share: 'M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6' });
 import { bus } from './bus.js';
+import { bridge, siteUrl } from './platform.js';
 import { t, locale, nameOf, lang, tc } from './i18n.js';
 
 const DB = 'drift-album', ST = 'shots';
@@ -83,6 +84,8 @@ export function metaText(meta) {
 const pad = (n) => String(n).padStart(2, '0');
 export const fileName = (t) => { const d = new Date(t); return `drift-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`; };
 export function download(rec) {
+  // The WebView can't download blobs: the app saves the JPEG itself (Pictures/Drift).
+  if (bridge) { const r = new FileReader(); r.onload = () => bridge.saveImage(String(r.result).split(',')[1], fileName(rec.t)); r.readAsDataURL(rec.full); return; }
   const u = URL.createObjectURL(rec.full), a = document.createElement('a');
   a.href = u; a.download = fileName(rec.t); document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 4000);
@@ -194,7 +197,7 @@ export class AlbumUI {
     if (!rec) return;
     const top = ((rec.shot && rec.shot.spots) || []).slice().sort((a, b) => (b.frac || 0) - (a.frac || 0))[0];
     const name = top ? nameOf('fauna', top.id, top.name) : '';
-    const url = location.origin + location.pathname;
+    const url = siteUrl;
     const text = name ? t('Look at {the} {name}! What will you discover in Drift?', { the: lang() === 'de' ? ({ m: 'den', f: 'die', n: 'das' }[(tc('fauna', top.id) || {}).gender] || 'den') : 'the', name }) : t('Look at my snapshot! What will you discover in Drift?');
     const data = { title: 'Drift', text, url };
     try {

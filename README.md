@@ -54,3 +54,14 @@ bun run dev      # build + serve on :8080
 
 Pushing to `main` deploys `dist/` to GitHub Pages via `.github/workflows/deploy.yml`
 (repo Settings → Pages → Source: GitHub Actions).
+
+## Android app and Google Play (`com.github.lordvlad.drift`, label "Drift")
+
+`android/` wraps the built web app (`dist/`, so run `bun run build` first) in a WebView shell, no Gradle. The page sees `window.AndroidBridge` (`src/platform.js`): outgoing `https` links (Ko-fi, GitHub, encyclopedia references) open in the system browser, snapshots are saved to Pictures/Drift (`saveImage`), no service worker or fullscreen banner runs inside the app, and shared links use the public Pages address instead of the app's private origin. The WebView may ask for the approximate location (wind-driven waves; `ACCESS_COARSE_LOCATION`, `INTERNET` for Open-Meteo and the encyclopedia photos). The window is immersive (`IMMERSIVE`) and touch-only (`KIOSK_TOUCH`).
+
+- **Sideload APK:** `bun run build && bun run android` writes `dist/drift.apk` (debug key `android/drift-debug.keystore`, gitignored). `deploy.yml` builds it on every push (secret `ANDROID_KEYSTORE_B64`, versionCode = run number) and serves it at https://lordvlad.github.io/drift-sub/drift.apk.
+- **Play bundle:** `bun run build && bun run bundle` builds `android/dist/drift.aab` (target API 36; upload key `android/drift-upload.keystore` + `android/upload-key.txt`, gitignored, back them up; `CI` must be unset for the first run). It differs from the APK key, so a Play install and the sideloaded APK can't update each other.
+- **Upload and checks:** `bun run play [--track internal|alpha|beta|production] [--status draft|completed] [--version-code N] [--dry-run]` (service-account key in `PLAY_SERVICE_ACCOUNT_JSON` or `~/.config/play-publisher/service-account.json`). Open testing and production are refused until every "Set up your app" task in Play Console is done.
+- **Releases:** `.github/workflows/release.yml` runs on tags `v*` on `main`: `vX.Y.Z` -> production (environment `play-production`, needs your approval), `vX.Y.Z-RC1` -> internal track (repo variable `PLAY_TEST_TRACK=alpha|beta` to change). versionName = tag without `v`, versionCode = `100 + run number`, release notes (German) = the annotated tag message. Secrets: `PLAY_UPLOAD_KEYSTORE_B64`, `PLAY_UPLOAD_KEY_PASSWORD`, `PLAY_SERVICE_ACCOUNT_JSON`.
+- **Store listing:** `android/store/de-DE/` (texts, icon, feature graphic, four 1920x1080 screenshots of the real game); `bun run listing --email <contact> [--dry-run]` pushes it to Play. The privacy policy is `public/privacy.html` (https://lordvlad.github.io/drift-sub/privacy.html).
+- **Get the app:** the download icon on the title screen (browser only) opens `public/guide.html`: join the Google group `waldemarreusch-beta-testers@googlegroups.com`, open the Play opt-in link, install; the APK is the alternative. The guide is not bundled into the app.

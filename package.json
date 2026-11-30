@@ -6,7 +6,13 @@
   "scripts": {
     "build": "bun build src/main.js --outdir dist --minify --target browser && cp index.html dist/index.html && cp -r public/. dist/",
     "dev": "bun run build && bun serve.js",
-    "start": "bun serve.js"
+    "start": "bun serve.js",
+    "android": "bun android/build.ts",
+    "bundle": "bun android/bundle.ts",
+    "play": "bun android/play-upload.ts",
+    "listing": "bun android/play-listing.ts"
   },
-  "dependencies": { "three": "latest" }
+  "dependencies": {
+    "three": "latest"
+  }
 }

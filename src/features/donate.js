@@ -1,6 +1,7 @@
 import { addStyle, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
 import { t, LANGS, lang, setLang } from '../i18n.js';
+import { bridge } from '../platform.js';
 
 /** Title-screen extras: a heart button (donation card with a link to Ko-fi; nothing third-party is loaded) and a link to the source repository. */
 const REPO = 'https://github.com/lordvlad/drift-sub';
@@ -33,7 +34,12 @@ export default {
     const row = document.createElement('div'); row.id = 'introLinks';
     const heart = document.createElement('button'); heart.id = 'heartBtn'; ib(heart, 'heart', 'Support Drift with a donation');
     const gh = document.createElement('a'); gh.className = 'ib'; gh.href = REPO; gh.target = '_blank'; gh.rel = 'noopener'; ib(gh, 'github', 'Source code on GitHub');
-    row.append(heart, gh); intro.appendChild(row);
+    row.append(heart, gh);
+    // Browser only: the guide to the Android app (Play closed test, APK as the alternative). Inside the app there is no such link.
+    if (!bridge) { const app = document.createElement('a'); app.className = 'ib'; app.href = 'guide.html'; ib(app, 'download', 'Get the Android app'); row.append(app); }
+    intro.appendChild(row);
+    // Inside the app the WebView never navigates away: every outgoing link (donation, source, encyclopedia references) opens in the system browser through the bridge (https only).
+    if (bridge) document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[target=_blank]'); if (a && a.href.startsWith('https://')) { e.preventDefault(); bridge.openUrl(a.href); } }, true);
     // language selector (native names); switching persists the choice and reloads the page (src/i18n.js)
     const langRow = document.createElement('div'); langRow.id = 'introLang'; langRow.setAttribute('role', 'group'); langRow.setAttribute('aria-label', t('Language'));
     for (const l of LANGS) {
