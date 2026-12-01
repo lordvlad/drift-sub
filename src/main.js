@@ -479,8 +479,14 @@ function frame(now) {
     else if (!po && hadPanel && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     hadPanel = po; }
   if (!(album.isOpen || encyclopedia.isOpen || submarineOpen())) input.tick(dt);
-  if (input.hints) numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
-  document.body.classList.toggle('kbhint', input.hints && !input.touchUI && !vf && !album.isOpen && !encyclopedia.isOpen && !submarineOpen());
+  if (input.hints && !input.touchUI) {   // Alt: key badges wherever a key does the same as a button: top bar, panels, camera view
+    numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
+    const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
+    mark('#albumClose, #viewClose, #bClose, #bBack, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');
+    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'F');
+    document.querySelectorAll('#bTabs button').forEach((n, i) => { if (i < 9) n.dataset.key = String(i + 1); });
+  }
+  document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
   sub.update(dt, inp, terrain, field, fauna);
   terrain.update(sub.pos.x, sub.pos.z, 1);
   fauna.profile = fleet.active;

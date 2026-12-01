@@ -174,6 +174,9 @@
   body.kbhint #gauge[data-key]::after { left: 30px; }
   body.kbhint #speedGauge[data-key]::after { top: auto; bottom: -6px; transform: translate(-50%, 100%); left: 30px; }
   body.kbhint #tools [data-key]::after { top: auto; bottom: -4px; transform: translate(-50%, 100%); }
+  body.kbhint #album [data-key]::after, body.kbhint #bestiary [data-key]::after, body.kbhint .fpanel [data-key]::after, body.kbhint #donate [data-key]::after, body.kbhint #vfExit[data-key]::after { top: auto; bottom: -4px; transform: translate(-50%, 100%); }
+  body.kbhint #vfBar button, body.kbhint #bTabs button { position: relative; } body.kbhint { --kb: 1; }
+  body.kbhint #bTabs [data-key]::after { top: auto; bottom: 1px; transform: translate(-50%, 0); font-size: 10px; line-height: 1.2; padding: 0 5px; }
   body.kbhint [hidden]::after { display: none; }
   #msgs { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; width: min(90vw, 560px); }
   #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-8px); max-height: 0; overflow: hidden; padding: 0; transition: opacity 1s ease, transform 1s cubic-bezier(.22,.61,.36,1), max-height 1s ease, padding 1s ease; }
