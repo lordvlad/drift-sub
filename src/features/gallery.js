@@ -127,7 +127,7 @@ function frameView() {
   if (gv) return gv;
   gv = document.createElement('div'); gv.className = 'gl-view'; gv.hidden = true;
   gv.innerHTML = '<img class="gl-vimg" alt=""><div class="gl-vbar"><button class="gl-vback"></button><span class="gl-vcap"></span><span class="sp"></span><button class="gl-vunpin"></button></div>';
-  ib(gv.querySelector('.gl-vback'), 'back', 'Back to the gallery'); ib(gv.querySelector('.gl-vunpin'), 'pinOff', 'Unpin from the gallery');
+  ib(gv.querySelector('.gl-vback'), 'close', 'Back to the gallery'); ib(gv.querySelector('.gl-vunpin'), 'pinOff', 'Unpin from the gallery');
   gv.querySelector('.gl-vback').addEventListener('click', closeFrame);
   gv.querySelector('.gl-vunpin').addEventListener('click', async () => { const p = gvCur; closeFrame(); if (p) { await unpin(p); game.toast('unpinned from the gallery'); } });
   game.album.root.appendChild(gv); return gv;

@@ -71,7 +71,7 @@ export class Encyclopedia {
     enc.hooks.toast = toast || null;
     const $ = (id) => document.getElementById(id);
     this.root = $('bestiary'); this.tabs = $('bTabs'); this.grid = $('bGrid'); this.page = $('bPage'); this.body = $('bBody'); this.num = $('bNum'); this.count = $('bCount');
-    ib($('bClose'), 'close', 'Close encyclopedia'); ib($('bBack'), 'back', 'All pages'); ib($('bPrev'), 'chevL', 'Previous page'); ib($('bNext'), 'chevR', 'Next page');
+    ib($('bClose'), 'close', 'Close encyclopedia'); ib($('bBack'), 'close', 'All pages'); ib($('bPrev'), 'chevL', 'Previous page'); ib($('bNext'), 'chevR', 'Next page');
     $('bClose').addEventListener('click', () => this.close());
     $('bBack').addEventListener('click', () => this.toGrid());
     $('bPrev').addEventListener('click', () => this.show((this.cur - 1 + this.view.size) % this.view.size));

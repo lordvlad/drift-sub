@@ -102,7 +102,7 @@ export class AlbumUI {
     const $ = (id) => document.getElementById(id);
     this.root = $('album'); this.grid = $('albumGrid'); this.tabsEl = $('albumTabs'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
     this.tabs = [{ id: 'snaps', title: 'Snapshots', count: () => `${this.items.length} / ${MAX_SHOTS}` }]; this.root.dataset.tab = 'snaps'; this._drawTabs();
-    ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'back', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
+    ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'close', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
     ib($('viewShare'), 'share', 'Share'); ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
     $('albumEmpty').innerHTML = t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' });
     $('albumClose').addEventListener('click', () => this.close());
