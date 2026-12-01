@@ -174,22 +174,26 @@ export class AlbumUI {
     this.viewer.hidden = false;
     bus.emit('album:view', { rec, bar: document.getElementById('viewBar'), before: this.sellBtn });   // lets features (gallery Pin) add viewer buttons
   }
-  /** species names on the picture: a small label under each recognised animal (older snapshots without a descriptor list their species instead) */
+  /**
+   * Names on the picture: a small label under each recognised animal and reef organism (older snapshots without a descriptor list their species
+   * instead; their flora entries carry no name and were not filtered for recognisability, so they get no label).
+   */
   placeTags(rec) {
     const box = document.getElementById('viewTags'), img = this.img; box.textContent = '';
     if (this.items[this.cur] !== rec || !img.naturalWidth) return;
     const W = img.clientWidth, H = img.clientHeight, ar = img.naturalWidth / img.naturalHeight;
     const dw = Math.min(W, H * ar), dh = dw / ar, ox = img.offsetLeft + (W - dw) / 2, oy = img.offsetTop + (H - dh) / 2;
     const spots = (rec.shot && rec.shot.spots) || [];
-    const names = spots.length ? spots : (rec.species || []).map((n) => ({ name: n, x: 0, y: -0.85 }));
+    const names = (spots.length ? spots : (rec.species || []).map((n) => ({ name: n, x: 0, y: -0.85 }))).map((sp) => ({ ...sp, label: nameOf('fauna', sp.id, sp.name) }));
+    for (const f of (rec.shot && rec.shot.flora) || []) if (f.name) names.push({ ...f, label: nameOf('flora', f.id, f.name), flora: true });
     const used = [];
     for (const sp of names) {
-      const label = nameOf('fauna', sp.id, sp.name); if (!label) continue;
+      const label = sp.label; if (!label) continue;
       let px = ox + ((sp.x + 1) / 2) * dw, py = oy + ((1 - sp.y) / 2) * dh + Math.max(8, Math.min(0.2, (sp.frac || 0) * 0.35) * dh);
       py = Math.min(oy + dh - 22, Math.max(oy + 4, py)); px = Math.min(ox + dw - 50, Math.max(ox + 50, px));
       while (used.some((u) => Math.abs(u[0] - px) < 90 && Math.abs(u[1] - py) < 20)) py += 22;   // nudge overlapping labels apart
       used.push([px, py]);
-      const el = document.createElement('span'); el.textContent = label; el.style.left = px + 'px'; el.style.top = py + 'px'; box.appendChild(el);
+      const el = document.createElement('span'); el.textContent = label; if (sp.flora) el.className = 'flora'; el.style.left = px + 'px'; el.style.top = py + 'px'; box.appendChild(el);
     }
   }
   /** native share sheet: the snapshot plus a short text naming the most prominent animal, with a link to the game */

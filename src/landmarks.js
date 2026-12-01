@@ -11,7 +11,7 @@ import { mulberry32, hash2, createNoise } from './noise.js';
 import { PLUME } from './plumes.js';
 import { buildLandmarkTemplates, buildWreck, buildArch, buildCave } from './models/landmarks.js';
 import { rareAssembly, rareExtras } from './landmarks-wrecks.js';
-import { FK, coralKind, weedKind } from './templates.js';
+import { FK, coralKind, weedKind, variant } from './templates.js';
 import { rockDecor, warmRock } from './landmarks-rock.js';
 
 let LTcache = null;
@@ -73,9 +73,10 @@ function bigreef(f, c, rng) {
       const a = rng() * 6.283, d = pr * Math.sqrt(rng()), x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
       let r = rng() * wsum, ki = 0; while (ki < 5 && r > weights[ki]) { r -= weights[ki]; ki++; }
       const y = c.ground(x, z), s = R(rng, 0.8, 2.0) * (ki === 5 ? 0.8 : 1);
-      out.place(pickFrom(rng, T.coral[ki].list), x, y, z, rng() * 6.283, s, s * R(rng, 0.8, 1.3), s, c.nrm, 0.35, coralColor(c, rng, pal));
+      const u = rng(), yaw = rng() * 6.283, sy = s * R(rng, 0.8, 1.3), col = coralColor(c, rng, pal), fk = coralKind(ki, _ti);
+      out.place(variant(T.flora[fk], u), x, y, z, yaw, s, sy, s, c.nrm, 0.35, col);
       corals.push(x, y + s * 0.5, z);
-      c.addFlora(coralKind(ki, _ti), x, y, z, s);
+      c.addFlora(fk, x, y, z, s);
       if (ki === 1 || (ki === 2 && s > 1.4)) colliders.push(x, y + s * (ki === 1 ? 0.2 : 0.7), z, s * (ki === 1 ? 0.9 : 1.2), 0.6);
     }
   }
@@ -126,8 +127,9 @@ function bigreef(f, c, rng) {
     const pr = R(rng, 2.5, 5), n = Math.floor(R(rng, 10, 18)), pal = pickFrom(rng, palette), tall = rng() < 0.4;
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.283, d = pr * Math.sqrt(rng()), x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d, y = c.ground(x, z), s = R(rng, 0.7, 1.4);
-      out.place(pickFrom(rng, tall ? T.tall : T.grass), x, y - 0.05, z, rng() * 6.283, s, s * R(rng, 0.8, 1.2), s, c.nrm, 0.1, c.tint(pal[rng() < 0.7 ? 0 : 1], (rng() - 0.5) * 0.25));
-      c.addFlora(tall ? FK['sea-whip'] : FK['soft-coral'], x, y, z, s);
+      const fk = tall ? FK['sea-whip'] : FK['soft-coral'];
+      out.place(pickFrom(rng, T.flora[fk]), x, y - 0.05, z, rng() * 6.283, s, s * R(rng, 0.8, 1.2), s, c.nrm, 0.1, c.tint(pal[rng() < 0.7 ? 0 : 1], (rng() - 0.5) * 0.25));
+      c.addFlora(fk, x, y, z, s);
     }
   }
   // seagrass and weed in the sandy lagoon and between the ridges
@@ -137,13 +139,13 @@ function bigreef(f, c, rng) {
     places.reefInfo(f, px, pz, info);
     if (info.w < 0.3 || rng() > 0.35 + info.lag * 0.55) continue;
     const kind = rng() < 0.7 ? 'grass' : 'tall', pr = R(rng, 2.5, 5), n = Math.floor(R(rng, 10, 24) * pr / 4);
-    const baseTint = pickFrom(rng, c.WEED_TINTS);
+    const baseTint = pickFrom(rng, c.WEED_TINTS), fk = weedKind(kind, c.WEED_TINTS.indexOf(baseTint));
     for (let i = 0; i < n && weedN < 120; i++, weedN++) {
       const a = rng() * 6.283, d = pr * Math.sqrt(rng()), x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d, y = c.ground(x, z);
       const s = R(rng, 0.8, 1.4);
-      out.place(pickFrom(rng, kind === 'grass' ? T.grass : T.tall), x, y - 0.05, z, rng() * 6.283, s, s * R(rng, 0.8, 1.2), s, c.nrm, 0.1, c.tint(baseTint, (rng() - 0.5) * 0.3));
+      out.place(pickFrom(rng, T.flora[fk]), x, y - 0.05, z, rng() * 6.283, s, s * R(rng, 0.8, 1.2), s, c.nrm, 0.1, c.tint(baseTint, (rng() - 0.5) * 0.3));
       weeds.push(x, y, z, (kind === 'grass' ? 2 : 4) * s);
-      c.addFlora(weedKind(kind, c.WEED_TINTS.indexOf(baseTint)), x, y, z, s);
+      c.addFlora(fk, x, y, z, s);
     }
   }
 }
@@ -352,7 +354,7 @@ function structure(f, c, rng) {
     if (!inChunk(c, v.x, v.z)) continue;
     const s = R(rng, 0.5, 1.1), col = coralColor(c, rng, c.CORAL_TINTS);
     if (rng() < 0.5) { out.place(pickFrom(rng, L.gorgonians), v.x, v.y - 0.2, v.z, rng() * 6.283, s, s, s, [0, 1, 0], 0, col, 1); c.addFlora(FK['sea-fan'], v.x, v.y - 0.2, v.z, s); }
-    else { const ki = rng() < 0.5 ? 0 : 5; out.place(pickFrom(rng, c.T.coral[ki].list), v.x, v.y - 0.1, v.z, rng() * 6.283, s, s, s, [0, 1, 0], 0, col); c.addFlora(coralKind(ki, _ti), v.x, v.y - 0.1, v.z, s); }
+    else { const ki = rng() < 0.5 ? 0 : 5, fk = coralKind(ki, _ti); out.place(pickFrom(rng, c.T.flora[fk]), v.x, v.y - 0.1, v.z, rng() * 6.283, s, s, s, [0, 1, 0], 0, col); c.addFlora(fk, v.x, v.y - 0.1, v.z, s); }
     c.corals.push(v.x, v.y + s * 0.5, v.z);
   }
   if (f.rare) rareExtras(f, c, asm, M);
@@ -362,7 +364,10 @@ function structure(f, c, rng) {
     if (!inChunk(c, x, z) || c.field.places.orientedW(f, x, z) < 0.3) continue;
     const y = c.ground(x, z), r = rng();
     if (r < 0.5) { const s = R(rng, 0.5, 1.6), rt = c.tint(0x777066, (rng() - 0.5) * 0.3); out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, rt); if (s > 1.3) colliders.push(x, y + s * 0.2, z, s * 0.85, 1); }
-    else { const s = R(rng, 0.8, 1.3); out.place(pickFrom(rng, c.T.grass), x, y - 0.05, z, rng() * 6.283, s, s, s, c.nrm, 0.1, c.tint(weedTint(c, rng), (rng() - 0.5) * 0.3)); c.weeds.push(x, y, z, 2 * s); c.addFlora(weedKind('grass', _wi), x, y, z, s); }
+    else {
+      const s = R(rng, 0.8, 1.3), u = rng(), yaw = rng() * 6.283, col = c.tint(weedTint(c, rng), (rng() - 0.5) * 0.3), fk = weedKind('grass', _wi);
+      out.place(variant(c.T.flora[fk], u), x, y - 0.05, z, yaw, s, s, s, c.nrm, 0.1, col); c.weeds.push(x, y, z, 2 * s); c.addFlora(fk, x, y, z, s);
+    }
   }
 }
 

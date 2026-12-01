@@ -1,6 +1,6 @@
 /**
  * Encyclopedia "Flora" tab: the corals, sponges, weeds and vent organisms the sea actually grows (ids = templates.js FLORA, one id per decor kind).
- * Page content: src/data/flora-sheets.js. Detection: photo.js scorePhoto -> shot.flora (src/encyclopedia/flora-detect.js). Unlock rule below.
+ * Page content: src/data/flora-sheets.js. Detection and the recognisability rule: photo.js scorePhoto -> shot.flora (src/encyclopedia/flora-detect.js).
  */
 import { registerSection, enc } from './api.js';
 import { bus } from '../bus.js';
@@ -19,8 +19,7 @@ registerSection({
   }),
 });
 
-/** unlock rule: one plant clearly in frame (>= 6 % of the frame height), or a patch of 5+ with the nearest at >= 3 % */
-export const floraSeen = (f) => (f.count >= 1 && f.frac >= 0.06) || (f.count >= 5 && f.frac >= 0.03);
+// unlock rule: every organism in shot.flora was recognised (flora-detect.js floraSeen, lit enough), so each one unlocks its page
 /** page-picture size: a plant that overfills the frame (lens pressed against it) makes a poor portrait, so it ranks below a well-framed shot */
 const portraitFrac = (frac) => (frac > 0.85 ? Math.max(0.3, 0.85 - (frac - 0.85) * 0.6) : frac);
 
@@ -29,7 +28,7 @@ export default {
   init() {
     bus.on('snapshot', ({ rec, shot }) => {
       for (const f of (shot && shot.flora) || []) {
-        if (floraSeen(f)) Promise.resolve(enc.unlock('flora', f.id, rec, { x: f.x, y: f.y, frac: portraitFrac(f.frac) })).catch((e) => console.warn('flora unlock failed', e));
+        Promise.resolve(enc.unlock('flora', f.id, rec, { x: f.x, y: f.y, frac: portraitFrac(f.frac) })).catch((e) => console.warn('flora unlock failed', e));
       }
     });
   },

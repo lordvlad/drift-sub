@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FLORA } from '../templates.js';
 import { CS } from '../terrain.js';
+import { FLORA_SHEETS } from '../data/flora-sheets.js';
 
 const p = new THREE.Vector3();
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -8,9 +9,22 @@ const MAX_DIST = 45, MAX_TESTED = 140, MAX_ENTRIES = 8;
 const SOLID = new Set(['brain-coral', 'star-coral', 'table-coral', 'sea-fan', 'pillar-coral', 'porites'].map((id) => FLORA.indexOf(id)));   // big opaque-ish kinds that hide what is behind them
 
 /**
+ * Price base of each kind (pearls; same scale as a species' `value`, see photo.js): meadow grasses next to nothing, showy reef builders a little more,
+ * the slow-growing or out-of-the-way ones (organ-pipe, pillar coral, giant kelp) more again, vent life the most.
+ */
+export const FLORA_VALUE = {
+  staghorn: 2, 'blue-coral': 2.5, 'brain-coral': 2.5, 'star-coral': 2, 'table-coral': 3, 'organ-pipe': 4, 'tube-sponge': 2.5, 'sea-fan': 3, anemone: 3,
+  'pillar-coral': 5, porites: 2.5, 'soft-coral': 2.5, 'sea-whip': 2.5, seagrass: 1, eelgrass: 1, sargassum: 1.5, 'red-algae': 1.5, 'giant-kelp': 3,
+  'tube-worm': 7, 'microbial-mat': 4,
+};
+
+/** recognisable in a picture: one clearly in frame (>= 6 % of the frame height), or a patch of 5+ with the nearest at >= 3 % */
+export const floraSeen = (f) => (f.count >= 1 && f.frac >= 0.06) || (f.count >= 5 && f.frac >= 0.03);
+
+/**
  * Flora visible in the current camera frame, from the chunks' `flora` arrays (x, y, z, size, kind; see terrain.js / templates.js FLORA).
- * Returns [{ id, count, x, y, frac, near }] sorted by frac, at most 8: `count` = unoccluded plants whose centre is inside the frame within 45 m,
- * `frac` = apparent size (extent / frame height) of the most prominent one, (x, y) its NDC position, `near` = distance to the closest (m).
+ * Returns [{ id, name, count, x, y, frac, near }] sorted by frac, at most 8: `count` = unoccluded plants whose centre is inside the frame within 45 m,
+ * `frac` = apparent size (extent / frame height) of the most prominent one, (x, y) its NDC position, `near` = distance to the closest (m), `name` English.
  * `occluded(field, camPos, point)` is the seabed line-of-sight test from photo.js.
  */
 export function detectFlora(camera, terrain, field, tanH, occluded) {
@@ -44,5 +58,5 @@ export function detectFlora(camera, terrain, field, tanH, occluded) {
     if (s > e.score) { e.score = s; e.x = c.x; e.y = c.y; e.frac = c.frac; }
   }
   return [...by.values()].sort((u, v) => v.frac - u.frac).slice(0, MAX_ENTRIES)
-    .map((e) => ({ id: FLORA[e.k], count: e.count, x: r2(e.x), y: r2(e.y), frac: Math.round(e.frac * 1000) / 1000, near: Math.round(e.near) }));
+    .map((e) => ({ id: FLORA[e.k], name: FLORA_SHEETS[FLORA[e.k]].name, count: e.count, x: r2(e.x), y: r2(e.y), frac: Math.round(e.frac * 1000) / 1000, near: Math.round(e.near) }));
 }

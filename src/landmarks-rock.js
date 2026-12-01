@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mulberry32, hash2, createNoise } from './noise.js';
 import { rockFormationTemplates, buildBridge, STACK_H, STACK_R, stackRadius, MUSH, mushRadius } from './models/landmarks-rock.js';
+import { FK, coralKind, variant } from './templates.js';
 
 const nz = createNoise(5813);
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -26,13 +27,17 @@ export function warmRock(step) {
   return step < 1;
 }
 
-function coralColor(c, rng) { const tp = pickFrom(rng, c.CORAL_TINTS); return c.tint(rng() < 0.75 ? tp[0] : tp[1], (rng() - 0.5) * 0.2); }
+let _ti = 0;   // CORAL_TINTS index of the last coralColor pick (flora kind)
+function coralColor(c, rng) { const tp = pickFrom(rng, c.CORAL_TINTS); _ti = c.CORAL_TINTS.indexOf(tp); return c.tint(rng() < 0.75 ? tp[0] : tp[1], (rng() - 0.5) * 0.2); }
 
 /** a coral head / sea fan / pebbles at (x, z), owned by the caller's chunk test */
 function growth(c, L, rng, x, z, s = 1) {
   const y = c.ground(x, z), r = rng();
-  if (r < 0.4) c.out.place(pickFrom(rng, L.gorgonians), x, y - 0.1, z, rng() * 6.283, s, s, s, c.nrm, 0.1, coralColor(c, rng), 1);
-  else if (r < 0.75) { c.out.place(pickFrom(rng, c.T.coral[rng() < 0.5 ? 0 : 5].list), x, y - 0.1, z, rng() * 6.283, s, s, s, UPN, 0, coralColor(c, rng)); c.corals.push(x, y + s * 0.5, z); }
+  if (r < 0.4) { c.out.place(pickFrom(rng, L.gorgonians), x, y - 0.1, z, rng() * 6.283, s, s, s, c.nrm, 0.1, coralColor(c, rng), 1); c.addFlora(FK['sea-fan'], x, y - 0.1, z, s); }
+  else if (r < 0.75) {
+    const ki = rng() < 0.5 ? 0 : 5, u = rng(), yaw = rng() * 6.283, col = coralColor(c, rng), fk = coralKind(ki, _ti);
+    c.out.place(variant(c.T.flora[fk], u), x, y - 0.1, z, yaw, s, s, s, UPN, 0, col); c.corals.push(x, y + s * 0.5, z); c.addFlora(fk, x, y - 0.1, z, s);
+  }
   else c.out.place(pickFrom(rng, c.T.pebbles), x, y - 0.1, z, rng() * 6.283, s, s * 0.8, s, c.nrm, 0.5, c.tint(0x7a766e, 0));
 }
 
