@@ -87,7 +87,7 @@ registerStrings('de', {
   'Time: auto ({phase}, your clock). Click to override': 'Zeit: automatisch ({phase}, deine Uhr). Klicken zum Überschreiben',
   'Time: {mode}. Click to change': 'Zeit: {mode}. Klicken zum Ändern',
   'time {mode}': 'Tageszeit: {mode}',
-  'Lamps: {mode} (F)': 'Lampen: {mode} (F)',
+  'Lamps: {mode} (L)': 'Lampen: {mode} (L)',
   'lamps {mode}': 'Lampen: {mode}',
   'Zoom {z}× (click, mouse wheel or + / − to change)': 'Zoom {z}× (Klicken, Mausrad oder + / − zum Ändern)',
   'zoom {z}×': 'Zoom {z}×',

@@ -56,7 +56,7 @@ registerStrings('de', {
 
   // ---------- equipment catalogue ----------
   'Headlights': 'Scheinwerfer',
-  'Twin headlights for the dark and the deep (F).': 'Zwei Scheinwerfer für Dunkelheit und Tiefe (F).',
+  'Twin headlights for the dark and the deep (L).': 'Zwei Scheinwerfer für Dunkelheit und Tiefe (L).',
   'Hull repair kit': 'Rumpfreparatursatz',
   'Fully repairs this sub’s hull at once. Cheap scratches, dear wrecks: the price follows the damage.': 'Repariert den Rumpf dieses U-Boots sofort vollständig. Kleine Kratzer sind billig, ganze Wracks teuer: Der Preis richtet sich nach dem Schaden.',
   'Propeller Mk II': 'Propeller Mk II',

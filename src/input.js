@@ -33,7 +33,7 @@ export class Input {
   get turn() { return clamp((this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0), -1, 1); }
   /** sideways thrust (manoeuvring kit only): Q / E, or the x axis of the touch joystick. Never turns the sub. */
   get strafe() { return !this.lateral ? 0 : clamp((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0) + (this.touchUI ? this.joy.x : 0), -1, 1); }
-  get rise() { return (this.keys.has('Space') || this.btnUp ? 1 : 0) - (this.keys.has('KeyC') || this.btnDown ? 1 : 0); }
+  get rise() { return (this.keys.has('KeyR') || this.btnUp ? 1 : 0) - (this.keys.has('KeyF') || this.btnDown ? 1 : 0); }
   takeLookX() { const v = this.lookX; this.lookX = 0; return v; }
   takeLookY() { const v = this.lookY; this.lookY = 0; return v; }
 

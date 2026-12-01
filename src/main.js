@@ -95,7 +95,7 @@ function kbd(...ks) { return ks.map((k) => `<kbd>${tr(k)}</kbd>`).join(' '); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
 /** Alt shows the keys on the controls themselves: small key badges (body.kbhint) next to the buttons and gauges that have one */
 function setKbHints() {
-  const keys = { lampBtn: 'F', snapBtn: 'P', speedGauge: 'W S', gauge: `${tr('Space')} C` };
+  const keys = { lampBtn: 'L', snapBtn: tr('Space'), speedGauge: 'W S', gauge: 'R F' };
   for (const [id, k] of Object.entries(keys)) $(id).dataset.key = k;
   $('fsBtn').dataset.key = '';
 }
@@ -107,7 +107,7 @@ function setIntroText(touch) {
     ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.')].map(esc).join('<br>')
     : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
       esc(tr('Hold Alt to see the keys on the controls.')),
-      [chip('{keys} rise', 'Space'), chip('{keys} dive', 'C'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'F'), chip('{keys} camera', 'P')].filter(Boolean).join(' &nbsp; '),
+      [chip('{keys} rise', 'R'), chip('{keys} dive', 'F'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'L'), chip('{keys} camera', 'Space')].filter(Boolean).join(' &nbsp; '),
       esc(tr('Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.'))].join('<br>');
 }
 $('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(tr('controls: {mode}', { mode: modeLabel() })); e.currentTarget.blur(); });
@@ -137,13 +137,13 @@ const daylight = new Daylight(() => { const ph = daylight.phase; ib($('timeBtn')
 daylight.onChange();
 let lampMode = 'auto', lampLevel = 0;
 const lampModes = () => fst.redLight ? ['auto', 'on', 'red', 'off'] : ['auto', 'on', 'off'];   // red-light filter adds a mode (equipment feature)
-const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lampMode === 'on' ? 'lampOn' : lampMode === 'red' ? 'lampRed' : lampMode === 'off' ? 'lampOff' : 'lamp', tr('Lamps: {mode} (F)', { mode: tr(lampMode) })); };
+const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lampMode === 'on' ? 'lampOn' : lampMode === 'red' ? 'lampRed' : lampMode === 'off' ? 'lampOff' : 'lamp', tr('Lamps: {mode} (L)', { mode: tr(lampMode) })); };
 const cycleLamps = () => { if (!fst.hasLamp) return; const m = lampModes(); lampMode = m[(m.indexOf(lampMode) + 1) % m.length]; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); };
 lampLabel();
 $('timeBtn').addEventListener('click', (e) => { daylight.cycle(); say(tr('time {mode}', { mode: timeLabel() })); e.currentTarget.blur(); });
 document.body.appendChild($('lampBtn'));   // the flashlight lives at the bottom, next to the camera button
 $('lampBtn').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
-addEventListener('keydown', (e) => { if (e.code === 'KeyF' && !e.repeat) cycleLamps(); });
+addEventListener('keydown', (e) => { if (e.code === 'KeyL' && !e.repeat) cycleLamps(); });
 $('tools').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 let started = false;
@@ -223,7 +223,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (album.isOpen || encyclopedia.isOpen || submarineOpen() || e.repeat) return;
-  if (e.code === 'KeyP') setViewfinder(!vf);
+  if (e.code === 'KeyP' || (!vf && e.code === 'Space')) setViewfinder(!vf);
   else if (vf && e.code === 'Escape') setViewfinder(false);
   else if (vf && (e.code === 'Enter' || e.code === 'Space')) wantSnap = true;
   else if (vf && (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+')) stepZoom(1);
@@ -483,7 +483,7 @@ function frame(now) {
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #bClose, #bBack, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');
-    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'F');
+    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L');
     document.querySelectorAll('#bTabs button').forEach((n, i) => { if (i < 9) n.dataset.key = String(i + 1); });
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);

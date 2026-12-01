@@ -21,7 +21,7 @@ export const BASE_ALBUM = 100;
  * profile (the album) instead of one sub. The repair kit is priced by damage: base * (0.3 + 1.7 * damage).
  */
 export const ITEMS = [
-  { id: 'lamp',   group: 'Hull & drive',  name: 'Headlights',           price: 400,  effect: 'Twin headlights for the dark and the deep (F).' },
+  { id: 'lamp',   group: 'Hull & drive',  name: 'Headlights',           price: 400,  effect: 'Twin headlights for the dark and the deep (L).' },
   { id: 'repair', group: 'Hull & drive',  name: 'Hull repair kit',      price: 150,  consumable: true, effect: 'Fully repairs this sub’s hull at once. Cheap scratches, dear wrecks: the price follows the damage.' },
   { id: 'prop2',  group: 'Hull & drive',  name: 'Propeller Mk II',      price: 2000, effect: '+20% thrust.' },
   { id: 'prop3',  group: 'Hull & drive',  name: 'Propeller Mk III',     price: 6000, requires: 'prop2', effect: '+40% thrust (total).' },
