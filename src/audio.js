@@ -1,6 +1,7 @@
 /** Soft generative underwater ambience: brown-noise wash, slow pad, engine hum, distant whale song. */
 export class Audio {
-  constructor() { this.ctx = null; this.muted = false; this.whaleT = 0; this.noise = 1; }   // noise: the active sub's noise factor (quiet propeller 0.8 / 0.6, set by the equipment feature)
+  constructor() { this.ctx = null; this.muted = (() => { try { return localStorage.getItem('drift-sound') === 'off'; } catch { return false; } })();   // sound on/off is remembered across visits
+    this.whaleT = 0; this.noise = 1; }   // noise: the active sub's noise factor (quiet propeller 0.8 / 0.6, set by the equipment feature)
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -25,7 +26,7 @@ export class Audio {
     this.engF = c.createBiquadFilter(); this.engF.type = 'lowpass'; this.engF.frequency.value = 160;
     this.engG = c.createGain(); this.engG.gain.value = 0; this.eng.connect(this.engF); this.engF.connect(this.engG); this.engG.connect(this.master); this.eng.start();
   }
-  setMuted(m) { this.muted = m; if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.1); }
+  setMuted(m) { this.muted = m; try { localStorage.setItem('drift-sound', m ? 'off' : 'on'); } catch {} if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.1); }
   update(dt, sub, whaleLevel) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, w = Math.abs(sub.omega);
