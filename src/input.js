@@ -60,12 +60,17 @@ export class Input {
     addEventListener('keydown', (e) => {
       if ((e.code === 'Space' && !/^(BUTTON|A)$/.test(document.activeElement.tagName)) || e.code.startsWith('Arrow')) e.preventDefault();   // a focused button (title screen, panels) keeps Space as its click key
       this._lever(e); this.keys.add(e.code); this.boost = e.shiftKey; this.hints = e.altKey; if (e.code.startsWith('Alt')) e.preventDefault();   // Alt alone must not open the browser menu
-      if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock();   // Esc is delivered to the page while the keyboard is locked
+      if (e.code === 'Escape' && document.pointerLockElement && !(this.keepLock && this.keepLock())) document.exitPointerLock();   // Esc is delivered to the page while the keyboard is locked
       if (this.mode === 'auto' && this.touchUI && !e.repeat) { this.coarse = false; this.setMode('auto'); }
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); this.boost = e.shiftKey; this.hints = e.altKey; if (e.code.startsWith('Alt')) e.preventDefault(); if (e.code === 'KeyW' || e.code === 'ArrowUp') this.mute.delete('up'); if (e.code === 'KeyS' || e.code === 'ArrowDown') this.mute.delete('dn'); });
     addEventListener('blur', () => { this.keys.clear(); this.boost = false; this.hints = false; this.mute.clear(); });
     for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => this.syncKeyboardLock());
+  }
+  /** take the mouse back (the browser drops pointer lock on Esc; with Keyboard Lock in fullscreen it never does). Browsers may insist on a click first, which then locks as usual. */
+  relock() {
+    const c = this.canvas; if (this.touchUI || document.pointerLockElement === c || (this.blockLock && this.blockLock()) || !c.requestPointerLock) return;
+    try { const p = c.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch {}
   }
   _bindMouse() {
     const c = this.canvas; let drag = false;

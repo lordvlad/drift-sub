@@ -170,7 +170,7 @@ $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.b
 /** any full-screen panel (album, encyclopedia, plug-in panels, donate): the mouse is released and Tab stays inside until it closes */
 const panelRoot = () => album.isOpen ? album.root : encyclopedia.isOpen ? encyclopedia.root : document.querySelector('.fpanel:not([hidden]), #donate:not([hidden])');
 const panelOpen = () => !!panelRoot();
-input.blockLock = panelOpen;
+input.blockLock = panelOpen; input.keepLock = () => vf;
 /** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone, sonar and fullscreen have their own) */
 const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn'].includes(b.id)).slice(0, 7);
 let hadPanel = false;
@@ -244,7 +244,7 @@ addEventListener('keydown', (e) => {
   }
   if (album.isOpen || encyclopedia.isOpen || submarineOpen() || e.repeat) return;
   if (e.code === 'KeyP' || (!vf && e.code === 'Space')) setViewfinder(!vf);
-  else if (vf && e.code === 'Escape') setViewfinder(false);
+  else if (vf && e.code === 'Escape') { const had = !!document.pointerLockElement; setViewfinder(false); if (had) { input.relock(); setTimeout(() => input.relock(), 60); } }   // Esc only leaves the camera view; the mouse stays captured
   else if (vf && (e.code === 'Enter' || e.code === 'Space')) wantSnap = true;
   else if (vf && (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+')) stepZoom(1);
   else if (vf && (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-')) stepZoom(-1);
