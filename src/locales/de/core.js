@@ -73,6 +73,7 @@ registerStrings('de', {
   'Sound: on': 'Ton: an',
   'Sound: off': 'Ton: aus',
   'Fullscreen': 'Vollbild',
+  'bump – engine stopped': 'Stoß – Motor aus',
   'Exit fullscreen': 'Vollbild beenden',
   'sound on': 'Ton an',
   'sound off': 'Ton aus',

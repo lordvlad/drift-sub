@@ -200,7 +200,7 @@ const vfCross = $('vfCross');
 function setViewfinder(on) {
   if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
-  if (on) { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); fsBanner.hidden = true; }
+  if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
   else if (zoom !== 1) { zoom = 1; zoomLabel(); }   // back out of the viewfinder = back to 1x
 }
 $('snapBtn').addEventListener('click', (e) => { setViewfinder(true); e.currentTarget.blur(); });
@@ -488,6 +488,7 @@ function frame(now) {
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
   sub.update(dt, inp, terrain, field, fauna);
+  if (sub.bumped) { sub.bumped = false; if (Math.abs(input.lever) > 0.02) { input.lever = 0; say('bump – engine stopped'); } }
   terrain.update(sub.pos.x, sub.pos.z, 1);
   fauna.profile = fleet.active;
   fauna.update(dt, sub, daylight.phase);

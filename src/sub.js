@@ -34,6 +34,7 @@ export class Sub {
   }
   /** impact at speed `spd` against something of hardness k (rock 1 .. sand 0.15). Gentle touches are free. */
   hit(spd, k) {
+    this.bumped = true; this.throttle = 0;   // any contact cuts the engine (the controls reset the thrust lever, see main.js)
     if (this.hitCool > 0 || spd < 0.6) return;
     this.hitCool = 0.35;
     this.damage = Math.min(1, this.damage + 0.03 * Math.pow(spd - 0.4, 1.3) * k * this.stats.fragility * this.tweaks.bump);
