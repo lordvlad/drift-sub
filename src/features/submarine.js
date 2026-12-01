@@ -8,7 +8,7 @@
  */
 import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
-import { SUBS, SUB_IDS, ITEMS, ITEM, GROUPS, PRICE_MULT } from '../fleet.js';
+import { SUBS, SUB_IDS, ITEMS, ITEM, GROUPS, PRICE_MULT, hullBonus } from '../fleet.js';
 import { logbook } from './logbook.js';
 import { wardrobe } from './wardrobe.js';
 import { createSubPreview } from './sub-preview.js';
@@ -63,7 +63,7 @@ function renderEquipment(host, sub, albumTab = false) {
           render();
         });
       }
-      host.appendChild(row(t(it.name), t(it.effect), state || (owned && it.shared ? t('Applies to all submarines') : ''), b));
+      host.appendChild(row(t(it.name), t(it.effect, { n: it.id === 'hull2' ? hullBonus(sub)[1] : hullBonus(sub)[0] }), state || (owned && it.shared ? t('Applies to all submarines') : ''), b));
     }
   }
 }

@@ -15,6 +15,8 @@ export const SUB_IDS = Object.keys(SUBS);
 /** Every item price on a sub is multiplied by that sub's factor (consumables too). */
 export const PRICE_MULT = { lemon: 1, manta: 1.5, barracuda: 2, squid: 3 };
 export const BASE_ALBUM = 100;
+/** total extra dive depth (m) of hull strengthener I / II; the deep-diving Squid gets more */
+export const hullBonus = (id) => (id === 'squid' ? [25, 50] : [20, 40]);
 
 /**
  * Equipment catalogue (base prices, Lemon). `group` only sorts the Equipment tab; `requires` is an earlier tier; `shared` items belong to the whole
@@ -27,8 +29,8 @@ export const ITEMS = [
   { id: 'prop3',  group: 'Hull & drive',  name: 'Propeller Mk III',     price: 6000, requires: 'prop2', effect: '+40% thrust (total).' },
   { id: 'quiet1', group: 'Hull & drive',  name: 'Quiet propeller Mk I', price: 5000, effect: 'Animals notice you from 20% less far away, and the propeller hums softer.' },
   { id: 'quiet2', group: 'Hull & drive',  name: 'Quiet propeller Mk II', price: 14000, requires: 'quiet1', effect: 'Animals notice you from 40% less far away (total), and the propeller is nearly silent.' },
-  { id: 'hull1',  group: 'Hull & drive',  name: 'Hull strengthener I',  price: 1500, effect: '+10 m maximum dive depth.' },
-  { id: 'hull2',  group: 'Hull & drive',  name: 'Hull strengthener II', price: 5000, requires: 'hull1', effect: '+20 m maximum dive depth (total).' },
+  { id: 'hull1',  group: 'Hull & drive',  name: 'Hull strengthener I',  price: 1500, effect: '+{n} m maximum dive depth.' },
+  { id: 'hull2',  group: 'Hull & drive',  name: 'Hull strengthener II', price: 5000, requires: 'hull1', effect: '+{n} m maximum dive depth (total).' },
   { id: 'heat',   group: 'Hull & drive',  name: 'Heat-resistant hull',  price: 6500, effect: 'Ceramic-coated plating: hot water near lava rifts and volcanoes hurts the hull about 85% less. (Vents are always safe to approach.)' },
   { id: 'sink1',  group: 'Hull & drive',  name: 'Heat sinks Mk I',      price: 3000, effect: 'The motor heats up 25% more slowly when run hard.' },
   { id: 'sink2',  group: 'Hull & drive',  name: 'Heat sinks Mk II',     price: 9000, requires: 'sink1', effect: 'The motor heats up 45% more slowly (total).' },
@@ -98,7 +100,7 @@ export class Fleet {
     const b = SUBS[sub], h = (i) => this.has(i, sub);
     return {
       id: sub, name: b.name,
-      maxDepth: b.maxDepth + (h('hull2') ? 20 : h('hull1') ? 10 : 0),
+      maxDepth: b.maxDepth + (h('hull2') ? hullBonus(sub)[1] : h('hull1') ? hullBonus(sub)[0] : 0),
       fragility: b.fragility,
       thrust: b.thrust * (h('prop3') ? 1.4 : h('prop2') ? 1.2 : 1),
       turn: b.turn,
