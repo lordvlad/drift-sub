@@ -58,7 +58,7 @@ export class Input {
 
   _bindKeys() {
     addEventListener('keydown', (e) => {
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+      if ((e.code === 'Space' && !/^(BUTTON|A)$/.test(document.activeElement.tagName)) || e.code.startsWith('Arrow')) e.preventDefault();   // a focused button (title screen, panels) keeps Space as its click key
       this._lever(e); this.keys.add(e.code); this.boost = e.shiftKey; this.hints = e.altKey; if (e.code.startsWith('Alt')) e.preventDefault();   // Alt alone must not open the browser menu
       if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock();   // Esc is delivered to the page while the keyboard is locked
       if (this.mode === 'auto' && this.touchUI && !e.repeat) { this.coarse = false; this.setMode('auto'); }

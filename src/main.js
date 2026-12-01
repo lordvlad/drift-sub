@@ -147,9 +147,9 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyL' && !e.repeat) cycleLa
 $('tools').addEventListener('pointerdown', (e) => e.stopPropagation());
 
 let started = false;
-$('go').disabled = false; $('go').textContent = tr('DIVE');
+$('go').disabled = false; $('go').textContent = tr('DIVE'); $('go').focus({ preventScroll: true });   // Space / Enter starts the dive
 $('go').addEventListener('click', () => {
-  started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
+  $('go').blur(); started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
   setTimeout(() => notify('steer gently — the sea is in no hurry', 7000), 2500);
 });
 if (params.has('skip')) { started = true; $('intro').classList.add('gone'); }
