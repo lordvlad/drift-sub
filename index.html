@@ -174,9 +174,10 @@
   body.kbhint #gauge[data-key]::after { left: 30px; }
   body.kbhint #speedGauge[data-key]::after { top: auto; bottom: -6px; transform: translate(-50%, 100%); left: 30px; }
   body.kbhint [hidden]::after { display: none; }
-  #msgs { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; width: min(90vw, 560px); }
-  #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-6px); transition: opacity .3s, transform .3s; }
-  #msgs .msg.in { opacity: .95; transform: none; } #msgs .msg.out { opacity: 0; transform: translateY(-6px); }
+  #msgs { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; width: min(90vw, 560px); }
+  #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-8px); max-height: 0; overflow: hidden; padding: 0; transition: opacity 1s ease, transform 1s cubic-bezier(.22,.61,.36,1), max-height 1s ease, padding 1s ease; }
+  #msgs .msg.in { opacity: .95; transform: none; max-height: 3.2em; padding: 2px 0; transition-duration: .8s, .8s, .8s, .8s; }
+  #msgs .msg.out { opacity: 0; transform: translateY(-4px); max-height: 0; padding: 0; transition-duration: 1.2s, 1.2s, 1.2s, 1.2s; transition-delay: 0s, 0s, .15s, .15s; }
   @media (max-width: 760px) { #msgs { top: 112px; } }
   body.touch #msgs { top: 62px; } @media (max-width: 760px) { body.touch #msgs { top: 112px; } }
 </style>

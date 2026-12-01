@@ -123,7 +123,7 @@ function notify(msg, ms = 2600) {
   const live = [...msgBox.children].filter((m) => !m.classList.contains('out'));
   for (let i = 0; i < live.length - 3; i++) dismissMsg(live[i]);
 }
-function dismissMsg(el) { if (el.classList.contains('out')) return; clearTimeout(el._t); el.classList.add('out'); el.classList.remove('in'); setTimeout(() => el.remove(), 450); }
+function dismissMsg(el) { if (el.classList.contains('out')) return; clearTimeout(el._t); el.classList.add('out'); el.classList.remove('in'); setTimeout(() => el.remove(), 1400); }
 const say = notify;
 const modeLabel = () => ctlName(input.mode, input.touchUI);
 const waveLabel = () => weather.mode === 'auto' ? tr('auto ({state})', { state: tr(weather.state) }) : tr(weather.mode);
