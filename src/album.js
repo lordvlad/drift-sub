@@ -113,7 +113,6 @@ export class AlbumUI {
     $('viewDl').addEventListener('click', () => download(this.items[this.cur]));
     $('viewDel').addEventListener('click', () => this.del());
     this.sellBtn.addEventListener('click', () => this.sell());
-    addEventListener('resize', () => { if (!this.viewer.hidden && this.items[this.cur]) this.placeTags(this.items[this.cur]); });
     addEventListener('keydown', (e) => {
       if (this.root.hidden) return;
       const gone = () => { e.stopPropagation(); e.preventDefault(); };
@@ -169,32 +168,16 @@ export class AlbumUI {
     if (i < 0 || i >= this.items.length) return;
     this.cur = i; const rec = this.items[i];
     if (this.fullUrl) URL.revokeObjectURL(this.fullUrl);
-    this.fullUrl = URL.createObjectURL(rec.full); this.img.src = this.fullUrl; this.img.onload = () => this.placeTags(rec); this.placeTags(rec);
-    this.cap.textContent = `${new Date(rec.t).toLocaleString(locale())} · ${metaText(rec.meta)}`;
+    this.fullUrl = URL.createObjectURL(rec.full); this.img.src = this.fullUrl;
+    this.cap.textContent = [new Date(rec.t).toLocaleString(locale()), metaText(rec.meta), this.speciesList(rec).join(', ')].filter(Boolean).join(' · ');
     this.viewer.hidden = false;
     bus.emit('album:view', { rec, bar: document.getElementById('viewBar'), before: this.sellBtn });   // lets features (gallery Pin) add viewer buttons
   }
-  /**
-   * Names on the picture: a small label under each recognised animal and reef organism (older snapshots without a descriptor list their species
-   * instead; their flora entries carry no name and were not filtered for recognisability, so they get no label).
-   */
-  placeTags(rec) {
-    const box = document.getElementById('viewTags'), img = this.img; box.textContent = '';
-    if (this.items[this.cur] !== rec || !img.naturalWidth) return;
-    const W = img.clientWidth, H = img.clientHeight, ar = img.naturalWidth / img.naturalHeight;
-    const dw = Math.min(W, H * ar), dh = dw / ar, ox = img.offsetLeft + (W - dw) / 2, oy = img.offsetTop + (H - dh) / 2;
+  /** the recognised animals and reef organisms as a plain list (older snapshots without a descriptor list their species) */
+  speciesList(rec) {
     const spots = (rec.shot && rec.shot.spots) || [];
-    const names = (spots.length ? spots : (rec.species || []).map((n) => ({ name: n, x: 0, y: -0.85 }))).map((sp) => ({ ...sp, label: nameOf('fauna', sp.id, sp.name) }));
-    for (const f of (rec.shot && rec.shot.flora) || []) if (f.name) names.push({ ...f, label: nameOf('flora', f.id, f.name), flora: true });
-    const used = [];
-    for (const sp of names) {
-      const label = sp.label; if (!label) continue;
-      let px = ox + ((sp.x + 1) / 2) * dw, py = oy + ((1 - sp.y) / 2) * dh + Math.max(8, Math.min(0.2, (sp.frac || 0) * 0.35) * dh);
-      py = Math.min(oy + dh - 22, Math.max(oy + 4, py)); px = Math.min(ox + dw - 50, Math.max(ox + 50, px));
-      while (used.some((u) => Math.abs(u[0] - px) < 90 && Math.abs(u[1] - py) < 20)) py += 22;   // nudge overlapping labels apart
-      used.push([px, py]);
-      const el = document.createElement('span'); el.textContent = label; if (sp.flora) el.className = 'flora'; el.style.left = px + 'px'; el.style.top = py + 'px'; box.appendChild(el);
-    }
+    const names = (spots.length ? spots.map((sp) => nameOf('fauna', sp.id, sp.name)) : rec.species || []).concat(((rec.shot && rec.shot.flora) || []).filter((f) => f.name).map((f) => nameOf('flora', f.id, f.name)));
+    return [...new Set(names.filter(Boolean))];
   }
   /** native share sheet: the snapshot plus a short text naming the most prominent animal, with a link to the game */
   async share(rec) {
@@ -213,7 +196,7 @@ export class AlbumUI {
       else { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); }
     } catch (e) { if (e && e.name !== 'AbortError') { try { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); } catch {} } }
   }
-  closeViewer() { this.viewer.hidden = true; this.img.removeAttribute('src'); document.getElementById('viewTags').textContent = ''; if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; } }
+  closeViewer() { this.viewer.hidden = true; this.img.removeAttribute('src'); if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; } }
   updateCoins() {
     this.coins.textContent = t('◎ {n} pearls', { n: fmt(this.wallet.n) });
   }
