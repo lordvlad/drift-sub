@@ -10,7 +10,7 @@ import { ib } from '../icons.js';
 import { metaText } from '../album.js';
 
 const KEY = 'drift-gallery', DB = 'drift-gallery', ST = 'frames';
-export const MAX_PINS = 6;
+const maxPins = () => (game && game.fleet ? game.fleet.galleryFrames() : 12);   // 6 frames plus the bought extensions
 export const PAYOUT_EVERY = 300;   // seconds of play between visitor payouts
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -53,7 +53,7 @@ const getFrame = async (pid) => { await dbReady; return db ? tx('readonly', (s) 
 const delFrame = async (pid) => { await dbReady; db ? await tx('readwrite', (s) => s.delete(pid)) : mem.delete(pid); };
 
 let pins = [], earned = 0;   // pins: [{ pid, src, t, meta, q, species, cond }]
-try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j) { pins = (j.pins || []).slice(0, MAX_PINS); earned = j.earned || 0; nextPid = Number(j.nextPid) || 1; } } catch {}
+try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j) { pins = (j.pins || []).slice(0, 12); earned = j.earned || 0; nextPid = Number(j.nextPid) || 1; } } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ pins, earned, nextPid })); } catch {} };
 const srcKey = (r) => `${r.id}:${r.t}`;
 const pinOf = (r) => pins.find((p) => p.src === srcKey(r));
@@ -87,7 +87,7 @@ function tick(dt) {
 
 // ---- pinning ----
 async function pin(r) {
-  if (pinOf(r) || pins.length >= MAX_PINS) return false;
+  if (pinOf(r) || pins.length >= maxPins()) return false;
   const pid = nextPid++, meta = { pid, src: srcKey(r), t: r.t, meta: r.meta || '', q: shotQuality(r), species: (r.species || []).slice(0, 4) };
   await putFrame({ pid, full: r.full, thumb: r.thumb });
   pins.push(meta); save(); game.album.updateTabs(); return true;
@@ -100,8 +100,8 @@ async function unpin(p) {
 
 function updateBtn() {
   if (!pinBtn || !viewRec) return;
-  const on = !!pinOf(viewRec), full = pins.length >= MAX_PINS && !on;
-  ib(pinBtn, on ? 'pinOff' : 'pin', on ? t('Unpin from the gallery') : full ? t('Gallery wall is full ({max})', { max: MAX_PINS }) : t('Pin to the gallery ({n}/{max})', { n: pins.length, max: MAX_PINS }));
+  const on = !!pinOf(viewRec), full = pins.length >= maxPins() && !on;
+  ib(pinBtn, on ? 'pinOff' : 'pin', on ? t('Unpin from the gallery') : full ? t('Gallery wall is full ({max})', { max: maxPins() }) : t('Pin to the gallery ({n}/{max})', { n: pins.length, max: maxPins() }));
   pinBtn.disabled = full; pinBtn.classList.toggle('on', on);
 }
 function onView({ rec, bar, before }) {
@@ -112,7 +112,7 @@ function onView({ rec, bar, before }) {
       const r = viewRec; if (!r) return;
       const p = pinOf(r);
       if (p) { await unpin(p); game.toast('unpinned from the gallery'); }
-      else if (await pin(r)) game.toast(t('Pinned to the gallery ({n}/{max}) · see the Gallery tab', { n: pins.length, max: MAX_PINS }));
+      else if (await pin(r)) game.toast(t('Pinned to the gallery ({n}/{max}) · see the Gallery tab', { n: pins.length, max: maxPins() }));
       updateBtn();
     });
   }
@@ -151,7 +151,7 @@ async function render(body = tabEl) {
   body.textContent = '';
   const box = document.createElement('div'); box.className = 'gl-box'; body.appendChild(box);
   const head = document.createElement('div'); head.className = 'gl-head';
-  head.innerHTML = `<span>${t('Visitors this session: {n}', { n: `<b>${sessionVisitors}</b>` })}</span><span class="muted">${t('{n} / {max} frames', { n: pins.length, max: MAX_PINS })}</span>`;
+  head.innerHTML = `<span>${t('Visitors this session: {n}', { n: `<b>${sessionVisitors}</b>` })}</span><span class="muted">${t('{n} / {max} frames', { n: pins.length, max: maxPins() })}</span>`;
   box.appendChild(head);
   const wall = document.createElement('div'); wall.className = 'gl-wall';
   for (const [p, f] of frames) {
@@ -162,7 +162,7 @@ async function render(body = tabEl) {
     const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${new Date(p.t).toLocaleDateString(locale())}</b><span>${metaText(p.meta || '')}</span>`;
     fr.append(im, cap); wall.appendChild(fr);
   }
-  for (let i = frames.length; i < MAX_PINS; i++) { const e = document.createElement('div'); e.className = 'gl-empty'; e.textContent = i === frames.length && !frames.length ? t('Pin snapshots from the album (pin button in the viewer)') : ''; wall.appendChild(e); }
+  for (let i = frames.length; i < maxPins(); i++) { const e = document.createElement('div'); e.className = 'gl-empty'; e.textContent = i === frames.length && !frames.length ? t('Pin snapshots from the album (pin button in the viewer)') : ''; wall.appendChild(e); }
   box.appendChild(wall);
   const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Visitors drop by while you dive and leave a small entry fee. Well-framed, sharp, rare and varied pictures draw more of them.'); box.appendChild(note);
 }
@@ -185,7 +185,7 @@ export default {
 .gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vback{position:absolute;top:12px;right:16px;z-index:5}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}
 @media (max-width:560px){.gl-wall{padding:12px;gap:14px}}
 #viewPin.on{background:#ffd21f33!important}`);
-    tabEl = g.album.addTab({ id: 'gallery', title: 'Gallery', count: () => `${pins.length} / ${MAX_PINS}`, render, back: closeFrame, leave });
+    tabEl = g.album.addTab({ id: 'gallery', title: 'Gallery', count: () => `${pins.length} / ${maxPins()}`, render, back: closeFrame, leave });
     g.bus.on('album:view', onView);
   },
   update(dt) { if (started()) tick(dt); },

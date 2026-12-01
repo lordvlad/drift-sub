@@ -15,6 +15,7 @@ export const SUB_IDS = Object.keys(SUBS);
 /** Every item price on a sub is multiplied by that sub's factor (consumables too). */
 export const PRICE_MULT = { lemon: 1, manta: 1.5, barracuda: 2, squid: 3 };
 export const BASE_ALBUM = 100;
+export const BASE_GALLERY = 6;
 /** total extra dive depth (m) of hull strengthener I / II; the deep-diving Squid gets more */
 export const hullBonus = (id) => (id === 'squid' ? [25, 50] : [20, 40]);
 
@@ -48,6 +49,8 @@ export const ITEMS = [
   { id: 'album1', group: 'Album', shared: true, slots: 50,  name: 'Album expansion I',   price: 3500,  effect: '+50 album slots (150 total). Applies to all submarines.' },
   { id: 'album2', group: 'Album', shared: true, slots: 100, name: 'Album expansion II',  price: 9000,  requires: 'album1', effect: '+100 album slots (250 total). Applies to all submarines.' },
   { id: 'album3', group: 'Album', shared: true, slots: 200, name: 'Album expansion III', price: 22000, requires: 'album2', effect: '+200 album slots (450 total). Applies to all submarines.' },
+  { id: 'gallery1', group: 'Album', shared: true, frames: 3, name: 'Gallery extension I',  price: 4000,  effect: '+3 gallery frames (9 total). Applies to all submarines.' },
+  { id: 'gallery2', group: 'Album', shared: true, frames: 3, name: 'Gallery extension II', price: 10000, requires: 'gallery1', effect: '+3 more gallery frames (12 total). Applies to all submarines.' },
 ];
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const GROUPS = [...new Set(ITEMS.map((i) => i.group))];
@@ -87,11 +90,13 @@ export class Fleet {
   has(item, sub = this.active) { return ITEM[item]?.shared ? this.shared.includes(item) : (this.items[sub] || []).includes(item); }
   /** Album capacity: 100 plus the expansions bought (applies to every submarine). */
   albumSlots() { return BASE_ALBUM + ITEMS.reduce((n, i) => n + (i.shared && i.slots && this.shared.includes(i.id) ? i.slots : 0), 0); }
+  /** Gallery wall: 6 frames plus the extensions bought (applies to every submarine). */
+  galleryFrames() { return BASE_GALLERY + ITEMS.reduce((n, i) => n + (i.shared && i.frames && this.shared.includes(i.id) ? i.frames : 0), 0); }
   /** Effective pearl price of an item on a sub: base x the sub's factor; the repair kit scales with its hull damage (0.3 .. 2.0 x base). */
   priceOf(id, sub = this.active) {
     const it = ITEM[id]; if (!it) return 0;
     const base = id === 'repair' ? it.price * (0.3 + 1.7 * this.damageOf(sub)) : it.price;
-    return Math.max(1, Math.round(base * (PRICE_MULT[sub] || 1)));
+    return Math.max(1, Math.round(base * (it.shared ? 1 : PRICE_MULT[sub] || 1)));   // album / gallery extensions are common to all subs: one price
   }
   damageOf(sub = this.active) { return sub === this.active && this.sub ? this.sub.damage : this.damage[sub] || 0; }
 
