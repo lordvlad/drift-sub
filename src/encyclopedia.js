@@ -82,7 +82,7 @@ export class Encyclopedia {
       if (e.code === 'Escape') { if (!this.view.escape()) pageOpen ? this.toGrid() : this.close(); e.stopPropagation(); e.preventDefault(); }
       else if (pageOpen && e.code === 'ArrowLeft') $('bPrev').click();
       else if (pageOpen && e.code === 'ArrowRight') $('bNext').click();
-      else if (e.code === 'Tab') { e.preventDefault(); this.setTab((this.tab + (e.shiftKey ? -1 : 1) + this.views.length) % this.views.length); }
+      else if (e.code === 'PageDown' || e.code === 'PageUp') { e.preventDefault(); this.setTab((this.tab + (e.code === 'PageUp' ? -1 : 1) + this.views.length) % this.views.length); }
       else if (/^(Digit|Numpad)[1-9]$/.test(e.code) && +e.code.slice(-1) <= this.views.length) this.setTab(+e.code.slice(-1) - 1);
       else return;
       e.stopPropagation();

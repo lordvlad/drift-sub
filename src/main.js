@@ -167,6 +167,13 @@ const albumIcon = (n) => { ib($('albumBtn'), 'album', tr('Album ({n})', { n }));
 albumIcon(0); store.list().then((l) => albumIcon(l.length));
 ib($('vfExit'), 'close', 'Exit viewfinder (Esc)');
 $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.blur(); });
+/** any full-screen panel (album, encyclopedia, plug-in panels, donate): the mouse is released and Tab stays inside until it closes */
+const panelRoot = () => album.isOpen ? album.root : encyclopedia.isOpen ? encyclopedia.root : document.querySelector('.fpanel:not([hidden]), #donate:not([hidden])');
+const panelOpen = () => !!panelRoot();
+input.blockLock = panelOpen;
+/** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone, sonar and fullscreen have their own) */
+const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn'].includes(b.id)).slice(0, 7);
+let hadPanel = false;
 const submarineOpen = () => !!document.querySelector('#submarinePanel:not([hidden])');   // the Submarine panel (features/submarine.js)
 
 // viewfinder mode: aim the sub (turn only, no thrust), then press the shutter
@@ -209,6 +216,12 @@ addEventListener('wheel', (e) => {
 }, { passive: false });
 $('shutter').addEventListener('click', (e) => { wantSnap = true; e.currentTarget.blur(); });
 addEventListener('keydown', (e) => {
+  if (started && !vf && !panelOpen() && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && /^Digit[1-7]$/.test(e.code) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { const b = numbered()[+e.code[5] - 1]; if (b) { b.click(); e.preventDefault(); } return; }
+  if (e.code === 'Tab' && panelOpen()) {   // keep Tab inside the open panel
+    const root = panelRoot(), f = [...root.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')].filter((n) => !n.disabled && n.tabIndex >= 0 && n.offsetParent !== null);
+    if (f.length) { const i = f.indexOf(document.activeElement), n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1); f[n].focus(); e.preventDefault(); }
+    return;
+  }
   if (album.isOpen || encyclopedia.isOpen || submarineOpen() || e.repeat) return;
   if (e.code === 'KeyP') setViewfinder(!vf);
   else if (vf && e.code === 'Escape') setViewfinder(false);
@@ -460,7 +473,13 @@ function frame(now) {
     else if (fps > 58 && pixelRatio < Math.min(devicePixelRatio || 1, 2) - 0.01) { lowTime += 1; if (lowTime > 3) { pixelRatio = Math.min(Math.min(devicePixelRatio || 1, 2), pixelRatio + 0.25); lowTime = 0; resize(); } }
   }
 
+  { const po = panelOpen();   // panels: release the mouse, move focus in, and hand it back to the game when the last one closes
+    if (po && document.pointerLockElement) document.exitPointerLock();
+    if (po && !hadPanel) { const r = panelRoot(), f = r.querySelector('button.ib, #donateX, button'); f && f.focus({ preventScroll: true }); }
+    else if (!po && hadPanel && document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    hadPanel = po; }
   if (!(album.isOpen || encyclopedia.isOpen || submarineOpen())) input.tick(dt);
+  if (input.hints) numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI && !vf && !album.isOpen && !encyclopedia.isOpen && !submarineOpen());
   sub.update(dt, inp, terrain, field, fauna);
   terrain.update(sub.pos.x, sub.pos.z, 1);

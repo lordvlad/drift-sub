@@ -117,7 +117,7 @@ export class AlbumUI {
       if (this.root.hidden) return;
       const gone = () => { e.stopPropagation(); e.preventDefault(); };
       if (e.code === 'Escape') { if (!this.viewer.hidden) this.closeViewer(); else if (!this.tabs[this.tab].back?.()) this.close(); }
-      else if (e.code === 'Tab') { this.setTab((this.tab + (e.shiftKey ? -1 : 1) + this.tabs.length) % this.tabs.length); gone(); }
+      else if (e.code === 'PageDown' || e.code === 'PageUp') { this.setTab((this.tab + (e.code === 'PageUp' ? -1 : 1) + this.tabs.length) % this.tabs.length); gone(); }
       else if (!this.viewer.hidden && e.code === 'ArrowLeft') this.show(this.cur + 1);
       else if (!this.viewer.hidden && e.code === 'ArrowRight') this.show(this.cur - 1);
     }, true);

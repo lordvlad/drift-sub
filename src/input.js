@@ -74,7 +74,7 @@ export class Input {
       if (e.pointerType === 'touch') return;
       if (this.touchUI && this.mode === 'auto') { this.coarse = false; this.setMode('auto'); }
       drag = true; c.setPointerCapture(e.pointerId);
-      if (!this.touchUI && c.requestPointerLock) try { const p = c.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch {}
+      if (!this.touchUI && !(this.blockLock && this.blockLock()) && c.requestPointerLock) try { const p = c.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch {}
     });
     c.addEventListener('pointerup', (e) => { drag = false; });
     c.addEventListener('pointermove', (e) => {
