@@ -138,7 +138,7 @@ export function scorePhoto(ctx) {
   const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame
   const lightAt = (x, y, frac) => sampleLuma ? 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient) : 1;
-  const sharp = 1 - 0.85 * Math.pow(clamp((blur - 0.06) / 0.94, 0, 1), 0.8);
+  const sharp = 1 - 0.95 * Math.pow(clamp((blur - 0.04) / 0.76, 0, 1), 0.7);   // blur 0.1 costs ~25%, 0.3 about half, a smear almost everything
   const items = []; let animals = 0, reef = 0, best = 0, qualified = 0, lightSum = 0, lightN = 0; const names = [];
   for (const e of seen.values()) {
     if (e.kind === 'calf') continue;
@@ -151,7 +151,7 @@ export function scorePhoto(ctx) {
     }
     fill *= over; best = Math.max(best, fill); if (fill >= 0.12) qualified++;
     const lightF = lightAt(e.cx / n, e.cy / n, e.frac), centF = 0.55 + 0.45 * comp, groupF = 1 + 0.5 * Math.log2(Math.min(n, 64));
-    const amt = e.sp.value * PRICE * fill * centF * groupF * lightF * sharp;
+    const amt = e.sp.value * (e.kind === 'fish' ? 1.5 : 1) * PRICE * fill * centF * groupF * lightF * sharp;   // small schooling fish start 50% higher
     animals += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
   }
