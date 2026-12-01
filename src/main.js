@@ -93,12 +93,19 @@ const input = new Input(canvas, ui);
 function ctlName(mode, touch) { const k = (x) => x ? tr('touch') : tr('keyboard + mouse'); return mode === 'auto' ? tr('auto ({state})', { state: k(touch) }) : k(mode === 'touch'); }
 function kbd(...ks) { return ks.map((k) => `<kbd>${tr(k)}</kbd>`).join(' '); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+function setKbHints() {
+  const rows = [[kbd('W', 'S'), 'thrust lever (hold: slow, steady)'], [kbd('S'), 'tap twice to cut thrust (W when reversing)'], [kbd('A', 'D'), 'turn'], [esc(tr('mouse')), 'steer'], [kbd('Space'), 'rise'], [kbd('C'), 'dive'], [kbd('Shift'), 'burst'],
+    fst.lateral && [kbd('Q', 'E'), 'strafe'], fst.hasLamp && [kbd('F'), 'lamps'], [kbd('P'), 'camera'], [kbd('Esc'), 'release the mouse']].filter(Boolean);
+  $('kbHints').innerHTML = rows.map(([k, d]) => `<span>${k}</span><span>${esc(tr(d))}</span>`).join('');
+}
 function setIntroText(touch) {
+  setKbHints();
   const zoomable = fst.zoomLevels.length > 1, chip = (txt, ...ks) => `<span style="white-space:nowrap">${tr(txt, { keys: kbd(...ks) })}</span>`;
   $('vfHint').textContent = touch ? tr('drag to aim') : zoomable ? tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit · wheel or + − to zoom') : tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit');
   $('introText').innerHTML = touch
     ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.')].map(esc).join('<br>')
     : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
+      esc(tr('Hold Shift to see all keys.')),
       [chip('{keys} rise', 'Space'), chip('{keys} dive', 'C'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'F'), chip('{keys} camera', 'P')].filter(Boolean).join(' &nbsp; '),
       esc(tr('Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.'))].join('<br>');
 }
@@ -421,7 +428,7 @@ fleet.onChange(applyFleet);
 buildGauge(fst.maxDepth); applyFleet();
 
 // ---------- loop ----------
-const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgHeatI = $('sgHeatI');
+const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgTarget = $('sgTarget'), sgHeatI = $('sgHeatI');
 sgNoiseI.innerHTML = svg('soundOn', 26); sgHeatI.innerHTML = svg('thermo', 26);
 // ruler geometry: the shape of the lever (a 68 px pill) or, with the manoeuvring kit, the 172 px joystick circle; ticks follow its right edge
 const JOY_H = 172, RULER_PAD = 12, rulerMax = 10; let rulerKey = '';
@@ -452,6 +459,8 @@ function frame(now) {
     else if (fps > 58 && pixelRatio < Math.min(devicePixelRatio || 1, 2) - 0.01) { lowTime += 1; if (lowTime > 3) { pixelRatio = Math.min(Math.min(devicePixelRatio || 1, 2), pixelRatio + 0.25); lowTime = 0; resize(); } }
   }
 
+  if (!(album.isOpen || encyclopedia.isOpen || submarineOpen())) input.tick(dt);
+  $('kbHints').classList.toggle('show', input.boost && !input.touchUI && !vf && !album.isOpen && !encyclopedia.isOpen && !submarineOpen());
   sub.update(dt, inp, terrain, field, fauna);
   terrain.update(sub.pos.x, sub.pos.z, 1);
   fauna.profile = fleet.active;
@@ -520,6 +529,9 @@ function frame(now) {
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
     layoutRuler(); const f = clamp(sp / rulerMax, 0, 1);
     sgNow.style.bottom = (RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 'px'; sgNow.style.left = (rulerEdge(RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 6) + 'px'; sgNow.style.width = '34px';
+    { // keyboard thrust lever: where the speed will settle (one bar for forward and reverse, the sub's own movement shows the direction)
+      const L = Math.abs(input.lever), T = L * 5.2 * sub.stats.thrust * sub.tweaks.thrust * (input.lever < 0 ? 0.45 : 1) * sub.motor.capK, vt = (-0.32 + Math.sqrt(0.1024 + 0.14 * T)) / 0.07, ft = clamp(vt / rulerMax, 0, 1), yb = RULER_PAD + ft * (JOY_H - 2 * RULER_PAD);
+      sgTarget.hidden = input.touchUI || L < 0.005; sgTarget.style.bottom = yb + 'px'; sgTarget.style.left = (rulerEdge(yb) + 6) + 'px'; }
     $('speed').textContent = tr('{v} kn', { v: nf1.format(sp * 1.94) });
     sgNoiseI.classList.toggle('on', noise >= 0.3); sgNoiseI.classList.toggle('r', noise >= 0.6); sgNoiseI.classList.toggle('y', noise < 0.6);
     sgNoiseI.title = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) });

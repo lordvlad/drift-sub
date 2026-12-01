@@ -6,12 +6,30 @@ export class Input {
     this.keys = new Set(); this.sens = 1;
     this.lookX = 0; this.lookY = 0;
     this.joy = { x: 0, y: 0 }; this.btnUp = false; this.btnDown = false; this.lateral = false;
-    this.boost = false; this.locked = false; this.mode = 'auto'; this.touchUI = false;
+    this.boost = false; this.locked = false; this.lever = 0; this.mute = new Set(); this.tap = { KeyW: [0, 0], KeyS: [0, 0] }; this.mode = 'auto'; this.touchUI = false;
     this.coarse = matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0);
     this._bindKeys(); this._bindMouse(); this._bindTouch();
     this.setMode('auto');
   }
-  get thrust() { return clamp((this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) - (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) + (this.touchUI ? this.joy.y : 0), -1, 1); }
+  /** keyboard: W / S move a sticky thrust lever (this.lever, -1..1) instead of being a hold-to-thrust key; touch: the joystick */
+  get thrust() { return this.touchUI ? clamp(this.joy.y, -1, 1) : this.lever; }
+  /** advance the keyboard lever: slow enough for a gentle approach; it stops at 0 so a held key never sails straight through to reverse */
+  tick(dt) {
+    if (this.touchUI) return;
+    const up = this.keys.has('KeyW') || this.keys.has('ArrowUp'), dn = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+    const d = ((up && !this.mute.has('up') ? 1 : 0) - (dn && !this.mute.has('dn') ? 1 : 0)) * dt * 0.5;
+    if (!d) return;
+    const prev = this.lever; this.lever = clamp(prev + d, -1, 1);
+    if (prev * this.lever < 0 || (prev !== 0 && this.lever === 0)) { this.lever = 0; this.mute.add(d > 0 ? 'up' : 'dn'); }   // detent at zero: release and press again to go on
+  }
+  _lever(e) {
+    // double-tap the opposite key to cut thrust: S while going forward, W while going backward
+    const k = e.code === 'KeyS' || e.code === 'ArrowDown' ? 'KeyS' : e.code === 'KeyW' || e.code === 'ArrowUp' ? 'KeyW' : null;
+    if (!k || e.repeat || this.touchUI) return;
+    const now = performance.now(), t = this.tap[k], sign = this.lever;
+    if (now - t[0] < 400 && ((k === 'KeyS' && t[1] > 0) || (k === 'KeyW' && t[1] < 0))) { this.lever = 0; this.mute.add(k === 'KeyS' ? 'dn' : 'up'); t[0] = 0; }
+    else { t[0] = now; t[1] = sign; }
+  }
   get turn() { return clamp((this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0), -1, 1); }
   /** sideways thrust (manoeuvring kit only): Q / E, or the x axis of the touch joystick. Never turns the sub. */
   get strafe() { return !this.lateral ? 0 : clamp((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0) + (this.touchUI ? this.joy.x : 0), -1, 1); }
@@ -22,8 +40,14 @@ export class Input {
   setMode(m) {
     this.mode = m;
     this.touchUI = m === 'touch' || (m === 'auto' && this.coarse);
-    this.ui.applyMode(this.mode, this.touchUI);
+    this.ui.applyMode(this.mode, this.touchUI); this.syncKeyboardLock();
     if (!this.touchUI) { this.joy.x = this.joy.y = 0; this.btnUp = this.btnDown = false; this.ui.knob.style.transform = 'translate(0,0)'; }
+  }
+  /** keyboard + mouse in fullscreen: ask the browser to hand Esc to the game (Keyboard Lock API; Chrome only works in fullscreen). Holding Esc still leaves fullscreen. */
+  syncKeyboardLock() {
+    const kb = navigator.keyboard; if (!kb || !kb.lock) return;
+    const fs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    try { if (fs && !this.touchUI) { const p = kb.lock(['Escape']); p && p.catch && p.catch(() => {}); } else kb.unlock(); } catch {}
   }
   cycleMode() { this.setMode(this.mode === 'auto' ? 'touch' : this.mode === 'touch' ? 'keys' : 'auto'); }
   /** with the manoeuvring kit the left touch lever becomes a 2-D joystick (x = strafe, y = thrust) */
@@ -35,11 +59,13 @@ export class Input {
   _bindKeys() {
     addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      this.keys.add(e.code); this.boost = e.shiftKey;
+      this._lever(e); this.keys.add(e.code); this.boost = e.shiftKey;
+      if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock();   // Esc is delivered to the page while the keyboard is locked
       if (this.mode === 'auto' && this.touchUI && !e.repeat) { this.coarse = false; this.setMode('auto'); }
     });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.boost = e.shiftKey; });
-    addEventListener('blur', () => { this.keys.clear(); this.boost = false; });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.boost = e.shiftKey; if (e.code === 'KeyW' || e.code === 'ArrowUp') this.mute.delete('up'); if (e.code === 'KeyS' || e.code === 'ArrowDown') this.mute.delete('dn'); });
+    addEventListener('blur', () => { this.keys.clear(); this.boost = false; this.mute.clear(); });
+    for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => this.syncKeyboardLock());
   }
   _bindMouse() {
     const c = this.canvas; let drag = false;
