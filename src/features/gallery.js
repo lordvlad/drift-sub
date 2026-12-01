@@ -182,7 +182,7 @@ export default {
 .gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
 .gl-box{max-width:940px;margin:0 auto}
 .gl-view{position:absolute;inset:0;background:#020d16;display:flex;flex-direction:column}.gl-view[hidden]{display:none}
-.gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}
+.gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vback{position:absolute;top:12px;right:16px;z-index:5}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}
 @media (max-width:560px){.gl-wall{padding:12px;gap:14px}}
 #viewPin.on{background:#ffd21f33!important}`);
     tabEl = g.album.addTab({ id: 'gallery', title: 'Gallery', count: () => `${pins.length} / ${MAX_PINS}`, render, back: closeFrame, leave });

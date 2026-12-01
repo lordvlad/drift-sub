@@ -104,8 +104,19 @@ function setIntroText(touch) {
 }
 $('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(tr('controls: {mode}', { mode: modeLabel() })); e.currentTarget.blur(); });
 // toggle feedback goes to the same quiet line as the other calming notes
-let sayT = 0;
-function say(msg, ms = 2600) { const h = $('hint'); h.textContent = tr(msg); h.classList.add('fast', 'show'); clearTimeout(sayT); sayT = setTimeout(() => { h.classList.remove('show'); setTimeout(() => h.classList.remove('fast'), 300); }, ms); }
+// all messages (quiet notes and notices) share one stack: top centre, plain text, at most 3 at a time (oldest drops out first)
+const msgBox = $('msgs');
+function notify(msg, ms = 2600) {
+  const text = tr(msg), last = msgBox.lastElementChild;
+  if (last && last.textContent === text && !last.classList.contains('out')) { clearTimeout(last._t); last._t = setTimeout(() => dismissMsg(last), ms); return; }
+  const el = document.createElement('div'); el.className = 'msg'; el.textContent = text; msgBox.appendChild(el);
+  setTimeout(() => el.classList.add('in'), 20);
+  el._t = setTimeout(() => dismissMsg(el), ms);
+  const live = [...msgBox.children].filter((m) => !m.classList.contains('out'));
+  for (let i = 0; i < live.length - 3; i++) dismissMsg(live[i]);
+}
+function dismissMsg(el) { if (el.classList.contains('out')) return; clearTimeout(el._t); el.classList.add('out'); el.classList.remove('in'); setTimeout(() => el.remove(), 450); }
+const say = notify;
 const modeLabel = () => ctlName(input.mode, input.touchUI);
 const waveLabel = () => weather.mode === 'auto' ? tr('auto ({state})', { state: tr(weather.state) }) : tr(weather.mode);
 const timeLabel = () => daylight.mode === 'auto' ? tr('auto ({state})', { state: tr(daylight.phase) }) : tr(daylight.mode);
@@ -131,15 +142,14 @@ let started = false;
 $('go').disabled = false; $('go').textContent = tr('DIVE');
 $('go').addEventListener('click', () => {
   started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
-  setTimeout(() => { $('hint').textContent = tr('steer gently — the sea is in no hurry'); $('hint').classList.add('show'); setTimeout(() => { if (!$('hint').classList.contains('fast')) $('hint').classList.remove('show'); }, 7000); }, 2500);
+  setTimeout(() => notify('steer gently — the sea is in no hurry', 7000), 2500);
 });
 if (params.has('skip')) { started = true; $('intro').classList.add('gone'); }
 if (params.has('waves')) weather.setMode(params.get('waves')); else if (params.has('skip')) weather.start();
 
 // ---------- snapshots (sub's point of view) ----------
 const store = new Store(), wallet = new Wallet();
-const toastEl = $('toast'); let toastT = 0;
-function toast(msg) { toastEl.textContent = tr(msg); toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2600); }
+const toast = notify;
 let encyclopedia;
 const bestiary = new Bestiary(() => encyclopedia && encyclopedia.changed(), wallet);   // Fauna tab: stars, grants, page unlocks
 encyclopedia = new Encyclopedia(bestiary, { toast, onCount: (n) => ib($('bookBtn'), 'book', tr('Encyclopedia ({n} pages)', { n })) });
