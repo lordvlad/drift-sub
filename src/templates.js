@@ -65,46 +65,6 @@ function rockTemplate(rng, noise, detail) {
   return b.finish();
 }
 
-function branching(rng) {
-  const b = new Builder();
-  const cf = (x, y) => (c) => {};
-  const grow = (base, dir, len, r, depth) => {
-    const end = base.clone().addScaledVector(dir, len);
-    tube(b, base, end, r, r * 0.55, 4, (x, y, z, c) => lum(c, 0.62 + Math.min(0.5, y * 0.18)), (x, y) => 0.02 * y * y, depth === 0);
-    if (depth > 0) {
-      const n = 2;
-      for (let k = 0; k < n; k++) {
-        const nd = dir.clone().add(new THREE.Vector3(rng() - 0.5, rng() * 0.3 + 0.2, rng() - 0.5).multiplyScalar(1.5)).normalize();
-        grow(end, nd, len * (0.62 + rng() * 0.15), r * 0.7, depth - 1);
-      }
-    }
-  };
-  const trunks = 1 + Math.floor(rng() * 2);
-  for (let i = 0; i < trunks; i++) {
-    const d = new THREE.Vector3((rng() - 0.5) * 0.7, 1, (rng() - 0.5) * 0.7).normalize();
-    grow(new THREE.Vector3((rng() - 0.5) * 0.2, -0.1, (rng() - 0.5) * 0.2), d, 0.55 + rng() * 0.2, 0.09, 3);
-  }
-  return b.finish();
-}
-
-function dome(rng, noise) {
-  const geo = new THREE.IcosahedronGeometry(1, 2);
-  const p = geo.attributes.position; const ox = rng() * 90;
-  const ridges = new Float32Array(p.count);
-  for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const l = Math.hypot(x, y, z); x /= l; y /= l; z /= l;
-    const rd = 1 - Math.abs(noise(x * 5 + ox, y * 5 + z * 4));
-    ridges[i] = rd;
-    const d = 1 + 0.07 * rd;
-    p.setXYZ(i, x * d, Math.max(y * d * 0.62, -0.15), z * d);
-  }
-  geo.computeVertexNormals();
-  const b = new Builder(); let idx = 0;
-  b.add(geo, new THREE.Matrix4(), (x, y, z, c) => { const rd = 1 - Math.abs(noise(x * 5 + ox, (y / 0.62) * 5 + z * 4)); lum(c, 0.62 + rd * 0.45); });
-  return b.finish();
-}
-
 function table(rng, noise) {
   const b = new Builder();
   tube(b, new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(0, 0.75, 0), 0.28, 0.2, 7, (x, y, z, c) => lum(c, 0.6));
@@ -117,18 +77,6 @@ function table(rng, noise) {
   geo.computeVertexNormals();
   _m.makeTranslation(0, 0.8, 0);
   b.add(geo, _m, (x, y, z, c) => lum(c, y > 0.8 ? 0.8 + 0.3 * Math.hypot(x, z) / 1.5 : 0.55));
-  return b.finish();
-}
-
-function tubes(rng) {
-  const b = new Builder(); const n = 4 + Math.floor(rng() * 4);
-  for (let i = 0; i < n; i++) {
-    const a = rng() * 6.28, d = rng() * 0.4, h = 0.6 + rng() * 1.0, r = 0.13 + rng() * 0.12;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    const geo = new THREE.CylinderGeometry(r * 1.1, r, h, 8, 1, true);
-    _m.makeTranslation(x, h / 2 - 0.1, z);
-    b.add(geo, _m, (X, Y, Z, c) => lum(c, 0.6 + Math.min(0.5, Y * 0.35)), () => 0);
-  }
   return b.finish();
 }
 
@@ -197,27 +145,25 @@ function tuft(rng, blades, hmin, hmax, wmin, wmax, spread, wavy) {
   return b.finish();
 }
 
-/** Built once per session; all colors are luminance only, tinted per instance. */
+/**
+ * Built once per session; all colors are luminance only, tinted per instance. `flora[k]` = template variants of Flora kind k (FLORA index);
+ * this builds the kinds made from plain Builder geometry, src/models/flora.js buildDecorTemplates adds the rest.
+ */
 export function buildTemplates(seed = 4242) {
   const rng = mulberry32(seed), noise = createNoise(seed + 5);
-  const T = { rocks: [], pebbles: [], coral: [], grass: [], tall: [], kelp: [] };
+  const T = { rocks: [], pebbles: [], flora: [] };
   for (let i = 0; i < 5; i++) T.rocks.push(rockTemplate(rng, noise, 2));
   for (let i = 0; i < 3; i++) T.pebbles.push(rockTemplate(rng, noise, 1));
-  const kinds = [branching, dome, table, tubes, fan, anemone];
-  // coral[kind] = variants; names for tint choice
-  T.coral = [
-    { kind: 'branch', list: [0, 1, 2, 3].map(() => branching(rng)) },
-    { kind: 'dome', list: [0, 1, 2].map(() => dome(rng, noise)) },
-    { kind: 'table', list: [0, 1, 2].map(() => table(rng, noise)) },
-    { kind: 'tubes', list: [0, 1, 2].map(() => tubes(rng)) },
-    { kind: 'fan', list: [0, 1, 2].map(() => fan(rng, noise)) },
-    { kind: 'anemone', list: [0, 1, 2].map(() => anemone(rng)) },
-  ];
-  for (let i = 0; i < 6; i++) T.grass.push(tuft(rng, 7, 0.9, 2.0, 0.06, 0.1, 0.4, 0));
-  for (let i = 0; i < 4; i++) T.tall.push(tuft(rng, 5, 2.4, 4.2, 0.1, 0.16, 0.35, 0));
-  for (let i = 0; i < 3; i++) T.kelp.push(tuft(rng, 3, 6, 10, 0.2, 0.32, 0.3, 0.02));
+  T.flora[FK['table-coral']] = [0, 1, 2].map(() => table(rng, noise));
+  T.flora[FK['sea-fan']] = [0, 1, 2].map(() => fan(rng, noise));
+  T.flora[FK.anemone] = [0, 1, 2].map(() => anemone(rng));
+  T.flora[FK.seagrass] = [0, 1, 2, 3, 4, 5].map(() => tuft(rng, 7, 0.9, 2.0, 0.06, 0.1, 0.4, 0));
+  T.flora[FK.eelgrass] = [0, 1, 2, 3].map(() => tuft(rng, 5, 2.4, 4.2, 0.1, 0.16, 0.35, 0));
+  T.flora[FK['giant-kelp']] = [0, 1, 2].map(() => tuft(rng, 3, 6, 10, 0.2, 0.32, 0.3, 0.02));
   return T;
 }
+/** template variant from an already drawn random number u in [0, 1) (lets callers draw it where the rng sequence expects it) */
+export const variant = (list, u) => list[Math.floor(u * list.length)];
 
 /**
  * Flora catalogue ids (the Encyclopedia "Flora" tab, src/encyclopedia/flora.js). Terrain decor records one of these per placed plant in
@@ -227,9 +173,9 @@ export const FLORA = ['staghorn', 'blue-coral', 'brain-coral', 'star-coral', 'ta
   'pillar-coral', 'porites', 'soft-coral', 'sea-whip', 'seagrass', 'eelgrass', 'sargassum', 'red-algae', 'giant-kelp', 'tube-worm', 'microbial-mat'];
 export const FK = Object.fromEntries(FLORA.map((id, i) => [id, i]));
 /** nominal extent (m) of a unit-scale instance of each kind */
-export const FLORA_SIZE = [1.4, 1.4, 1.3, 1.3, 3, 1.6, 1.6, 2, 1, 5.5, 5, 1.4, 3.3, 1.5, 3.3, 3.3, 1.5, 8, 1.5, 2];
+export const FLORA_SIZE = [1.4, 1.4, 1.3, 1.3, 3, 1.6, 1.6, 2, 1, 5.5, 5, 1.4, 3.3, 1.5, 3.3, 3.3, 1.1, 8, 1.5, 2];
 const WARM = [1, 1, 0, 1, 0, 1, 0, 0];   // CORAL_TINTS index -> warm (pink, orange, yellow, red) or cool (purple, teal, white, blue)
-/** standard coral family (T.coral index) + CORAL_TINTS index -> flora kind index */
+/** coral patch family (0 branching, 1 dome, 2 table, 3 tubes, 4 fan, 5 anemone; picked by the patch weights) + CORAL_TINTS index -> flora kind index */
 export function coralKind(fam, tintIdx) {
   const warm = WARM[tintIdx] === 1;
   switch (fam) {

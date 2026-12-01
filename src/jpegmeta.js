@@ -1,6 +1,7 @@
 /**
  * Writes metadata into a JPEG blob: an EXIF segment (ImageDescription, Software, XPKeywords: ASCII/UCS-2) and an XMP packet
- * (UTF-8: description, keywords, source URL), so the visible animals and the game's address travel with the picture.
+ * (UTF-8: description, keywords, source URL), so the visible animals, the recognised reef life (corals, sponges, weeds) and the game's address
+ * travel with the picture.
  */
 const enc = new TextEncoder();
 const ascii = (s) => enc.encode(String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\x20-\x7e]/g, '?'));
@@ -30,14 +31,14 @@ function xmpSegment({ description, keywords, url, created }) {
 }
 function app1(body) { const n = body.length + 2, seg = new Uint8Array(4 + body.length); seg[0] = 0xff; seg[1] = 0xe1; seg[2] = n >> 8; seg[3] = n & 255; seg.set(body, 4); return seg; }
 
-/** meta: { animals: [names], url, created: Date } -> new Blob (image/jpeg); returns the input blob unchanged if it is not a JPEG */
+/** meta: { animals: [names], flora: [names], url, created: Date } -> new Blob (image/jpeg); returns the input blob unchanged if it is not a JPEG */
 export async function addJpegMeta(blob, meta) {
   try {
     const buf = new Uint8Array(await blob.arrayBuffer());
     if (buf[0] !== 0xff || buf[1] !== 0xd8) return blob;
-    const animals = (meta.animals || []).filter(Boolean), url = meta.url || '';
-    const description = (animals.length ? `Drift snapshot. Visible animals: ${animals.join(', ')}. ` : 'Drift snapshot. ') + url;
-    const segs = [exifSegment({ description, software: `Drift ${url}`, keywords: animals.join(';') }), xmpSegment({ description, keywords: animals, url, created: (meta.created || new Date()).toISOString() })];
+    const animals = (meta.animals || []).filter(Boolean), flora = (meta.flora || []).filter(Boolean), url = meta.url || '', keywords = [...animals, ...flora];
+    const description = 'Drift snapshot. ' + (animals.length ? `Visible animals: ${animals.join(', ')}. ` : '') + (flora.length ? `Reef life: ${flora.join(', ')}. ` : '') + url;
+    const segs = [exifSegment({ description, software: `Drift ${url}`, keywords: keywords.join(';') }), xmpSegment({ description, keywords, url, created: (meta.created || new Date()).toISOString() })];
     let at = 2; if (buf[2] === 0xff && buf[3] === 0xe0) at = 4 + ((buf[4] << 8) | buf[5]);   // keep JFIF first
     return new Blob([buf.subarray(0, at), ...segs, buf.subarray(at)], { type: 'image/jpeg' });
   } catch { return blob; }

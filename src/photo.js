@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CS } from './terrain.js';
-import { detectFlora } from './encyclopedia/flora-detect.js';
+import { detectFlora, floraSeen, FLORA_VALUE } from './encyclopedia/flora-detect.js';
 
 const v = new THREE.Vector3(), tmp = new THREE.Vector3();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -89,7 +89,7 @@ export function scorePhoto(ctx) {
       }
     }
   }
-  const flora = detectFlora(camera, terrain, field, tanH, occluded);   // encyclopedia flora in frame (src/encyclopedia/flora-detect.js)
+  const floraInFrame = detectFlora(camera, terrain, field, tanH, occluded);   // encyclopedia flora in frame (src/encyclopedia/flora-detect.js)
   // light rays: replicate the shaft placement of the shader
   let rays = 0; const str = shafts.u.uInt.value;
   if (str > 0.01) {
@@ -123,21 +123,23 @@ export function scorePhoto(ctx) {
   };
   emit.occluded = (x, y, z) => occluded(field, cp, v.set(x, y, z));
   for (const g of fauna.groups) if (g.sightings) g.sightings(emit);
-  // ---- recognisability: an animal only counts (price, species list, bestiary) when it is big enough to make out and not lost in the dark ----
+  // ---- recognisability: an animal or plant only counts (price, species list, metadata, encyclopedia) when it is big enough to make out and not lost in the dark ----
+  const litAt = (x, y, frac) => !sampleLuma || strobe || sampleLuma(x, y, clamp(frac * 0.2, 0.01, 0.06)) >= 0.045;
   for (const [id, e] of [...seen]) {
     if (e.kind === 'calf') continue;
     const cover = Math.sqrt(Math.max(0, e.x1 - e.x0) * Math.max(0, e.y1 - e.y0)) / 2;
     const bigEnough = e.frac >= 0.05 || (e.count >= 3 && e.frac >= 0.025 && cover >= 0.08);
     const px = e.cx / e.count, py = e.cy / e.count;
-    const visible = !sampleLuma || sampleLuma(px, py, clamp(e.frac * 0.2, 0.01, 0.06)) >= 0.045 || e.sp.glow || strobe;
+    const visible = litAt(px, py, e.frac) || e.sp.glow;
     if (!bigEnough || !visible) seen.delete(id);
   }
-  // ---- price: skill first (frame fill, composition, sharpness, light), then rarity, group, variety, scenery ----
+  const flora = floraInFrame.filter((f) => floraSeen(f) && litAt(f.x, f.y, f.frac));
+  // ---- price: skill first (frame fill, composition, sharpness, light), then rarity, group, variety, scenery; reef organisms priced like animals, cheaper ----
   const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame
   const lightAt = (x, y, frac) => sampleLuma ? 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient) : 1;
   const sharp = 1 - 0.85 * Math.pow(clamp((blur - 0.06) / 0.94, 0, 1), 0.8);
-  const items = []; let animals = 0, best = 0, qualified = 0, lightSum = 0, lightN = 0; const names = [];
+  const items = []; let animals = 0, reef = 0, best = 0, qualified = 0, lightSum = 0, lightN = 0; const names = [];
   for (const e of seen.values()) {
     if (e.kind === 'calf') continue;
     names.push(e.sp.name);
@@ -154,6 +156,14 @@ export function scorePhoto(ctx) {
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
   }
   if (calf) { const c = seen.get('calf'), amt = w.sp.value * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]); }
+  for (const f of flora) {   // one item per recognised kind: its most prominent plant sets fill and composition, the patch size adds a little; no variety bonus (reefs are everywhere and hold still)
+    const over = f.frac > 1.2 ? 1 / (1 + (f.frac - 1.2) * 0.7) : 1, fill = fillCurve(f.frac) * over;
+    best = Math.max(best, fill);
+    const lightF = lightAt(f.x, f.y, f.frac), groupF = 1 + 0.25 * Math.log2(Math.min(f.count, 32));
+    const amt = (FLORA_VALUE[f.id] || 1) * PRICE * fill * (0.55 + 0.45 * composition(f.x, f.y)) * groupF * lightF * sharp;
+    reef += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
+    items.push([`${f.name}${f.count > 1 ? ' ×' + f.count : ''}`, amt]);
+  }
   const lightF = lightN ? lightSum / lightN : 0.3 + 0.7 * smooth(0.05, 0.28, ambient);
   // scenery is a backdrop: next to nothing on its own, a multiplier behind a well-framed animal
   let flat = 1; items.unshift(['Seascape', 1]);
@@ -174,7 +184,7 @@ export function scorePhoto(ctx) {
     landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);
   }
   if (landmarks.length) { const a = 1.5 * Math.min(landmarks.length, 2); flat += a; items.push([`Landmark (${landmarks[0].type})`, a]); }
-  let total = (animals + flat * lightF * sharp), mult = 1; const notes = [];
+  let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
   const gate = smooth(0.05, 0.3, best);
   if (qualified >= 2) { const m = Math.min(1.75, 1 + 0.15 * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
   if (gate > 0 && coral > 0) { const m = 1 + 0.3 * gate * Math.min(coral, 16) / 16; mult *= m; notes.push([`Coral backdrop (${coral})`, m]); }
@@ -192,6 +202,7 @@ export function scorePhoto(ctx) {
   const parts = [...seen.values()].filter((e) => e.kind !== 'calf').sort((a, b) => (a.sp.id < b.sp.id ? -1 : 1))
     .map((e) => `${e.sp.id}:${Math.min(3, Math.round(Math.log2(e.count)))}:${Math.min(2, Math.floor((e.cx / e.count + 1) * 1.5))}`);
   if (calf) parts.push('calf');
+  parts.push(...flora.filter((f) => fillCurve(f.frac) >= 0.12).map((f) => `f:${f.id}`).sort());   // a reef portrait is its own composition
   parts.push(`c${coral ? 1 + Math.min(2, Math.floor(coral / 6)) : 0}`, `r${rays ? 1 : 0}`, `d${Math.floor(depth / 15)}`, ph === 'night' ? 'n' : ph === 'day' ? 'd' : 'g');
   let h = 5381; const sig = parts.join('|'); for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
   const key = 'k' + h.toString(36);

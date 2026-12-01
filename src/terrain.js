@@ -122,13 +122,12 @@ function buildDecor(cx, cz, field, T, seed) {
       const a = rng() * 6.28, d = pr * Math.sqrt(rng());
       const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
       let r = rng() * wsum, ki = 0; while (ki < 5 && r > weights[ki]) { r -= weights[ki]; ki++; }
-      const fam = T.coral[ki];
-      const tp = pick(pal);
+      const tp = pick(pal), k = coralKind(ki, CORAL_TINTS.indexOf(tp));
       const col = tint(rng() < 0.75 ? tp[0] : tp[1], R(-0.1, 0.1));
       const y = ground(x, z);
       const s = R(0.7, 1.9) * (ki === 5 ? 0.8 : 1);
-      out.place(pick(fam.list), x, y, z, rng() * 6.28, s, s * R(0.8, 1.3), s, nrm, 0.35, col);
-      corals.push(x, y + s * 0.5, z); addFlora(coralKind(ki, CORAL_TINTS.indexOf(tp)), x, y, z, s);
+      out.place(pick(T.flora[k]), x, y, z, rng() * 6.28, s, s * R(0.8, 1.3), s, nrm, 0.35, col);
+      corals.push(x, y + s * 0.5, z); addFlora(k, x, y, z, s);
       if (ki === 1 || (ki === 2 && s > 1.4)) colliders.push(x, y + s * (ki === 1 ? 0.2 : 0.7), z, s * (ki === 1 ? 0.9 : 1.2), 0.6);
     }
   }
@@ -141,16 +140,16 @@ function buildDecor(cx, cz, field, T, seed) {
     const gy = field.heightAt(px, pz);
     const kind = gy < -38 && rng() < 0.55 ? 'kelp' : (rng() < 0.65 ? 'grass' : 'tall');
     const pr = R(2.5, 5.5), n = Math.min(Math.floor(R(10, 30) * pr / 4), Math.max(0, 110 - weedCount)); weedCount += n;
-    const baseTint = kind === 'kelp' ? pick(KELP_TINTS) : pick(WEED_TINTS);
+    const baseTint = kind === 'kelp' ? pick(KELP_TINTS) : pick(WEED_TINTS), fk = weedKind(kind, WEED_TINTS.indexOf(baseTint));
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.28, d = pr * Math.sqrt(rng());
       const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
       const y = ground(x, z);
       const col = tint(baseTint, R(-0.15, 0.15));
-      const tpl = pick(kind === 'kelp' ? T.kelp : kind === 'tall' ? T.tall : T.grass);
+      const tpl = pick(T.flora[fk]);
       const s = R(0.75, 1.3);
       out.place(tpl, x, y - 0.05, z, rng() * 6.28, s, s * R(0.8, 1.2), s, nrm, 0.1, col);
-      weeds.push(x, y, z, (kind === 'kelp' ? 10 : kind === 'tall' ? 4 : 2) * s); addFlora(weedKind(kind, WEED_TINTS.indexOf(baseTint)), x, y, z, s);
+      weeds.push(x, y, z, (kind === 'kelp' ? 10 : kind === 'tall' ? 4 : 2) * s); addFlora(fk, x, y, z, s);
     }
   }
 
