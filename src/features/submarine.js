@@ -17,7 +17,7 @@ import { createSubPreview } from './sub-preview.js';
 registerIcons({ submarine: 'M6 12.5h11a3.5 3.5 0 0 1 0 7H6a3.5 3.5 0 0 1 0-7z M9 12.5V10a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1v2.5 M12 9V5h3.5 M9 16h.01 M12 16h.01 M15 16h.01 M21 14.2v3.6 M21 16h1.5' });
 
 const fmt = (n) => n.toLocaleString(locale());
-const TABS = [['logbook', 'Logbook'], ['equipment', 'Equipment'], ['skins', 'Skins']];
+const TABS = [['logbook', 'Logbook'], ['equipment', 'Equipment'], ['album', 'Album'], ['skins', 'Skins']];
 
 let game, panel, coins, view = { sub: 'lemon', tab: 'equipment' }, shownKey = '', buyPrev = null, lastPearls = -1, tick = 0;
 
@@ -41,12 +41,12 @@ function statsLine(id) {
 }
 
 // ---------- Equipment tab ----------
-function renderEquipment(host, sub) {
+function renderEquipment(host, sub, albumTab = false) {
   const { fleet, wallet } = game, name = SUBS[sub].name, mult = PRICE_MULT[sub] || 1;
-  const note = el('p', 'snote', t('Upgrades are fitted to this submarine only; they do not move to another sub (album expansions are the exception: they apply to the whole album).') + (mult !== 1 ? ' ' + t('Everything on the {sub} costs ×{mult} (consumables too).', { sub: name, mult: fmt(mult) }) : ''));
-  host.appendChild(note);
-  for (const group of GROUPS) {
-    host.appendChild(el('h3', 'sgroup', t(group)));
+  const note = el('p', 'snote', t('Upgrades are fitted to this submarine only; they do not move to another sub.') + (mult !== 1 ? ' ' + t('Everything on the {sub} costs ×{mult} (consumables too).', { sub: name, mult: fmt(mult) }) : ''));
+  if (albumTab) host.appendChild(el('p', 'snote', t('Album expansions belong to the whole profile: they apply to every submarine.'))); else host.appendChild(note);
+  for (const group of GROUPS.filter((g) => (g === 'Album') === albumTab)) {
+    if (!albumTab) host.appendChild(el('h3', 'sgroup', t(group)));
     for (const it of ITEMS.filter((i) => i.group === group)) {
       const owned = !it.consumable && fleet.has(it.id, sub), why = fleet.itemBlock(it.id, wallet, sub), price = fleet.priceOf(it.id, sub);
       let state = '', b;
@@ -137,7 +137,7 @@ function render() {
     const host = el('div', 'sp-content');
     if (view.tab === 'logbook') logbook.renderLogbook(host, view.sub);
     else if (view.tab === 'skins') wardrobe.renderSkins(host, view.sub, render);
-    else renderEquipment(host, view.sub);
+    else renderEquipment(host, view.sub, view.tab === 'album');
     page.appendChild(host);
   } else renderPurchase(page, view.sub);
   body.appendChild(page);
@@ -165,7 +165,7 @@ export default {
 .sp-name{margin:8px 0 2px;font-weight:500;font-size:22px}.sp-stats{font-size:12.5px;color:#9fe3ff;margin:0}.sp-desc{margin:4px 0 6px}
 .sp-pv{margin-top:12px}.sp-buy{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:8px}
 .snote{margin:0 0 10px;opacity:.6;font-size:12px}.sp-content>.snote{margin-top:10px}
-#submarinePanel h3.sgroup{margin:16px 0 6px;font-weight:500;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#9fe3ff;opacity:.85}
+#submarinePanel .fbar{align-items:baseline}#submarinePanel .fbar .ib{align-self:center}#submarinePanel h3.sgroup{margin:16px 0 6px;font-weight:500;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#9fe3ff;opacity:.85}
 .srow{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:8px;border-radius:12px;background:#ffffff0f;border:1px solid #9fe3ff22}
 .smain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px}.smain b{font-weight:600;font-size:14px}.smain span{opacity:.75}.smain em{font-style:normal;font-size:12px;color:#9fe3ff}
 #submarinePanel .sbtn{min-width:96px;min-height:40px;flex:none;font-size:13px}#submarinePanel .sbtn.big{min-height:48px;padding:0 28px;font-size:16px}

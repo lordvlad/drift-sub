@@ -29,13 +29,15 @@ registerStrings('de', {
   '{n} more pearls needed': 'Es fehlen noch {n} Perlen',
   'Drag to turn': 'Zum Drehen ziehen',
   '◎ {n} pearls': '◎ {n} Perlen',
-  'Upgrades are fitted to this submarine only; they do not move to another sub (album expansions are the exception: they apply to the whole album).':
-    'Aufrüstungen werden nur in dieses U-Boot eingebaut und wandern nicht auf ein anderes (Ausnahme: Albumerweiterungen – sie gelten für das ganze Album).',
+  'Upgrades are fitted to this submarine only; they do not move to another sub.':
+    'Aufrüstungen werden nur in dieses U-Boot eingebaut und wandern nicht auf ein anderes.',
   'Everything on the {sub} costs ×{mult} (consumables too).': 'Auf {sub} kostet alles das {mult}-Fache (auch Verbrauchsmaterial).',
   'Hull & drive': 'Rumpf & Antrieb',
   'Lights & lenses': 'Licht & Linsen',
   'Instruments': 'Instrumente',
   'Album': 'Album',
+  'Album expansions belong to the whole profile: they apply to every submarine.': 'Albumerweiterungen gehören zum ganzen Profil: Sie gelten für jedes U-Boot.',
+  'Damage cracks your camera lens and lowers what your snapshots sell for. Repair the sub in the Submarine window (Equipment tab).': 'Schäden zerkratzen deine Kameralinse und mindern den Preis deiner Fotos. Repariere das U-Boot im U-Boot-Fenster (Reiter Ausrüstung).',
   'Owned ✓': 'Gekauft ✓',
   'Requires {item}': 'Benötigt: {item}',
   'Hull is undamaged': 'Rumpf ist unbeschädigt',

@@ -462,6 +462,11 @@ fleet.onChange(applyFleet);
 buildGauge(fst.maxDepth); applyFleet();
 
 // ---------- loop ----------
+bus.on('hit', () => {   // the first time the hull is damaged: explain what it costs and where to fix it
+  if (sub.damage <= 0 || localStorage.getItem('drift-dmg-hint')) return;
+  try { localStorage.setItem('drift-dmg-hint', '1'); } catch {}
+  setTimeout(() => say('Damage cracks your camera lens and lowers what your snapshots sell for. Repair the sub in the Submarine window (Equipment tab).', 9000), 700);
+});
 const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgTarget = $('sgTarget'), sgHeatI = $('sgHeatI');
 sgNoiseI.innerHTML = svg('soundOn', 26); sgHeatI.innerHTML = svg('thermo', 26);
 // ruler geometry: the shape of the lever (a 68 px pill) or, with the manoeuvring kit, the 172 px joystick circle; ticks follow its right edge
