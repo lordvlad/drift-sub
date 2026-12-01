@@ -93,10 +93,11 @@ const input = new Input(canvas, ui);
 function ctlName(mode, touch) { const k = (x) => x ? tr('touch') : tr('keyboard + mouse'); return mode === 'auto' ? tr('auto ({state})', { state: k(touch) }) : k(mode === 'touch'); }
 function kbd(...ks) { return ks.map((k) => `<kbd>${tr(k)}</kbd>`).join(' '); }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+/** Alt shows the keys on the controls themselves: small key badges (body.kbhint) next to the buttons and gauges that have one */
 function setKbHints() {
-  const rows = [[kbd('W', 'S'), 'thrust lever (hold: slow, steady)'], [kbd('S'), 'tap twice to cut thrust (W when reversing)'], [kbd('A', 'D'), 'turn'], [esc(tr('mouse')), 'steer'], [kbd('Space'), 'rise'], [kbd('C'), 'dive'], [kbd('Shift'), 'burst'],
-    fst.lateral && [kbd('Q', 'E'), 'strafe'], fst.hasLamp && [kbd('F'), 'lamps'], [kbd('P'), 'camera'], [kbd('Esc'), 'release the mouse']].filter(Boolean);
-  $('kbHints').innerHTML = rows.map(([k, d]) => `<span>${k}</span><span>${esc(tr(d))}</span>`).join('');
+  const keys = { lampBtn: 'F', snapBtn: 'P', speedGauge: 'W S', gauge: `${tr('Space')} C` };
+  for (const [id, k] of Object.entries(keys)) $(id).dataset.key = k;
+  $('fsBtn').dataset.key = '';
 }
 function setIntroText(touch) {
   setKbHints();
@@ -105,7 +106,7 @@ function setIntroText(touch) {
   $('introText').innerHTML = touch
     ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.')].map(esc).join('<br>')
     : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
-      esc(tr('Hold Shift to see all keys.')),
+      esc(tr('Hold Alt to see the keys on the controls.')),
       [chip('{keys} rise', 'Space'), chip('{keys} dive', 'C'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'F'), chip('{keys} camera', 'P')].filter(Boolean).join(' &nbsp; '),
       esc(tr('Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.'))].join('<br>');
 }
@@ -460,7 +461,7 @@ function frame(now) {
   }
 
   if (!(album.isOpen || encyclopedia.isOpen || submarineOpen())) input.tick(dt);
-  $('kbHints').classList.toggle('show', input.boost && !input.touchUI && !vf && !album.isOpen && !encyclopedia.isOpen && !submarineOpen());
+  document.body.classList.toggle('kbhint', input.hints && !input.touchUI && !vf && !album.isOpen && !encyclopedia.isOpen && !submarineOpen());
   sub.update(dt, inp, terrain, field, fauna);
   terrain.update(sub.pos.x, sub.pos.z, 1);
   fauna.profile = fleet.active;

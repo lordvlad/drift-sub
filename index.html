@@ -169,8 +169,11 @@
   #viewBar > .sp { order: 4; flex: 1 0 100%; height: 0; padding: 0; margin: -10px 0 0; }   /* line break: the actions always sit right-aligned on their own row */
   #viewBar > button:not(#viewPrev):not(#viewNext) { order: 5; }
   /* messages: one stack, top centre, no container */
-  #kbHints { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 8; display: grid; grid-template-columns: auto auto; gap: 6px 18px; padding: 14px 20px; font-size: 13px; background: #04141fcc; border: 1px solid #9fe3ff33; border-radius: 14px; pointer-events: none; opacity: 0; transition: opacity .15s; }
-  #kbHints.show { opacity: 1; } #kbHints kbd { background: #ffffff1a; border: 1px solid #ffffff33; border-radius: 5px; padding: 1px 7px; font: inherit; font-size: 12px; } #kbHints span:nth-child(odd) { text-align: right; }
+  /* Alt: key badges on the controls */
+  body.kbhint [data-key]:not([data-key=""])::after { content: attr(data-key); position: absolute; left: 50%; top: -4px; transform: translate(-50%, -100%); padding: 1px 7px; font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1.5; white-space: nowrap; color: #06222f; background: #ffd21f; border-radius: 6px; pointer-events: none; }
+  body.kbhint #gauge[data-key]::after { left: 30px; }
+  body.kbhint #speedGauge[data-key]::after { top: auto; bottom: -6px; transform: translate(-50%, 100%); left: 30px; }
+  body.kbhint [hidden]::after { display: none; }
   #msgs { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; width: min(90vw, 560px); }
   #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-6px); transition: opacity .3s, transform .3s; }
   #msgs .msg.in { opacity: .95; transform: none; } #msgs .msg.out { opacity: 0; transform: translateY(-6px); }
@@ -206,7 +209,7 @@
   <div id="bGrid"></div>
   <div id="bPage" hidden><div class="bbar"><button id="bBack"></button><span id="bNum"></span><span class="sp"></span><button id="bPrev"></button><button id="bNext"></button></div><article id="bBody"></article></div>
 </div>
-<div id="msgs"></div><div id="kbHints"></div>
+<div id="msgs"></div>
 <div id="intro">
   <h1>DRIFT</h1>
   <p id="introText"></p>

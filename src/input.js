@@ -6,7 +6,7 @@ export class Input {
     this.keys = new Set(); this.sens = 1;
     this.lookX = 0; this.lookY = 0;
     this.joy = { x: 0, y: 0 }; this.btnUp = false; this.btnDown = false; this.lateral = false;
-    this.boost = false; this.locked = false; this.lever = 0; this.mute = new Set(); this.tap = { KeyW: [0, 0], KeyS: [0, 0] }; this.mode = 'auto'; this.touchUI = false;
+    this.boost = false; this.hints = false; this.locked = false; this.lever = 0; this.mute = new Set(); this.tap = { KeyW: [0, 0], KeyS: [0, 0] }; this.mode = 'auto'; this.touchUI = false;
     this.coarse = matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0);
     this._bindKeys(); this._bindMouse(); this._bindTouch();
     this.setMode('auto');
@@ -59,12 +59,12 @@ export class Input {
   _bindKeys() {
     addEventListener('keydown', (e) => {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-      this._lever(e); this.keys.add(e.code); this.boost = e.shiftKey;
+      this._lever(e); this.keys.add(e.code); this.boost = e.shiftKey; this.hints = e.altKey; if (e.code.startsWith('Alt')) e.preventDefault();   // Alt alone must not open the browser menu
       if (e.code === 'Escape' && document.pointerLockElement) document.exitPointerLock();   // Esc is delivered to the page while the keyboard is locked
       if (this.mode === 'auto' && this.touchUI && !e.repeat) { this.coarse = false; this.setMode('auto'); }
     });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.boost = e.shiftKey; if (e.code === 'KeyW' || e.code === 'ArrowUp') this.mute.delete('up'); if (e.code === 'KeyS' || e.code === 'ArrowDown') this.mute.delete('dn'); });
-    addEventListener('blur', () => { this.keys.clear(); this.boost = false; this.mute.clear(); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.boost = e.shiftKey; this.hints = e.altKey; if (e.code.startsWith('Alt')) e.preventDefault(); if (e.code === 'KeyW' || e.code === 'ArrowUp') this.mute.delete('up'); if (e.code === 'KeyS' || e.code === 'ArrowDown') this.mute.delete('dn'); });
+    addEventListener('blur', () => { this.keys.clear(); this.boost = false; this.hints = false; this.mute.clear(); });
     for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => this.syncKeyboardLock());
   }
   _bindMouse() {
