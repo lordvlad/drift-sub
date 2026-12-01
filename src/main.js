@@ -181,17 +181,34 @@ const VF_FOV = 58;
 // zoom objective: 2x / 4x narrow the viewfinder so that the subject appears 2x / 4x larger (tan(fov/2) / zoom)
 let zoom = 1, vfFovNow = VF_FOV, lastShot = null;
 const zoomFov = (z) => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(VF_FOV) / 2) / z));
-const zoomLabel = () => ib($('vfZoom'), 'zoom', tr('Zoom {z}× (click, mouse wheel or + / − to change)', { z: zoom }));
+const zoomLabel = () => ib($('vfZoom'), 'zoom', tr('Zoom {z}× (click, mouse wheel or + / − to change)', { z: zoomText(zoom) }));
+const zoomRange = () => [fst.zoomLevels[0], fst.zoomLevels[fst.zoomLevels.length - 1]];
+const zoomText = (z) => (Math.round(z * 10) / 10).toString();
+/** continuous zoom between the weakest and strongest lens owned; the gauge on the right shows it */
 function setZoom(z) {
-  if (!fst.zoomLevels.includes(z)) z = 1;
-  if (z === zoom) return;
-  zoom = z; zoomLabel(); say(tr('zoom {z}×', { z }));
+  const [lo, hi] = zoomRange(); z = clamp(z, lo, hi);
+  if (Math.abs(z - zoom) < 1e-4) return;
+  zoom = z; zoomLabel();
 }
-/** dir +1 / -1 steps within the owned levels; 0 cycles (and wraps) */
+/** buttons / + −: dir +1 / -1 zooms in / out a notch; 0 jumps between the lens steps (and wraps) */
 function stepZoom(dir) {
-  const lv = fst.zoomLevels, i = lv.indexOf(zoom);
-  if (lv.length < 2) return;
-  setZoom(dir === 0 ? lv[(i + 1) % lv.length] : lv[Math.min(lv.length - 1, Math.max(0, i + dir))]);
+  const lv = fst.zoomLevels; if (lv.length < 2) return;
+  if (dir) return setZoom(zoom * Math.pow(1.25, dir));
+  const next = lv.find((l) => l > zoom + 0.05); setZoom(next === undefined ? lv[0] : next);
+}
+// zoom gauge (right edge of the viewfinder): log scale, ticks at the lens steps; on touch screens the knob is a slider
+const zg = $('zoomGauge'), zgKnob = $('zgKnob'), zgTicks = $('zgTicks'), ZG_H = 220, ZG_PAD = 14; let zgKey = '';
+const zoomFrac = (z) => { const [lo, hi] = zoomRange(); return hi > lo ? Math.log(z / lo) / Math.log(hi / lo) : 0; };
+function layoutZoomGauge() {
+  const key = fst.zoomLevels.join(); if (key === zgKey) return; zgKey = key;
+  zgTicks.textContent = ''; zg.hidden = fst.zoomLevels.length < 2;
+  for (const l of fst.zoomLevels) { const e = document.createElement('i'); e.style.bottom = (ZG_PAD + zoomFrac(l) * (ZG_H - 2 * ZG_PAD)) + 'px'; e.dataset.l = zoomText(l) + '×'; zgTicks.appendChild(e); }
+}
+{ let drag = null;
+  const set = (e) => { const r = zg.getBoundingClientRect(), f = clamp(1 - (e.clientY - r.top - ZG_PAD) / (ZG_H - 2 * ZG_PAD), 0, 1), [lo, hi] = zoomRange(); setZoom(lo * Math.pow(hi / lo, f)); };
+  zg.addEventListener('pointerdown', (e) => { if (!input.touchUI) return; drag = e.pointerId; zg.setPointerCapture(drag); set(e); e.preventDefault(); });
+  zg.addEventListener('pointermove', (e) => { if (e.pointerId === drag) set(e); });
+  const end = (e) => { if (e.pointerId === drag) drag = null; }; zg.addEventListener('pointerup', end); zg.addEventListener('pointercancel', end);
 }
 let vf = false, vfBlend = 0, wantSnap = false, rt = null, snapBusy = false;
 const vfEl = $('vf');
@@ -210,10 +227,12 @@ $('vfAlbum').addEventListener('click', () => { setViewfinder(false); album.open(
 $('vfLamp').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
 $('vfZoom').addEventListener('click', (e) => { stepZoom(0); e.currentTarget.blur(); });
 let wheelT = 0;
+let chaseK = +localStorage.getItem('drift-cam-dist') || 1;   // chase-camera distance factor, set with the wheel in the sub view
 addEventListener('wheel', (e) => {
-  if (!vf || album.isOpen || submarineOpen()) return;
-  e.preventDefault(); const now = performance.now(); if (now - wheelT < 160) return;
-  wheelT = now; stepZoom(e.deltaY < 0 ? 1 : -1);
+  if (!started || panelOpen() || album.isOpen || submarineOpen()) return;
+  e.preventDefault(); const dy = clamp(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY, -240, 240);
+  if (vf) setZoom(zoom * Math.exp(-dy * 0.0016));
+  else { chaseK = clamp(chaseK * Math.exp(dy * 0.0012), 0.7, 1.8); try { localStorage.setItem('drift-cam-dist', chaseK.toFixed(3)); } catch {} }
 }, { passive: false });
 $('shutter').addEventListener('click', (e) => { wantSnap = true; e.currentTarget.blur(); });
 addEventListener('keydown', (e) => {
@@ -420,7 +439,7 @@ function applyFleet() {
   input.setLateral(fst.lateral);
   if (lampMode === 'red' && !fst.redLight) { lampMode = 'on'; lampLabel(); }
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
-  $('vfZoom').hidden = fst.zoomLevels.length < 2; if (!fst.zoomLevels.includes(zoom)) zoom = 1; zoomLabel();
+  $('vfZoom').hidden = fst.zoomLevels.length < 2; zoom = clamp(zoom, ...zoomRange()); zoomLabel();
   setIntroText(input.touchUI);
 }
 const note = (m) => submarineOpen() ? toast(m) : say(m);   // the quiet line sits under the Submarine panel
@@ -500,7 +519,7 @@ function frame(now) {
   cam.pitch += (sub.pitch * 0.55 - cam.pitch) * (1 - Math.exp(-dt * 2));
   // portrait screens see far less sideways, so pull the camera back to keep the sub (and its surroundings) framed
   const portrait = camera.aspect < 1 ? Math.pow(1 / camera.aspect, 0.7) : 1;
-  const dist = (5.6 + sub.speed * 0.22) * portrait, cp = Math.cos(cam.pitch);
+  const dist = (5.6 + sub.speed * 0.22) * portrait * chaseK, cp = Math.cos(cam.pitch);
   camDesired.set(sub.pos.x - Math.sin(cam.yaw) * cp * dist, sub.pos.y + Math.sin(cam.pitch) * dist + 1.5, sub.pos.z - Math.cos(cam.yaw) * cp * dist);
   cam.pos.lerp(camDesired, 1 - Math.exp(-dt * 5));
   const gh = field.heightAt(cam.pos.x, cam.pos.z) + 1.0;
@@ -554,7 +573,8 @@ function frame(now) {
   hurtEl.style.opacity = (glow * (sub.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(3);
   if (sub.hurtFlash > 0.02) { const k = sub.hurtFlash * sub.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
   if (vf) { const q = Math.round(sub.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, sub.damage); } }
-  if (vf) { $('vfDepth').textContent = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (zoom !== 1 ? ` · ${zoom}×` : ''); }
+  if (vf) { layoutZoomGauge(); zgKnob.style.bottom = (ZG_PAD + zoomFrac(zoom) * (ZG_H - 2 * ZG_PAD)) + 'px'; $('zgVal').textContent = zoomText(zoom) + '×'; }
+  if (vf) { $('vfDepth').textContent = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); }
   { // speed ruler hugging the throttle lever / joystick; a speaker shows when loud, a thermometer when the motor is hot
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
     layoutRuler(); const f = clamp(sp / rulerMax, 0, 1);

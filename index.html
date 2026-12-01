@@ -112,12 +112,20 @@
   #sgIcons .sgI.on { display: grid; } #sgIcons .y { color: #ffd21f; } #sgIcons .r { color: #ff5d4d; }
   #sgIcons .flash { animation: sgFlash .7s steps(2, jump-none) infinite; } @keyframes sgFlash { 0% { opacity: 1; } 100% { opacity: .15; } }
   body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #fsBanner { display: none !important; }
-  body.vf #msgs { top: calc(4.5% + 58px); }
+  body.vf #msgs { top: calc(4.5% + 80px); }
   body.vf #touchui { display: none !important; }
   #hurt { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #ff1e1400 42%, #ff1e1433 70%, #e0140acc 100%); }
   #vfCracks { position: absolute; inset: 0; width: 100%; height: 100%; }
   #vf { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
   #vf[hidden] { display: none; }
+  #zoomGauge { position: absolute; right: calc(4.5% + 14px); top: 50%; height: 220px; margin-top: -110px; width: 64px; color: #dff6ff; text-shadow: 0 1px 4px #000a; }
+  #zoomGauge[hidden] { display: none; }
+  #zoomGauge::before { content: ''; position: absolute; right: 8px; top: 14px; bottom: 14px; border-right: 2px solid #dff6ffaa; border-radius: 1px; }
+  #zgTicks i { position: absolute; right: 8px; width: 14px; border-top: 2px solid #dff6ff; } #zgTicks i::after { content: attr(data-l); position: absolute; right: 18px; top: -8px; font-style: normal; font-size: 11px; line-height: 1; font-family: inherit; opacity: .8; }
+  #zgKnob { position: absolute; right: 0; width: 30px; height: 0; border-top: 2px solid #ffd21f; } #zgKnob b { position: absolute; right: 36px; top: -9px; font-size: 13px; font-weight: 600; white-space: nowrap; letter-spacing: .04em; color: #ffd21f; }
+  body.touch #zoomGauge { pointer-events: auto; touch-action: none; width: 84px; }
+  body.touch #zgKnob { right: -4px; width: 34px; height: 34px; margin-bottom: -17px; border: 2px solid #ffd21f; border-radius: 50%; background: #0b2f44cc; } body.touch #zgKnob b { right: 42px; top: 7px; }
+  body.touch #zoomGauge::before { right: 13px; } body.touch #zgTicks i { right: 13px; }
   #vfFrame { position: absolute; inset: 4.5%; }
   #vfFrame .c { position: absolute; width: 34px; height: 34px; border: 0 solid #ffffffcc; }
   .tl { left: 0; top: 0; border-left-width: 3px !important; border-top-width: 3px !important; } .tr { right: 0; top: 0; border-right-width: 3px !important; border-top-width: 3px !important; }
@@ -198,6 +206,7 @@
 <div id="vf" hidden>
   <canvas id="vfCracks"></canvas>
   <div id="vfFrame"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><i class="g gv1"></i><i class="g gv2"></i><i class="g gh1"></i><i class="g gh2"></i><i id="vfCross"></i></div>
+  <div id="zoomGauge" hidden><div id="zgTicks"></div><div id="zgKnob"><b id="zgVal"></b></div></div>
   <div id="vfTop"><span id="vfDepth"></span><span id="vfHint"></span></div>
   <div id="vfBar"><button id="vfAlbum"></button><button id="vfLamp" hidden></button><button id="vfZoom" hidden></button><button id="shutter" data-i18n-aria="Take photo" aria-label="Take photo"><i></i></button></div><button id="vfExit"></button>
 </div>
