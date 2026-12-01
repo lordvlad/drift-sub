@@ -100,7 +100,7 @@ registerStrings('de', {
   'Hydrophone: off (H)': 'Hydrophon: aus (H)',
   'Strobe: on (R)': 'Blitz: an (R)',
   'Strobe: off (R)': 'Blitz: aus (R)',
-  'Sonar ping (O)': 'Sonar-Ping (O)',
+  'Sonar ping (T)': 'Sonar-Ping (T)',
   'hydrophone listening': 'Hydrophon lauscht',
   'hydrophone off': 'Hydrophon aus',
   'strobe on': 'Blitz an',

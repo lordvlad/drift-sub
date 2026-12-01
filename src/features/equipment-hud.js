@@ -73,7 +73,7 @@ export class HydrophoneHud {
  * Sonar ping: a ring sweeps out through the water (3.2 s, 120 m); a small round radar (sub in the middle, heading up) lights each
  * animal / landmark as the ring passes it and fades them over ~6 s. Echoes keep their place in the world while the sub turns.
  */
-export const SONAR = { range: 120, sweep: 3.2, show: 6.5, cooldown: 12 };
+export const SONAR = { range: 120, sweep: 3.2, show: 18, cooldown: 12 };
 export class Sonar {
   constructor(game) {
     const { THREE, scene } = game;
@@ -113,7 +113,7 @@ export class Sonar {
     this.ring.scale.setScalar(Math.max(1, k * SONAR.range * 1.04));
     this.mat.opacity = k < 1 ? 0.75 * Math.pow(1 - k, 1.3) : 0; this.matWall.opacity = this.mat.opacity * 0.55;
     this.ring.visible = k < 1;
-    this.wrap.style.opacity = clamp((SONAR.show - t) / 1.2, 0, 1);
+    this.wrap.style.opacity = clamp((SONAR.show - t) / 2.5, 0, 1);
     this.draw(t);
   }
   draw(t) {
@@ -131,7 +131,7 @@ export class Sonar {
       const age = t - (n.d / SONAR.range) * SONAR.sweep; if (age < 0) continue;
       const dx = n.x - sub.pos.x, dz = n.z - sub.pos.z, fwd = dx * hx + dz * hz, right = dx * -hz + dz * hx;
       let px = right / SONAR.range * R, py = -fwd / SONAR.range * R; const m = Math.hypot(px, py); if (m > R) { px *= R / m; py *= R / m; }
-      const a = Math.exp(-age * 0.42) * (0.55 + 0.45 * Math.cos(age * 5)), vert = Math.abs(n.y - sub.pos.y) > 40 ? 0.55 : 1, x = mid + px, y = mid + py;
+      const a = Math.exp(-age * 0.12) * (0.55 + 0.45 * Math.cos(age * 5)), vert = Math.abs(n.y - sub.pos.y) > 40 ? 0.55 : 1, x = mid + px, y = mid + py;
       c.globalAlpha = clamp(a * vert, 0, 1);
       if (n.kind === 'landmark') { c.strokeStyle = '#ffcf6b'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 5, y); c.lineTo(x, y + 5); c.lineTo(x - 5, y); c.closePath(); c.stroke(); }
       else {

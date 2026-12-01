@@ -503,7 +503,7 @@ function frame(now) {
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #bClose, #bBack, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');
-    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L');
+    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T');
     document.querySelectorAll('#bTabs button').forEach((n, i) => { if (i < 9) n.dataset.key = String(i + 1); });
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);

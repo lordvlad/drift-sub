@@ -96,6 +96,9 @@
   #snapBtn { position: fixed; right: 24px; bottom: 24px; width: 56px; height: 56px; border-radius: 50%; z-index: 5; display: grid; place-items: center; color: #dff6ff; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); cursor: pointer; padding: 0; }
   #lampBtn { position: fixed; right: 92px; bottom: 24px; width: 56px; height: 56px; z-index: 5; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); }
   #lampBtn[hidden] { display: none !important; }
+  #sonarBtn { position: fixed; right: 160px; bottom: 24px; width: 56px; height: 56px; z-index: 5; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); }
+  #sonarBtn[hidden] { display: none !important; } #sonarBtn.cool { opacity: .4; } body.nolamp #sonarBtn { right: 92px; }
+  body.touch #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 232px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; } body.touch.nolamp #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); }
   body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
   #snapBtn:active { background: #ffd21f99; }
   body.touch #snapBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
@@ -111,7 +114,7 @@
   #sgIcons .sgI svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 4px #0008); }
   #sgIcons .sgI.on { display: grid; } #sgIcons .y { color: #ffd21f; } #sgIcons .r { color: #ff5d4d; }
   #sgIcons .flash { animation: sgFlash .7s steps(2, jump-none) infinite; } @keyframes sgFlash { 0% { opacity: 1; } 100% { opacity: .15; } }
-  body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #fsBanner { display: none !important; }
+  body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #sonarBtn, body.vf #fsBanner { display: none !important; }
   body.vf #msgs { top: calc(4.5% + 80px); }
   body.vf #touchui { display: none !important; }
   #hurt { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #ff1e1400 42%, #ff1e1433 70%, #e0140acc 100%); }

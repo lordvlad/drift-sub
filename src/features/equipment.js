@@ -3,7 +3,7 @@
  *   quiet propeller  -> stealth.noise / game.noiseFactor / sub.noise / audio.noise (fauna.alarm() shrinks every notice radius)
  *   red-light filter -> lamp mode 'red' (main.js cycles it): red beam, and white lamps startle shy animals at night (stealth.lamp)
  *   hydrophone       -> listen toggle + compass arc of large animals (equipment-hud.js)
- *   sonar ping       -> button with a 12 s cooldown, expanding ring and a round radar for ~6 s (equipment-hud.js)
+ *   sonar ping       -> button with a 12 s cooldown, expanding ring and a round radar for ~18 s (equipment-hud.js)
  *   wide-angle lens  -> 0.6x zoom step (fleet.stats().zoomLevels; main.js steps through them)
  *   strobe light     -> viewfinder toggle; the shutter fires a flash (bus 'capture' from main.js), cooldown 2 s
  *   album expansion  -> setMaxShots(fleet.albumSlots())
@@ -125,14 +125,15 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
 @keyframes strobeFlash{0%{opacity:1}35%{opacity:.7}100%{opacity:0}}`);
     hydro = new HydrophoneHud(game); sonar = new Sonar(game);
     hydroBtn = addTool('hydroBtn', 'hydroOff', 'Hydrophone (H)', toggleHydro);
-    sonarBtn = addTool('sonarBtn', 'sonar', 'Sonar ping (O)', pingSonar);
+    sonarBtn = document.createElement('button'); sonarBtn.id = 'sonarBtn'; sonarBtn.className = 'ib'; ib(sonarBtn, 'sonar', 'Sonar ping (T)');   // bottom row next to the lamps and the camera
+    sonarBtn.addEventListener('click', (e) => { pingSonar(); e.currentTarget.blur(); }); document.body.appendChild(sonarBtn);
     strobeBtn = document.createElement('button'); strobeBtn.id = 'vfStrobe'; ib(strobeBtn, 'strobeOff', 'Strobe: off (R)');
     strobeBtn.addEventListener('click', (e) => { toggleStrobe(); e.currentTarget.blur(); });
     $('vfBar').insertBefore(strobeBtn, $('shutter'));
     strobeAmb = new game.THREE.AmbientLight(0xe8f6ff, 0); strobePt = new game.THREE.PointLight(0xffffff, 0, 90, 1.4);
     addEventListener('keydown', (e) => {
       if (e.repeat || panelOpen()) return;
-      if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyO') pingSonar(); else if (e.code === 'KeyR' && game.viewfinder) toggleStrobe();
+      if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyT') pingSonar(); else if (e.code === 'KeyR' && game.viewfinder) toggleStrobe();
     });
     game.bus.on('capture', onCapture);
     game.fleet.onChange(apply);
@@ -145,6 +146,6 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     tintLamps(red, level);
     if (strobeCool > 0) { strobeCool = Math.max(0, strobeCool - dt); if (strobeCool === 0) iconStrobe(); }
     sonar.update(dt); hydro.update(dt);
-    sonarBtn.classList.toggle('cool', !sonar.ready);
+    sonarBtn.classList.toggle('cool', !sonar.ready); document.body.classList.toggle('nolamp', !!document.getElementById('lampBtn')?.hidden);
   },
 };
