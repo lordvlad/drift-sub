@@ -71,6 +71,8 @@ registerStrings('de', {
   'controls: {mode}': 'Steuerung: {mode}',
   'Sound: on': 'Ton: an',
   'Sound: off': 'Ton: aus',
+  'Fullscreen': 'Vollbild',
+  'Exit fullscreen': 'Vollbild beenden',
   'sound on': 'Ton an',
   'sound off': 'Ton aus',
   'Waves: auto — {state}{extra}. Click to override': 'Wellen: automatisch — {state}{extra}. Klicken zum Überschreiben',

@@ -320,7 +320,13 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
 // ---------- fullscreen suggestion ----------
 const fsEl = document.documentElement, fsOK = !bridge && !!(fsEl.requestFullscreen || fsEl.webkitRequestFullscreen);   // the app is already full screen
 const inFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
-const fsBanner = $('fsBanner');
+const fsBanner = $('fsBanner'), fsBtn = $('fsBtn');
+// browser only (the app is already full screen): a round button in the top bar toggles fullscreen
+const fsIcon = () => ib(fsBtn, inFs() ? 'fullscreenExit' : 'fullscreen', inFs() ? 'Exit fullscreen' : 'Fullscreen');
+if (fsOK) {
+  fsBtn.hidden = false; fsIcon();
+  fsBtn.addEventListener('click', (e) => { e.currentTarget.blur(); if (inFs()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl).catch(() => {}); });
+}
 function maybeSuggestFs() {
   if (!fsOK || inFs() || localStorage.getItem('drift-fs-dismissed')) return;
   setTimeout(() => { if (!inFs()) fsBanner.hidden = false; }, 4000);
@@ -328,7 +334,7 @@ function maybeSuggestFs() {
 }
 $('fsGo').addEventListener('click', () => { (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl).catch(() => {}); fsBanner.hidden = true; });
 $('fsX').addEventListener('click', () => { fsBanner.hidden = true; try { localStorage.setItem('drift-fs-dismissed', '1'); } catch {} });
-for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { if (inFs()) fsBanner.hidden = true; });
+for (const ev of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(ev, () => { fsIcon(); if (inFs()) fsBanner.hidden = true; });
 fsBanner.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 // ---------- camera rig ----------
