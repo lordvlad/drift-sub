@@ -21,7 +21,9 @@ function inView(camera, x, y, z, out) {
   return out.z > -1 && out.z < 1 && Math.abs(out.x) < 1 && Math.abs(out.y) < 1 ? out : null;
 }
 
-const PRICE = 3.4;   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
+const PRICE = 3.4;
+/** base value of a landmark that fills the frame (rare named wrecks: 12; unlisted rock formations: 4) */
+const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */
@@ -183,7 +185,15 @@ export function scorePhoto(ctx) {
     }
     landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);
   }
-  if (landmarks.length) { const a = 1.5 * Math.min(landmarks.length, 2); flat += a; items.push([`Landmark (${landmarks[0].type})`, a]); }
+  // landmarks are subjects too: a volcano or a wreck that fills the frame is priced like an animal (value x fill x composition x light x sharpness)
+  let scenic = 0;
+  for (const l of landmarks.slice(0, 3)) {
+    const over = l.frac > 1.2 ? 1 / (1 + (l.frac - 1.2) * 0.7) : 1, fill = fillCurve(l.frac) * over;
+    if (fill < 0.05) continue;
+    const amt = (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
+    scenic += amt; best = Math.max(best, fill); items.push([`Landmark (${l.type})`, amt]);
+  }
+  animals += scenic;
   let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
   const gate = smooth(0.05, 0.3, best);
   if (qualified >= 2) { const m = Math.min(1.75, 1 + 0.15 * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }

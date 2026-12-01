@@ -54,22 +54,25 @@ export class Store {
 
 /**
  * Pearls earned by selling snapshots (kept on this device only), plus a memory of which compositions were already sold:
- * each sale of a composition makes the next similar shot worth less (x0.55 per earlier sale, floor x0.1). Capped at 400 keys.
+ * each sale of a composition makes the next similar shot worth less (x0.55 per earlier sale, floor x0.1), and every repeat is forgiven again after
+ * COOLDOWN (a composition left alone for a while sells like new). Stored as key -> [sales, time of the last sale]. Capped at 400 keys.
  */
+const COOLDOWN = 20 * 60 * 1000;   // one earlier sale of a composition is forgotten per 20 minutes
 export class Wallet {
   constructor() {
     this.n = 0; this.sold = new Map();
-    try { this.n = Number(localStorage.getItem('drift-pearls')) || 0; this.sold = new Map(JSON.parse(localStorage.getItem('drift-sold') || '[]')); } catch {}
+    try { this.n = Number(localStorage.getItem('drift-pearls')) || 0; this.sold = new Map(JSON.parse(localStorage.getItem('drift-sold') || '[]').map(([k, v]) => [k, Array.isArray(v) ? v : [v, Date.now()]])); } catch {}
   }
   _save() { try { localStorage.setItem('drift-pearls', String(this.n)); localStorage.setItem('drift-sold', JSON.stringify([...this.sold])); } catch {} }
   add(v) { this.n += v; this._save(); }
   spend(v) { if (this.n < v) return false; this.n -= v; this._save(); return true; }
-  repeats(key) { return key ? this.sold.get(key) || 0 : 0; }
+  /** earlier sales of this composition still counting against it: each COOLDOWN since the last sale forgives one */
+  repeats(key) { const e = key && this.sold.get(key); return e ? Math.max(0, e[0] - (Date.now() - e[1]) / COOLDOWN) : 0; }
   mult(key) { return Math.max(0.1, Math.pow(0.55, this.repeats(key))); }
   price(rec) { return Math.max(1, Math.round((rec.value ?? 2) * this.mult(rec.key))); }
   markSold(key) {
     if (!key) return;
-    const n = this.sold.get(key) || 0; this.sold.delete(key); this.sold.set(key, n + 1); // re-insert = most recent
+    const n = this.repeats(key); this.sold.delete(key); this.sold.set(key, [n + 1, Date.now()]); // re-insert = most recent
     while (this.sold.size > 400) this.sold.delete(this.sold.keys().next().value);
     this._save();
   }
