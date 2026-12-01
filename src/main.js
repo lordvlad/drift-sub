@@ -201,6 +201,7 @@ function setViewfinder(on) {
   if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
   if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
+  if (on && !localStorage.getItem('drift-vf-hint')) { try { localStorage.setItem('drift-vf-hint', '1'); } catch {} setTimeout(() => say('Hold the camera steady for a clear shot: the ring turns red while you move.', 7000), 600); }
   else if (zoom !== 1) { zoom = 1; zoomLabel(); }   // back out of the viewfinder = back to 1x
 }
 $('snapBtn').addEventListener('click', (e) => { setViewfinder(true); e.currentTarget.blur(); });
@@ -525,8 +526,10 @@ function frame(now) {
   if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
   if (vf) {   // blur-risk hint: the crosshair ring trembles and widens while the shot would come out smeared
     const b = motionBlur(camera.fov).amount, cross = vfCross;
-    cross.style.transform = b > 0.08 ? `translate(${((Math.random() - 0.5) * b * 8).toFixed(1)}px, ${((Math.random() - 0.5) * b * 8).toFixed(1)}px) scale(${(1 + b * 0.7).toFixed(2)})` : '';
-    cross.style.opacity = (1 - 0.5 * b).toFixed(2);
+    const j = b * 15, red = clamp(b * 3, 0, 1);   // trembles harder and turns red the more the shot would smear
+    cross.style.transform = b > 0.04 ? `translate(${((Math.random() - 0.5) * j).toFixed(1)}px, ${((Math.random() - 0.5) * j).toFixed(1)}px) scale(${(1 + b * 0.9).toFixed(2)})` : '';
+    cross.style.borderColor = red > 0.02 ? `rgb(255, ${Math.round(255 - 175 * red)}, ${Math.round(255 - 195 * red)})` : '';
+    cross.style.opacity = (1 - 0.2 * b).toFixed(2);
   }
 
   weather.update(dt);
