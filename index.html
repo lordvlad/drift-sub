@@ -102,6 +102,12 @@
   body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
   #snapBtn:active { background: #ffd21f99; }
   body.touch #snapBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
+  /* narrow phones: the joystick and its speed ruler fill the left half, so lamps and sonar stack above the camera button instead of beside it */
+  @media (max-width: 600px) {
+    body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 76px); }
+    body.touch #sonarBtn, body.touch.nolamp #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 152px); }
+    body.touch.nolamp #sonarBtn { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 76px); }
+  }
   @keyframes sgPulse { 0%, 100% { filter: brightness(.8); } 50% { filter: brightness(1.5); } }
   /* speed ruler hugging the throttle lever / joystick (ticks built in main.js), plus quiet noise + motor-heat icons above it */
   #speedGauge { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 120px; height: 172px; z-index: 4; pointer-events: none; text-shadow: 0 1px 6px #0008; font-variant-numeric: tabular-nums; }
@@ -138,7 +144,7 @@
   #vfCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 1px solid #ffffffaa; border-radius: 50%; }
   #vfTop { position: absolute; top: calc(4.5% + 10px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; letter-spacing: .08em; text-shadow: 0 1px 6px #000a; }
   #vfHint { opacity: .65; }
-  #vfExit { position: absolute; right: calc(4.5% + 10px); top: calc(4.5% + 10px); }
+  #vfExit { position: absolute; right: calc(4.5% + 10px); top: calc(4.5% + 10px); pointer-events: auto; }   /* #vf itself lets touches through to the aiming canvas */
   #vfBar { position: absolute; left: 0; right: 0; bottom: calc(4.5% + 6px); display: flex; justify-content: center; align-items: center; gap: 22px; }
   #vfBar button { pointer-events: auto; font: inherit; font-size: 13px; color: #dff6ff; background: #0b2f4488; border: 1px solid #9fe3ff55; border-radius: 999px; padding: 9px 16px; cursor: pointer; backdrop-filter: blur(4px); }
   #shutter { width: 70px; height: 70px; padding: 0 !important; border-radius: 50% !important; border: 4px solid #fff !important; background: #ffffff22 !important; display: grid; place-items: center; }
