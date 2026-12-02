@@ -252,22 +252,40 @@ export function lanternGeometry() {
 
 // ───────────────────────────── Atolla jellyfish ─────────────────────────────
 
-/** Crown jelly (Atolla wyvillei), drifting bloom member: <= 600 triangles. Deep-red lens-shaped bell, glowing blue coronal ring, trailing tentacles. Bell diameter = 1 unit; y up. */
+/** Crown jelly (Atolla wyvillei), drifting bloom member: ~1700 triangles. Deep red-purple helmet bell with a coronal groove (glowing blue ring), a flared margin cut into 20 lappets, 19 short tentacles and one long hypertrophied one. Bell diameter = 1 unit; y up. */
 export function atollaGeometry() {
-  const parts = [];
-  const bell = loft([
-    [0.5, 0.004, 0.004, 0.004], [0.47, 0.18, 0.18, 0.18], [0.4, 0.31, 0.31, 0.31], [0.3, 0.4, 0.4, 0.4], [0.2, 0.45, 0.45, 0.45], [0.12, 0.47, 0.47, 0.47], [0.09, 0.45, 0.45, 0.45],
-    [0.05, 0.5, 0.5, 0.5], [0.0, 0.48, 0.48, 0.48], [-0.04, 0.42, 0.42, 0.42], [-0.07, 0.3, 0.3, 0.3], [-0.085, 0.004, 0.004, 0.004],
-  ], { rings: 13, sides: 12, back: 0x9c1230, belly: 0xc23048, colorFn: (c, { z }) => { if (z < 0.1 && z > 0.0) lerpC(c, 0xe0485c, 0.4); else if (z < 0) lerpC(c, 0x7a0c24, 0.5); } });
+  const parts = [], LAP = 20;
+  const prof = [[0.5, 0.004], [0.492, 0.07], [0.475, 0.16], [0.44, 0.26], [0.36, 0.36], [0.26, 0.425], [0.17, 0.455], [0.12, 0.45], [0.095, 0.405], [0.08, 0.385], [0.06, 0.43], [0.04, 0.485], [0.01, 0.512], [-0.03, 0.47], [-0.065, 0.34], [-0.09, 0.004]];
+  const bell = loft(prof.map(([z, r]) => [z, r, r, r]), {
+    rings: prof.length, sides: LAP * 2, back: 0x7a0f33, belly: 0x7a0f33,
+    colorFn: (c, { z, x, y }) => {
+      const th = Math.atan2(y, x), rad = 0.5 + 0.5 * Math.cos(th * LAP), stripe = smooth(0.8, 1.0, 0.5 + 0.5 * Math.cos(th * LAP * 0.5));
+      c.set(0xa5183c).lerp(K(0x861234), smooth(0.3, 0.5, z));                                   // dome: deep red-purple, darker at the crown
+      c.lerp(K(0xc8305c), 0.3 * stripe * smooth(0.04, 0.3, z) * smooth(0.5, 0.2, z));           // faint radial canals
+      c.lerp(K(0x5c0c26), 0.85 * smooth(0.04, 0.0, Math.abs(z - 0.085)));                        // the coronal groove
+      c.lerp(K(0xd0405f), 0.75 * smooth(0.07, 0.03, z));                                         // paler, translucent-looking marginal zone
+      c.lerp(K(0xf07a96), 0.5 * smooth(0.02, -0.03, z) * (0.4 + 0.6 * (1 - rad)));               // glassy lappet rims
+      c.lerp(K(0x8a1838), 0.7 * smooth(-0.04, -0.07, z));                                        // underside
+    },
+  });
   bell.rotateX(-Math.PI / 2);   // nose (+z) becomes the top (+y)
-  parts.push(tag(bell, ({ x, y, z }) => { const ring = smooth(0.075, 0.0, Math.abs(y - 0.1)) * smooth(0.3, 0.45, Math.hypot(x, z)); return ring > 0 ? scaleRGB(GLOW_BLUE, 2.4 * ring) : 0; }, (x, y, z) => Math.min(1, Math.hypot(x, z) / 0.5) * 0.9));
-  const T = 10;
-  for (let i = 0; i < T; i++) {
-    const a = (i / T) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), long = i === 3, L = long ? 1.4 : 0.42 + 0.12 * hash(i, 5), w = 0.12 + 0.1 * hash(i, 9);
-    const pts = [[ca * 0.46, 0.0, sa * 0.46, 0.014], [ca * 0.5, -L * 0.3, sa * 0.5 + w * 0.2, 0.01], [ca * 0.46 + w * 0.3, -L * 0.65, sa * 0.46 - w * 0.2, 0.007], [ca * 0.44, -L, sa * 0.44 + w * 0.3, 0.002]];
-    parts.push(tag(tube(pts, { segs: 4, sides: 3, color: 0xb02040, colorFn: (c, { v }) => lerpC(c, 0xff6a8a, v * 0.5) }), ({ y }) => (long ? scaleRGB(GLOW_PINK, 0.8 * smooth(-0.3, -1.3, y)) : 0), (x, y) => -Math.min(1, -y / 0.9)));
+  {   // cut the margin into lappets: a notch between every pair, deepest at the rim
+    const P = bell.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), th = Math.atan2(z, x), cleft = 0.5 - 0.5 * Math.cos(th * LAP), k = 1 - 0.1 * cleft * smooth(0.06, -0.01, y);
+      P.setXYZ(i, x * k, y, z * k);
+    }
+    bell.computeVertexNormals();
   }
-  parts.push(tag(blob([0, -0.02, 0], [0.12, 0.05, 0.12], 0xe05060, { w: 6, h: 3 }), 0, 0.2));   // stomach under the bell
+  parts.push(tag(bell, ({ x, y, z }) => { const ring = smooth(0.04, 0.0, Math.abs(y - 0.085)) * smooth(0.3, 0.42, Math.hypot(x, z)); return ring > 0 ? scaleRGB(GLOW_BLUE, 2.4 * ring) : 0; }, (x, y, z) => Math.min(1, Math.hypot(x, z) / 0.5) * 0.9));
+  for (let i = 0; i < LAP; i++) {   // one tentacle springs from each cleft between lappets; one is hypertrophied
+    const a = ((i + 0.5) / LAP) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a), long = i === 3, L = long ? 1.4 : 0.36 + 0.16 * hash(i, 5), w = 0.1 + 0.1 * hash(i, 9);
+    const pts = long
+      ? [[ca * 0.41, -0.035, sa * 0.41, 0.019], [ca * 0.47, -L * 0.15, sa * 0.47 + w * 0.1, 0.0145], [ca * 0.5, -L * 0.35, sa * 0.5 + w * 0.25, 0.011], [ca * 0.47 + w * 0.3, -L * 0.6, sa * 0.47 - w * 0.2, 0.0075], [ca * 0.44 + w * 0.1, -L * 0.8, sa * 0.44 + w * 0.2, 0.004], [ca * 0.44, -L, sa * 0.44 + w * 0.3, 0.002]]
+      : [[ca * 0.41, -0.035, sa * 0.41, 0.0125], [ca * 0.47 + w * 0.12 * ca, -L * 0.5, sa * 0.47 + w * 0.1, 0.0085], [ca * 0.44 + w * 0.2, -L, sa * 0.44 - w * 0.15, 0.0018]];
+    parts.push(tag(tube(pts, { segs: long ? 14 : 3, sides: long ? 4 : 3, color: 0xb02040, colorFn: (c, { v }) => lerpC(c, long ? 0xff6a8a : 0xe8507a, v * 0.5) }), ({ y }) => (long ? scaleRGB(GLOW_PINK, 0.8 * smooth(-0.3, -1.3, y)) : 0), (x, y) => -Math.min(1, -y / 0.9)));
+  }
+  parts.push(tag(blob([0, -0.03, 0], [0.13, 0.05, 0.13], 0xc03a58, { w: 10, h: 5 }), 0, 0.2));   // stomach / manubrium under the bell
   return assemble(parts);
 }
 
@@ -402,25 +420,77 @@ export function isopodGeometry() {
 
 // ───────────────────────────── yeti crab ─────────────────────────────
 
-/** Yeti crab (Kiwa): pale, blind, with long hairy claws held forward; clustered at vents. <= 600 triangles. Claw tips wave (aMove). */
+/** Hair: single-triangle blades (setae) that read as fuzz from a distance. list: [{ p: [x,y,z] base, d: [x,y,z] direction, s?: [x,y,z] blade width hint, len, w half width, c0 base colour, c1 tip colour }]. Indexed, with position / color / normal like every other part. */
+function hairs(list) {
+  const pos = [], col = [], idx = [], d = new THREE.Vector3(), s = new THREE.Vector3(), a = new THREE.Color(), b = new THREE.Color(), ey = new THREE.Vector3(0, 1, 0), ex = new THREE.Vector3(1, 0, 0);
+  for (const h of list) {
+    d.set(h.d[0], h.d[1], h.d[2]).normalize();
+    if (h.s) s.set(h.s[0], h.s[1], h.s[2]); else s.crossVectors(d, Math.abs(d.y) < 0.9 ? ey : ex);
+    s.addScaledVector(d, -s.dot(d)).normalize().multiplyScalar(h.w);
+    const n = pos.length / 3; a.set(h.c0); b.set(h.c1);
+    pos.push(h.p[0] + s.x, h.p[1] + s.y, h.p[2] + s.z, h.p[0] - s.x, h.p[1] - s.y, h.p[2] - s.z, h.p[0] + d.x * h.len, h.p[1] + d.y * h.len, h.p[2] + d.z * h.len);
+    col.push(a.r, a.g, a.b, a.r, a.g, a.b, b.r, b.g, b.b); idx.push(n, n + 1, n + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+/** Yeti crab (Kiwa): pale oval carapace, blind, with long front claws furred with setae and three pairs of walking legs; clustered at vents. ~1900 triangles. Claw tips wave (aMove). */
 export function yetiGeometry() {
-  const parts = [], SH = 0xece4d8, FUR = 0xf6f0e6;
-  const shell = loft([[0.3, 0.004, 0.004, 0.004, 0.03], [0.28, 0.07, 0.04, 0.03, 0.04], [0.18, 0.15, 0.07, 0.05, 0.05], [0.0, 0.18, 0.08, 0.06, 0.05], [-0.18, 0.15, 0.07, 0.05, 0.04], [-0.3, 0.07, 0.04, 0.03, 0.03], [-0.34, 0.004, 0.01, 0.01, 0.03]],
-    { rings: 10, sides: 8, back: SH, belly: 0xf6eee4, colorFn: (c, { z, s }) => { if (hash(Math.round(z * 20), Math.round(s * 4)) > 0.8) lerpC(c, 0xd8c8b4, 0.5); } });
+  const parts = [], SH = 0xece4d8, FUR = 0xf6f0e6, HB = 0xe3d4ba, HT = 0xfbf5e8;
+  const shell = loft([[0.32, 0.004, 0.004, 0.004, 0.035], [0.3, 0.045, 0.03, 0.025, 0.04], [0.26, 0.1, 0.055, 0.04, 0.045], [0.18, 0.15, 0.072, 0.052, 0.05], [0.05, 0.18, 0.082, 0.06, 0.052],
+    [-0.08, 0.185, 0.082, 0.06, 0.052], [-0.2, 0.16, 0.074, 0.055, 0.045], [-0.29, 0.1, 0.055, 0.04, 0.038], [-0.335, 0.04, 0.025, 0.02, 0.032], [-0.345, 0.004, 0.01, 0.01, 0.03]],
+    { rings: 18, sides: 12, back: SH, belly: 0xf6eee4, colorFn: (c, { z, s, co }) => { if (hash(Math.round(z * 20), Math.round(s * 4)) > 0.8) lerpC(c, 0xd8c8b4, 0.5); lerpC(c, 0xd9c6b0, 0.45 * smooth(0.05, 0.0, Math.abs(z - 0.08)) * smooth(0.0, 0.6, s)); lerpC(c, 0xe4cfbc, 0.5 * smooth(0.55, 0.0, Math.abs(s)) * smooth(0.5, 0.9, Math.abs(co))); } });   // faint cervical groove, rosy flanks
   parts.push(tag(shell, 0, 0));
+  // short rostrum, vestigial pale eye stalks, antennae
+  parts.push(tag(blob([0, 0.045, 0.335], [0.016, 0.012, 0.04], 0xe2d4bf, { w: 6, h: 4 })));
   for (const sd of [-1, 1]) {
-    // hairy claw arms: long, bent forward, thick fur (colour stipple) and a pincer
-    const arm = [[sd * 0.12, 0.05, 0.22, 0.05], [sd * 0.26, 0.1, 0.38, 0.04], [sd * 0.34, 0.12, 0.62, 0.036], [sd * 0.3, 0.1, 0.84, 0.03]];
-    parts.push(tag(tube(arm, { segs: 6, sides: 5, color: FUR, colorFn: (c, { v }) => { c.multiplyScalar(0.88 + 0.16 * hash(Math.round(v * 33), 4)); if (hash(Math.round(v * 60), 9) > 0.7) lerpC(c, 0xcbb9a0, 0.5); } }), 0, (x, y, z) => smooth(0.35, 0.9, z) * 0.9));
-    parts.push(tag(blob([sd * 0.3, 0.1, 0.92], [0.045, 0.045, 0.1], 0xf1e8dc, { w: 6, h: 4 }), 0, 1));
-    parts.push(tag(blob([sd * 0.285, 0.12, 1.0], [0.018, 0.016, 0.05], 0xe0d4c0, { w: 5, h: 3 }), 0, 1));
-    // walking legs 3 pairs
+    parts.push(tag(blob([sd * 0.042, 0.058, 0.29], [0.014, 0.012, 0.02], 0xefe6d6, { w: 6, h: 4 })));
+    parts.push(tag(tube([[sd * 0.03, 0.03, 0.3, 0.006], [sd * 0.08, 0.04, 0.4, 0.005], [sd * 0.15, 0.05, 0.5, 0.0035], [sd * 0.24, 0.05, 0.56, 0.0015]], { segs: 4, sides: 3, color: 0xd8c9b2 }), 0, (x, y, z) => smooth(0.3, 0.6, z) * 0.5));
+  }
+  {   // a scatter of short bristles on the carapace
+    const P = shell.attributes.position, N = shell.attributes.normal, list = [];
+    for (let i = 3; i < P.count - 2 && list.length < 30; i += 6) {
+      if (hash(i, 17) < 0.3 || P.getZ(i) < -0.28) continue;
+      list.push({ p: [P.getX(i), P.getY(i), P.getZ(i)], d: [N.getX(i), N.getY(i) + 0.25, N.getZ(i)], len: 0.025 + 0.02 * hash(i, 3), w: 0.0045, c0: HB, c1: HT });
+    }
+    parts.push(tag(hairs(list), 0, 0));
+  }
+  // abdomen tucked under the rear of the carapace
+  parts.push(tag(loft([[-0.05, 0.08, 0.012, 0.012, 0.0, 2.4], [-0.15, 0.085, 0.014, 0.014, -0.002, 2.4], [-0.25, 0.06, 0.012, 0.012, -0.004, 2.4], [-0.33, 0.03, 0.008, 0.008, -0.004, 2.4]], { rings: 6, sides: 8, back: 0xe0d2bc, belly: 0xede2d0 }), 0, 0));
+  for (const sd of [-1, 1]) {
+    // furred claw arms: merus, carpus, bulky palm, pincer; the arm bends forward from the shoulder
+    const arm = [[0.11, 0.02, 0.18, 0.05], [0.19, 0.05, 0.3, 0.048], [0.27, 0.08, 0.44, 0.044], [0.32, 0.09, 0.58, 0.04], [0.32, 0.085, 0.72, 0.042], [0.3, 0.075, 0.86, 0.046]].map(([x, y, z, r]) => [sd * x, y, z, r]);
+    const mv = (x, y, z) => smooth(0.35, 0.9, z) * 0.9;
+    parts.push(tag(tube(arm, { segs: 6, sides: 6, color: 0xd9ccb4, colorFn: (c, { v }) => { c.multiplyScalar(0.88 + 0.16 * hash(Math.round(v * 33), 4)); } }), 0, mv));
+    parts.push(tag(blob([sd * 0.3, 0.075, 0.92], [0.06, 0.055, 0.11], 0xe4d8c2, { w: 7, h: 5 }), 0, 1));
+    parts.push(tag(blob([sd * 0.26, 0.073, 0.37], [0.05, 0.05, 0.05], 0xdcd0ba, { w: 6, h: 4 }), 0, mv));   // elbow knob
+    for (const [dy, tx, tz] of [[0.03, 0.285, 1.04], [-0.015, 0.28, 1.035]])   // two curved fingers closing into a pincer
+      parts.push(tag(tube([[sd * 0.295, 0.075 + dy, 0.96, 0.02], [sd * 0.29, 0.075 + dy * 0.8, 1.0, 0.012], [sd * tx, 0.075 + dy * 0.3, tz, 0.003]], { segs: 3, sides: 4, color: 0xe6dac6 }), 0, 1));
+    // the pelt: rings of setae along the whole arm and palm, leaning back and drooping
+    const path = resample([...arm, [sd * 0.3, 0.075, 0.95, 0.055]], 18), list = [];
+    for (let i = 1; i < path.length; i++) {
+      const p = path[i], q = path[Math.min(path.length - 1, i + 1)], o = path[i - 1];
+      const tx = q[0] - o[0], ty = q[1] - o[1], tz = q[2] - o[2], tl = Math.hypot(tx, ty, tz) || 1, t = [tx / tl, ty / tl, tz / tl];
+      const n1l = Math.hypot(t[2], t[0]) || 1, e1 = [t[2] / n1l, 0, -t[0] / n1l], e2 = [t[1] * e1[2], t[2] * e1[0] - t[0] * e1[2], -t[1] * e1[0]];
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2 + i * 0.7, ca = Math.cos(a), sa = Math.sin(a), rad = [e1[0] * ca + e2[0] * sa, e1[1] * ca + e2[1] * sa, e1[2] * ca + e2[2] * sa], r = p[3];
+        const last = i === path.length - 1, len = (last ? 0.06 : 0.09) * (0.75 + 0.5 * hash(i * 12 + k, 11)), circ = [-e1[0] * sa + e2[0] * ca, -e1[1] * sa + e2[1] * ca, -e1[2] * sa + e2[2] * ca];
+        list.push({ p: [p[0] + rad[0] * r * 0.8, p[1] + rad[1] * r * 0.8, p[2] + rad[2] * r * 0.8], d: [rad[0] * 0.6 - t[0] * 0.9, rad[1] * 0.6 - t[1] * 0.9 - 0.2, rad[2] * 0.6 - t[2] * 0.9], s: k % 2 ? t : circ, len, w: 0.0075, c0: 0xcdb98f, c1: HT });
+      }
+    }
+    parts.push(tag(hairs(list), 0, mv));
+    // walking legs, 3 pairs: coxa, merus raised to a knee, then the long slender propodus and dactyl down to the rock
     for (let i = 0; i < 3; i++) {
-      const z = 0.1 - i * 0.12;
-      parts.push(tag(tube([[sd * 0.14, 0.03, z, 0.018], [sd * 0.3, 0.1, z - 0.02, 0.014], [sd * 0.4, -0.06, z - 0.05, 0.01], [sd * 0.44, -0.16, z - 0.06, 0.004]], { segs: 4, sides: 3, color: 0xe4dac8, colorFn: (c, { v }) => { c.multiplyScalar(0.9 + 0.14 * hash(Math.round(v * 20), i)); } }), 0, 0.4));
+      const z = 0.1 - i * 0.12, l = [0.1, 0.01, -0.09][i];
+      const leg = [[0.13, 0.03, z, 0.036], [0.22, 0.09, z + l * 0.25, 0.028], [0.31, 0.12, z + l * 0.5, 0.022], [0.38, 0.03, z + l * 0.8, 0.017], [0.42, -0.08, z + l * 0.95, 0.012], [0.44, -0.16, z + l, 0.003]].map(([x, y, zz, r]) => [sd * x, y, zz, r]);
+      parts.push(tag(tube(leg, { segs: 6, sides: 5, color: 0xe4dac8, colorFn: (c, { v }) => { c.multiplyScalar(0.9 + 0.14 * hash(Math.round(v * 20), i)); lerpC(c, 0xc7b79e, 0.35 * smooth(0.8, 1, v)); } }), 0, 0.4));
+      const lh = [];
+      for (const v of [0.45, 0.7, 0.88]) for (let k = 0; k < 2; k++) { const p = leg[Math.round(v * 5)]; lh.push({ p: [p[0], p[1] + (k ? -1 : 1) * p[3], p[2]], d: [sd * 0.3, (k ? -1 : 1) * 0.5, -0.4], len: 0.04, w: 0.005, c0: HB, c1: HT }); }
+      parts.push(tag(hairs(lh), 0, 0.4));
     }
   }
-  parts.push(tag(blob([0, 0.05, 0.3], [0.03, 0.018, 0.02], 0xd4c4b0, { w: 6, h: 4 })));
   return assemble(parts);
 }
 

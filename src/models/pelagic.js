@@ -5,7 +5,7 @@ import { loft, fin, tube, blob, mirrorX, merge, hash, smooth, resample, triCount
 /**
  * Open-water and cave/wreck/reef-labyrinth animals (see src/groups/pelagic.js). Conventions of src/models/kit.js:
  * nose +z, body length ~1 (nose +0.5, tail root -0.5, tail fins reach further), y up, x = left/right, vertex colours.
- * Schooling species (tuna, mahi-mahi, hammerhead, barracuda, bannerfish) stay under ~900 triangles; singles under ~8000.
+ * Schooling species stay light: hammerhead ~2400 triangles (schools of up to 22), tuna / mahi-mahi / barracuda ~1500-1700, bannerfish ~900; singles under ~8000.
  */
 
 const C = (hex) => new THREE.Color(hex);
@@ -79,125 +79,146 @@ const TUNA = [
   [-0.06, 0.072, 0.108, 0.092, 0], [-0.18, 0.056, 0.082, 0.07, 0], [-0.3, 0.038, 0.052, 0.046, 0], [-0.4, 0.022, 0.03, 0.028, 0],
   [-0.46, 0.014, 0.016, 0.015, 0, 2.5], [-0.5, 0.01, 0.01, 0.01, 0, 2.6],
 ];
-function buildTuna({ rings = 18, sides = 12 } = {}) {
-  const T = surfaceTools(TUNA), gold = C(0xe5bb2a), blue = C(0x2b5c90), steel = C(0xcfd8da);
+function buildTuna({ rings = 24, sides = 12 } = {}) {
+  const T = surfaceTools(TUNA), gold = C(0xe5bb2a), blue = C(0x2b5c90), steel = C(0xcfd8da), faint = C(0xaab6bb);
   const body = loft(TUNA, {
     rings, sides, back: 0x10223f, belly: 0xe6ebec,
     colorFn: (c, { z, s }) => {
       c.lerp(blue, 0.35 * smooth(0.3, 0.75, s) * smooth(0.0, 0.9, s));
       const stripe = (1 - smooth(0.05, 0.22, Math.abs(s - 0.04))) * smooth(0.3, 0.2, z) * smooth(-0.5, -0.32, z);
       c.lerp(gold, 1.0 * stripe);
-      if (s < -0.25) c.lerp(steel, 0.25 * smooth(-0.25, -0.7, s));
+      if (s < -0.25) {
+        c.lerp(steel, 0.25 * smooth(-0.25, -0.7, s));
+        const ln = smooth(0.6, 0.9, 0.5 + 0.5 * Math.sin(z * 82)) * smooth(0.34, 0.22, z) * smooth(-0.32, -0.2, z);   // faint broken vertical lines on the belly
+        c.lerp(faint, 0.4 * ln * smooth(-0.25, -0.5, s));
+      }
       c.multiplyScalar(0.96 + 0.06 * hash(z * 31, s * 7));
     },
   });
   const parts = [body];
   eyes(parts, T, 0.395, 0.22, 0.0155, 0xc9b24a);
-  skinLine(parts, T, [[0.39, -0.28], [0.425, -0.3], [0.46, -0.32], [0.488, -0.3]], 0.0022, 0x1b1718, 0.997, true);
+  skinLine(parts, T, [[0.39, -0.28], [0.425, -0.3], [0.46, -0.32], [0.488, -0.3]], 0.0022, 0x1b1718, 0.997, true);   // mouth
+  skinLine(parts, T, [[0.37, -0.5], [0.4, -0.5], [0.425, -0.48]], 0.0015, 0x3b4a50, 0.997);                          // lower jaw edge
   gillCover(parts, T, 0.325, 0.02);
+  gillCover(parts, T, 0.292, 0.012, 1.0, -0.8, 0.0014, 0x2a3438);
   const yel = C(0xf1cb2d), yelPale = C(0xe9d867), dark = C(0x2a2720);
   const edge = (col, a, b) => (c, { u, v }) => { c.copy(col); tip(c, u, a, b, dark, 0.8); };
   // first dorsal (spiny, falcate) and the long, sickle-shaped second dorsal / anal fins of the adult yellowfin
-  parts.push(fin(vfin([[0.11, 0.17, -0.01, 0.012], [0.15, 0.155, 0.01, 0.009], [0.19, 0.135, 0.05, 0.006], [0.215, 0.125, 0.085, 0.004]]),
-    { side: [1, 0, 0], span: 4, chord: 3, color: 0xe0b82f, colorFn: edge(yelPale, 0.7, 1) }));
-  parts.push(fin(vfin([[0.1, -0.03, -0.2, 0.01], [0.15, -0.07, -0.21, 0.007], [0.195, -0.14, -0.22, 0.004], [0.222, -0.2, -0.235, 0.003]]),
-    { side: [1, 0, 0], span: 4, chord: 3, color: 0xf1cb2d, colorFn: edge(yel, 0.75, 1) }));
-  parts.push(fin(vfin([[-0.09, -0.03, -0.2, 0.01], [-0.14, -0.07, -0.21, 0.007], [-0.185, -0.14, -0.22, 0.004], [-0.21, -0.2, -0.235, 0.003]]),
-    { side: [1, 0, 0], span: 4, chord: 3, color: 0xf1cb2d, colorFn: edge(yel, 0.75, 1) }));
-  for (let i = 0; i < 5; i++) { // finlets above and below the tail stock
-    const z = -0.265 - i * 0.04, h = 0.036 - i * 0.003;
+  parts.push(fin(vfin([[0.11, 0.17, -0.01, 0.012], [0.14, 0.158, 0.0, 0.01], [0.17, 0.145, 0.025, 0.008], [0.195, 0.13, 0.055, 0.006], [0.215, 0.115, 0.085, 0.004]]),
+    { side: [1, 0, 0], span: 5, chord: 4, color: 0xe0b82f, colorFn: edge(yelPale, 0.7, 1) }));
+  parts.push(fin(vfin([[0.1, -0.04, -0.155, 0.01], [0.13, -0.065, -0.17, 0.008], [0.16, -0.1, -0.19, 0.006], [0.185, -0.14, -0.215, 0.0045], [0.205, -0.185, -0.245, 0.0035], [0.222, -0.235, -0.285, 0.0025]]),
+    { side: [1, 0, 0], span: 6, chord: 4, color: 0xf1cb2d, colorFn: edge(yel, 0.75, 1) }));
+  parts.push(fin(vfin([[-0.09, -0.04, -0.155, 0.01], [-0.115, -0.065, -0.17, 0.008], [-0.145, -0.1, -0.19, 0.006], [-0.17, -0.14, -0.215, 0.0045], [-0.192, -0.185, -0.245, 0.0035], [-0.21, -0.235, -0.285, 0.0025]]),
+    { side: [1, 0, 0], span: 6, chord: 4, color: 0xf1cb2d, colorFn: edge(yel, 0.75, 1) }));
+  for (let i = 0; i < 8; i++) { // finlets above and below the tail stock
+    const z = -0.265 - i * 0.026, h = 0.036 - i * 0.002;
     for (const dir of [1, -1]) {
-      const y0 = dir > 0 ? T.top(z) - 0.004 : T.bot(z) + 0.004;
-      parts.push(fin([{ le: [0, y0, z + 0.014], te: [0, y0, z - 0.004], t: 0.004 }, { le: [0, y0 + h * dir, z - 0.003], te: [0, y0 + h * dir, z - 0.016], t: 0.002 }],
+      const y0 = dir > 0 ? T.top(z) - 0.008 : T.bot(z) + 0.008;
+      parts.push(fin([{ le: [0, y0, z + 0.016], te: [0, y0, z - 0.006], t: 0.004 }, { le: [0, y0 + h * dir, z - 0.003], te: [0, y0 + h * dir, z - 0.016], t: 0.002 }],
         { side: [1, 0, 0], span: 2, chord: 2, color: 0xf3d12e, colorFn: (c, { v }) => tip(c, v, 0.6, 1, dark, 0.8) }));
     }
   }
-  parts.push(fin(lunate({ z0: -0.5, half: 0.17, sweep: 0.15, c0: 0.05, cT: 0.032, n: 7 }), {
-    side: [1, 0, 0], span: 7, chord: 3, color: 0x3a4a52,
+  parts.push(fin(lunate({ z0: -0.5, half: 0.17, sweep: 0.15, c0: 0.05, cT: 0.032, n: 9 }), {
+    side: [1, 0, 0], span: 9, chord: 4, color: 0x3a4a52,
     colorFn: (c, { u, p }) => { c.lerp(C(0x7d6e2c), 0.35); tip(c, u, 0.7, 1, C(0x1e2428), 0.6); },
   }));
-  const pecR = fin(pfin([[0.075, -0.05, 0.26, 0.225, 0.008], [0.15, -0.1, 0.2, 0.13, 0.004], [0.215, -0.14, 0.13, 0.06, 0.0025]]),
-    { side: [0.2, 1, 0], span: 3, chord: 3, color: 0xc8b13a, colorFn: (c, { up }) => { if (!up) c.lerp(steel, 0.7); } });
+  const keel = fin(pfin([[0.006, 0, -0.405, -0.482, 0.004], [0.022, 0, -0.425, -0.482, 0.003], [0.036, 0, -0.45, -0.482, 0.002]]), { side: [0, 1, 0], span: 3, chord: 3, color: 0xcfc060 });   // lateral keel on the tail stock
+  parts.push(keel, mirrorX(keel));
+  const pecR = fin(pfin([[0.075, -0.05, 0.26, 0.225, 0.008], [0.11, -0.075, 0.23, 0.175, 0.006], [0.15, -0.1, 0.2, 0.13, 0.004], [0.19, -0.125, 0.165, 0.095, 0.003], [0.215, -0.14, 0.13, 0.06, 0.0025]]),
+    { side: [0.2, 1, 0], span: 5, chord: 4, color: 0xc8b13a, colorFn: (c, { up }) => { if (!up) c.lerp(steel, 0.7); } });
   parts.push(pecR, mirrorX(pecR));
+  const pelR = fin(pfin([[0.015, -0.09, 0.19, 0.15, 0.004], [0.03, -0.12, 0.175, 0.115, 0.0025]]), { side: [0.9, 0.45, 0], span: 2, chord: 3, color: 0xcfc268 });
+  parts.push(pelR, mirrorX(pelR));
   return merged(parts);
 }
 
 // ===================================================== MAHI-MAHI (school) =====================================================
 const MAHI = [
-  [0.5, 0.012, 0.04, 0.03, -0.01], [0.47, 0.04, 0.09, 0.05, 0.0], [0.42, 0.058, 0.12, 0.07, 0.01], [0.34, 0.066, 0.135, 0.09, 0.01],
-  [0.22, 0.07, 0.13, 0.095, 0.005], [0.05, 0.063, 0.108, 0.085, 0], [-0.12, 0.05, 0.078, 0.065, 0], [-0.27, 0.035, 0.05, 0.045, 0],
+  [0.5, 0.012, 0.03, 0.026, -0.014], [0.486, 0.03, 0.082, 0.04, -0.006, 2.3], [0.462, 0.045, 0.118, 0.056, 0.002, 2.5], [0.42, 0.057, 0.135, 0.07, 0.009, 2.5],
+  [0.34, 0.066, 0.14, 0.088, 0.012, 2.3], [0.22, 0.07, 0.132, 0.096, 0.006], [0.05, 0.063, 0.108, 0.085, 0], [-0.12, 0.05, 0.078, 0.065, 0], [-0.27, 0.035, 0.05, 0.045, 0],
   [-0.4, 0.02, 0.027, 0.025, 0], [-0.5, 0.011, 0.012, 0.012, 0, 2.5],
 ];
-function buildMahi({ rings = 20, sides = 12 } = {}) {
-  const T = surfaceTools(MAHI), gold = C(0xe9c53a), green = C(0x2fa77d), blue = C(0x1c8fd1), spot = C(0x37c8f0);
+function buildMahi({ rings = 26, sides = 14 } = {}) {
+  const T = surfaceTools(MAHI), green = C(0x2fa77d), blue = C(0x1c8fd1), spot = C(0x37c8f0);
   const body = loft(MAHI, {
     rings, sides, back: 0x1e9a8c, belly: 0xf1e9a8,
     colorFn: (c, { z, s }) => {
       c.lerp(blue, 0.8 * smooth(0.4, 0.9, s)); c.lerp(green, 0.6 * smooth(0.15, 0.6, s) * (1 - smooth(0.75, 1, s)));
       c.lerp(C(0xffd23a), 0.95 * smooth(0.5, 0.0, s) * smooth(-0.55, -0.3, z));   // golden flank
       if (s < -0.5) c.lerp(C(0xf6efc0), 0.5);
-      const dot = hash(Math.floor(z * 46), Math.floor((s + 1) * 6)), inSpots = smooth(0.0, 0.5, s) * (dot > 0.86 ? 1 : 0);
-      c.lerp(spot, 0.55 * inSpots);
+      const dot = hash(Math.floor(z * 52), Math.floor((s + 1) * 7)), inSpots = smooth(-0.35, -0.1, s) * smooth(0.75, 0.5, s) * (dot > 0.8 ? 1 : 0) * smooth(0.46, 0.36, z);
+      c.lerp(spot, 0.8 * inSpots);   // scattered electric-blue spots on the flank
     },
   });
   const parts = [body];
   eyes(parts, T, 0.385, 0.18, 0.0135, 0xcfa43a);
-  skinLine(parts, T, [[0.38, -0.3], [0.43, -0.32], [0.47, -0.3], [0.495, -0.2]], 0.002, 0x20211a, 0.997, true);
+  skinLine(parts, T, [[0.38, -0.3], [0.43, -0.32], [0.47, -0.3], [0.495, -0.2]], 0.002, 0x20211a, 0.997, true);   // oblique, terminal mouth
+  skinLine(parts, T, [[0.345, 0.95], [0.335, 0.2], [0.34, -0.55]], 0.0016, 0x1d3a36, 0.997);                      // gill cover edge
+  parts.push(blob([0, T.bot(0.488) + 0.006, 0.492], [0.01, 0.004, 0.008], 0xe8e2b0, { w: 6, h: 3 }));             // lower jaw tip
+  const ray = (c, v) => { if (Math.round(v * 16) % 2) c.multiplyScalar(0.9); };
   const dors = [];
-  for (let i = 0; i <= 9; i++) {   // one long dorsal from above the eye to the tail; tall in front, tapering back
-    const z = 0.38 - i * 0.082, h = i === 0 ? 0.05 : 0.055 * Math.pow(1 - (i - 1) / 9, 1.1) + 0.02;
-    dors.push([z, T.top(z) - 0.008, T.top(z) + h, 0.006 - i * 0.0003]);
+  for (let i = 0; i <= 16; i++) {   // one long dorsal from above the eye to the tail: tall rays in front, tapering back
+    const z = 0.4 - i * 0.052, h = 0.02 + 0.058 * Math.pow(Math.max(0, 1 - Math.max(0, i - 2) / 15.5), 1.2);
+    dors.push([z, T.top(z) - 0.008, T.top(z) + h, 0.006 - i * 0.0002]);
   }
-  parts.push(fin(strip(dors), { side: [1, 0, 0], span: 10, chord: 3, color: 0x2a86c9, colorFn: (c, { u }) => { c.lerp(C(0x3aa6b8), 0.4 * smooth(0, 0.7, 1 - u)); tip(c, u, 0.85, 1, C(0x1d5fa0), 0.5); } }));
+  parts.push(fin(strip(dors), { side: [1, 0, 0], span: 17, chord: 3, color: 0x2a86c9, colorFn: (c, { u, v }) => { c.lerp(C(0x3aa6b8), 0.4 * smooth(0, 0.7, 1 - u)); tip(c, u, 0.85, 1, C(0x1d5fa0), 0.5); ray(c, v); } }));
   const anal = [];
-  for (let i = 0; i <= 5; i++) { const z = -0.02 - i * 0.07, h = 0.065 - i * 0.008; anal.push([z, T.bot(z) + 0.006, T.bot(z) - h, 0.005]); }
-  parts.push(fin(strip(anal), { side: [1, 0, 0], span: 6, chord: 3, color: 0xe3c63c, colorFn: (c, { u }) => tip(c, u, 0.8, 1, C(0x9a9a52), 0.5) }));
-  parts.push(fin(lunate({ z0: -0.5, half: 0.16, sweep: 0.14, c0: 0.07, cT: 0.045, n: 6, pow: 1.5 }), {
-    side: [1, 0, 0], span: 6, chord: 3, color: 0xd5cf3a, colorFn: (c, { u }) => tip(c, u, 0.75, 1, C(0x3f7d63), 0.55),
+  for (let i = 0; i <= 9; i++) { const z = -0.02 - i * 0.04, h = 0.068 - 0.04 * smooth(0.1, 1, i / 9) + (i < 3 ? 0.006 * i : 0); anal.push([z, T.bot(z) + 0.006, T.bot(z) - h, 0.005]); }
+  parts.push(fin(strip(anal), { side: [1, 0, 0], span: 10, chord: 3, color: 0xe3c63c, colorFn: (c, { u, v }) => { tip(c, u, 0.8, 1, C(0x9a9a52), 0.5); ray(c, v); } }));
+  parts.push(fin(lunate({ z0: -0.5, half: 0.16, sweep: 0.14, c0: 0.07, cT: 0.045, n: 9, pow: 1.5 }), {
+    side: [1, 0, 0], span: 9, chord: 5, color: 0xd5cf3a, colorFn: (c, { u }) => tip(c, u, 0.75, 1, C(0x3f7d63), 0.55),
   }));
-  const pecR = fin(pfin([[0.07, -0.07, 0.25, 0.21, 0.006], [0.11, -0.095, 0.22, 0.15, 0.004], [0.145, -0.115, 0.185, 0.1, 0.0025]]), { side: [0.2, 1, 0], span: 3, chord: 3, color: 0xcfe0c0 });
+  const pecR = fin(pfin([[0.066, -0.04, 0.25, 0.215, 0.006], [0.09, -0.056, 0.225, 0.17, 0.005], [0.12, -0.072, 0.2, 0.13, 0.0035], [0.15, -0.088, 0.18, 0.095, 0.0025]]), { side: [0.3, 1, 0], span: 4, chord: 4, color: 0xa8d4c0, colorFn: (c, { up }) => { if (!up) c.lerp(C(0xf0e8a8), 0.5); } });
   parts.push(pecR, mirrorX(pecR));
+  const pelR = fin(pfin([[0.012, -0.085, 0.17, 0.115, 0.006], [0.028, -0.125, 0.15, 0.07, 0.004], [0.036, -0.16, 0.125, 0.022, 0.0025]]), { side: [1, 0.3, 0], span: 3, chord: 4, color: 0xf0e8a8, colorFn: (c, { v }) => tip(c, v, 0.7, 1, C(0x5aa8b0), 0.5) });
+  parts.push(pelR, mirrorX(pelR));
   return merged(parts);
 }
 
 // ===================================================== GREAT BARRACUDA (school) =====================================================
 const BARRA = [
-  [0.5, 0.004, 0.004, 0.004, 0], [0.488, 0.014, 0.014, 0.012, -0.002], [0.46, 0.024, 0.026, 0.022, -0.003], [0.42, 0.034, 0.04, 0.032, -0.002],
+  [0.49, 0.004, 0.004, 0.004, -0.004], [0.478, 0.013, 0.012, 0.011, -0.004], [0.46, 0.022, 0.024, 0.02, -0.003], [0.42, 0.034, 0.04, 0.032, -0.002],
   [0.36, 0.043, 0.054, 0.044, 0], [0.28, 0.05, 0.064, 0.052, 0], [0.15, 0.052, 0.07, 0.058, 0], [0.0, 0.05, 0.068, 0.058, 0],
   [-0.14, 0.042, 0.056, 0.05, 0], [-0.28, 0.032, 0.04, 0.036, 0], [-0.4, 0.02, 0.024, 0.022, 0], [-0.46, 0.013, 0.015, 0.014, 0, 2.5], [-0.5, 0.01, 0.01, 0.01, 0, 2.6],
 ];
-function buildBarracuda({ rings = 20, sides = 10 } = {}) {
+// protruding lower jaw (the underbite): a slim wedge whose tip reaches past the snout
+const BARRA_JAW = [[0.506, 0.003, 0.003, 0.003, -0.0155], [0.497, 0.008, 0.005, 0.005, -0.0155], [0.475, 0.014, 0.007, 0.0065, -0.016], [0.44, 0.02, 0.009, 0.009, -0.0175], [0.4, 0.025, 0.011, 0.011, -0.0215], [0.36, 0.028, 0.014, 0.013, -0.026]];
+function buildBarracuda({ rings = 26, sides = 12 } = {}) {
   const T = surfaceTools(BARRA), olive = C(0x7c968f), silver = C(0xe6eeec);
   const body = loft(BARRA, {
     rings, sides, back: 0x6b8780, belly: 0xfafaf6,
     colorFn: (c, { z, s }) => {
       c.lerp(silver, 0.75 * smooth(0.8, 0.05, s)); c.lerp(olive, 0.55 * smooth(0.45, 0.95, s));
-      const bar = smooth(0.45, 0.8, 0.5 + 0.5 * Math.sin(z * 58 + s * 2.2)) * smooth(0.0, 0.45, s) * smooth(0.36, 0.25, z) * smooth(-0.42, -0.2, z);
-      c.lerp(C(0x1f2a2a), 0.65 * bar);
+      const bar = smooth(0.55, 0.8, 0.5 + 0.5 * Math.sin(z * 66 + s * 2.2)) * smooth(-0.1, 0.35, s) * smooth(0.36, 0.25, z) * smooth(-0.42, -0.2, z);
+      c.lerp(C(0x18221f), 0.85 * bar);   // dark bars on the upper flank
       const bz = Math.sin((z + 0.4) * 17 * Math.PI), blotch = hash(Math.floor((z + 0.4) * 17), 3) > 0.4 ? 1 : 0;   // dark blotches on the lower rear flank
       c.lerp(C(0x1b2123), 0.7 * blotch * smooth(0.2, 0.6, Math.abs(bz)) * smooth(0.0, -0.2, s) * smooth(-0.85, -0.45, s) * smooth(0.2, 0.0, z) * smooth(-0.4, -0.25, z));
+      if (z > 0.38) c.lerp(C(0x3e5551), 0.5 * smooth(0.2, 0.7, s));   // darker snout
     },
   });
-  const parts = [body];
+  const jaw = loft(BARRA_JAW, { rings: BARRA_JAW.length * 2, sides: 8, back: 0xc3cfcb, belly: 0xf4f6f2 });
+  const parts = [body, jaw];
   eyes(parts, T, 0.38, 0.2, 0.012, 0xcaa83a);
-  // underslung jaw with a visible gape, tiny fangs and the protruding lower tip
-  skinLine(parts, T, [[0.375, -0.26], [0.41, -0.3], [0.445, -0.33], [0.478, -0.3]], 0.002, 0x15191a, 0.997, true);
-  parts.push(blob([0, T.bot(0.478) + 0.003, 0.49], [0.007, 0.005, 0.016], 0xd7dcd8, { w: 6, h: 4 }));
-  for (let i = 0; i < 4; i++) for (const sx of [1, -1]) {
-    const z = 0.405 + i * 0.019, p = T.surf(z, -0.3, 0.97);
-    parts.push(tube([[p[0] * sx, p[1] - 0.001, z, 0.0016], [p[0] * sx * 0.96, p[1] - 0.012, z + 0.004, 0.0003]], { segs: 2, sides: 3, color: 0xf3f4ee }));
+  skinLine(parts, T, [[0.375, -0.26], [0.41, -0.3], [0.445, -0.33], [0.478, -0.3]], 0.002, 0x15191a, 0.997, true);   // the gape
+  const fang = (x, y, z, h, r, lean) => parts.push(tube([[x, y, z, r], [x * 0.98, y + h, z + lean, r * 0.15]], { segs: 2, sides: 3, color: 0xf3f4ee }));
+  for (let i = 0; i < 5; i++) for (const sx of [1, -1]) {   // fangs along the upper jaw and a smaller row in the lower
+    const z = 0.4 + i * 0.018, p = T.surf(z, -0.31, 0.97);
+    fang(p[0] * sx, p[1] - 0.001, z, i % 2 ? -0.006 : -0.011, 0.0018, 0.004);
+    if (i % 2 === 0) { const q = T.surf(z + 0.009, -0.31, 0.9); fang(q[0] * sx * 0.9, q[1] - 0.012, z + 0.009, 0.007, 0.0014, 0.001); }
   }
   gillCover(parts, T, 0.31, 0.016, 1.1, -0.95);
-  const fc = (c, { u, v }) => { c.lerp(C(0x44504f), 0.6); };
-  parts.push(fin(vfin([[0.07, 0.045, -0.012, 0.007], [0.1, 0.03, -0.01, 0.005], [0.12, 0.02, -0.005, 0.0035]]), { side: [1, 0, 0], span: 3, chord: 3, color: 0x59605b, colorFn: fc }));
-  parts.push(fin(vfin([[0.052, -0.265, -0.31, 0.006], [0.085, -0.285, -0.325, 0.004], [0.1, -0.31, -0.335, 0.003]]), { side: [1, 0, 0], span: 3, chord: 3, color: 0x59605b, colorFn: fc }));
-  parts.push(fin(vfin([[-0.05, -0.265, -0.31, 0.006], [-0.085, -0.285, -0.325, 0.004], [-0.1, -0.31, -0.335, 0.003]]), { side: [1, 0, 0], span: 3, chord: 3, color: 0x6a706a, colorFn: fc }));
-  parts.push(fin(lunate({ z0: -0.5, half: 0.1, sweep: 0.085, c0: 0.06, cT: 0.05, n: 6, pow: 1.2 }), {
-    side: [1, 0, 0], span: 6, chord: 3, color: 0x4c5654,
+  const fc = (c, { u, v }) => { c.lerp(C(0x44504f), 0.6); if (Math.round(u * 5) % 2) c.multiplyScalar(0.88); };
+  parts.push(fin(vfin([[0.066, 0.065, -0.025, 0.006], [0.085, 0.052, -0.02, 0.005], [0.104, 0.038, -0.012, 0.004], [0.12, 0.025, -0.002, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x59605b, colorFn: fc }));
+  parts.push(fin(vfin([[0.05, -0.262, -0.318, 0.006], [0.068, -0.275, -0.322, 0.0045], [0.085, -0.292, -0.33, 0.0035], [0.1, -0.312, -0.34, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x59605b, colorFn: fc }));
+  parts.push(fin(vfin([[-0.05, -0.265, -0.315, 0.006], [-0.068, -0.28, -0.32, 0.0045], [-0.085, -0.295, -0.328, 0.0035], [-0.1, -0.312, -0.34, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x6a706a, colorFn: fc }));
+  parts.push(fin(lunate({ z0: -0.5, half: 0.1, sweep: 0.085, c0: 0.06, cT: 0.05, n: 9, pow: 1.2 }), {
+    side: [1, 0, 0], span: 9, chord: 5, color: 0x4c5654,
     colorFn: (c, { u, p }) => { tip(c, u, 0.85, 1, C(0xf0f2ee), 0.9 * smooth(0.04, 0.08, Math.abs(p.y))); },
   }));
-  const pecR = fin(pfin([[0.05, -0.04, 0.24, 0.215, 0.005], [0.075, -0.06, 0.22, 0.18, 0.004], [0.095, -0.075, 0.2, 0.15, 0.003]]), { side: [0.2, 1, 0], span: 3, chord: 3, color: 0x777e78 });
+  const pecR = fin(pfin([[0.05, -0.04, 0.24, 0.215, 0.005], [0.065, -0.052, 0.23, 0.195, 0.004], [0.08, -0.064, 0.215, 0.17, 0.0035], [0.095, -0.075, 0.2, 0.15, 0.003]]), { side: [0.2, 1, 0], span: 4, chord: 4, color: 0x777e78 });
   parts.push(pecR, mirrorX(pecR));
+  const pelR = fin(pfin([[0.012, -0.055, 0.075, 0.03, 0.004], [0.022, -0.076, 0.065, 0.012, 0.003], [0.032, -0.098, 0.055, -0.003, 0.002]]), { side: [0.9, 0.35, 0], span: 3, chord: 4, color: 0x8a928c });
+  parts.push(pelR, mirrorX(pelR));
   return merged(parts);
 }
 
@@ -244,40 +265,66 @@ function buildBannerfish({ rings = 26, sides = 8 } = {}) {
 
 // ===================================================== SCALLOPED HAMMERHEAD (school) =====================================================
 const HAMMER = [
-  [0.47, 0.01, 0.012, 0.012, 0], [0.44, 0.03, 0.022, 0.022, 0], [0.38, 0.05, 0.03, 0.03, 0], [0.3, 0.062, 0.048, 0.05, 0],
-  [0.2, 0.07, 0.07, 0.065, 0], [0.08, 0.072, 0.082, 0.072, 0], [-0.05, 0.068, 0.08, 0.07, 0], [-0.2, 0.052, 0.062, 0.052, 0.003],
-  [-0.33, 0.034, 0.04, 0.034, 0.005], [-0.43, 0.022, 0.026, 0.02, 0.007, 2.4], [-0.5, 0.016, 0.015, 0.012, 0.008, 2.6],
+  [0.405, 0.01, 0.012, 0.01, 0], [0.385, 0.032, 0.02, 0.02, 0], [0.35, 0.05, 0.03, 0.028, 0], [0.3, 0.06, 0.044, 0.042, 0], [0.22, 0.068, 0.064, 0.058, 0],
+  [0.12, 0.073, 0.08, 0.07, 0], [0.0, 0.07, 0.086, 0.072, 0], [-0.12, 0.06, 0.076, 0.06, 0.001], [-0.25, 0.043, 0.056, 0.042, 0.003],
+  [-0.36, 0.028, 0.036, 0.026, 0.006], [-0.45, 0.018, 0.022, 0.016, 0.008, 2.4], [-0.5, 0.014, 0.015, 0.012, 0.008, 2.6],
 ];
-// cephalofoil (right half): scalloped leading edge with the central notch and two lateral indentations, eyes on the tips
-const CEPH = [[0.0, 0.452, 0.34, 0.034], [0.03, 0.466, 0.336, 0.034], [0.055, 0.458, 0.332, 0.032], [0.08, 0.452, 0.334, 0.03], [0.1, 0.46, 0.342, 0.027], [0.12, 0.445, 0.352, 0.022], [0.138, 0.415, 0.37, 0.016]];
-function buildHammerhead({ rings = 16, sides = 10 } = {}) {
-  const T = surfaceTools(HAMMER), top = C(0x6c6a54), flank = C(0x908a6c), belly = C(0xf0eee2);
-  const body = loft(HAMMER, {
-    rings, sides, back: 0x6c6a54, belly: 0xf0eee2,
-    colorFn: (c, { z, s }) => { c.copy(top).lerp(flank, smooth(0.9, 0.1, s)); c.lerp(belly, smooth(0.0, -0.3, s)); c.multiplyScalar(0.97 + 0.05 * hash(z * 53, s * 9)); },
-  });
-  const parts = [body];
-  const wing = fin(CEPH.filter((_, i) => i !== 1 && i !== 4).map(([x, le, te, t]) => ({ le: [x, -0.003, le], te: [x, -0.003, te], t })), {
-    side: [0, 1, 0], span: 5, chord: 4, color: 0x77735b,
-    colorFn: (c, { up, u }) => { if (!up) c.lerp(belly, 0.9); else c.lerp(top, 0.3); },
-  });
-  parts.push(wing, mirrorX(wing));
-  for (const sx of [1, -1]) {
-    parts.push(blob([sx * 0.145, -0.002, 0.402], [0.013, 0.014, 0.017], 0x232019, { w: 6, h: 4 }));
-    parts.push(blob([sx * 0.152, -0.002, 0.404], [0.007, 0.009, 0.011], 0x050505, { w: 5, h: 3 }));
+// cephalofoil ("hammer"): a flat wing across the head. Leading edge = swept arch with a median notch and two indentations per side (the scallops),
+// trailing edge swept back to the gill region, eyes on the rounded tips. Built as a loft along x whose rings are flat airfoil sections.
+const HX = 0.172;
+const gauss = (x, c, w) => Math.exp(-(((x - c) / w) ** 2));
+const hamLE = (x) => 0.472 - 2.3 * x * x - 0.026 * gauss(x, 0, 0.012) - 0.013 * gauss(x, 0.078, 0.008) - 0.01 * gauss(x, 0.124, 0.007);
+const hamTE = (x) => 0.285 + 0.085 * (x / HX) ** 2.2;
+const hamTh = (x) => 0.031 * (1 - 0.68 * Math.pow(x / HX, 1.4));
+const hamRound = (x) => Math.sqrt(Math.max(0, 1 - Math.pow(x / HX, 8)));
+const hamZc = (x) => (hamLE(x) + hamTE(x)) / 2;
+const HAM_P = 2.7;
+/** y of the lower surface of the hammer at (x, z) (for mouth, nostril grooves). */
+const hamBottom = (x, z) => { const ax = Math.abs(x), h = (hamLE(ax) - hamTE(ax)) / 2 * hamRound(ax), u = Math.min(1, Math.abs(z - hamZc(ax)) / Math.max(h, 1e-4)); return -hamTh(ax) * 0.95 * Math.pow(1 - Math.pow(u, HAM_P), 1 / HAM_P); };
+/** Make the winding of a closed mesh point outward (signed volume > 0). */
+function outward(g) {
+  const p = g.attributes.position.array, ix = g.index.array; let v = 0;
+  for (let i = 0; i < ix.length; i += 3) { const a = ix[i] * 3, b = ix[i + 1] * 3, c = ix[i + 2] * 3; v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]); }
+  if (v < 0) { for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } g.index.needsUpdate = true; }
+  g.computeVertexNormals(); return g;
+}
+function cephalofoil({ sides = 10, colorFn }) {
+  const P = Array.from({ length: 16 }, (_, i) => HX * (1 - i / 16)), xs = [...P, 0, ...P.slice().reverse().map((x) => -x)];
+  const secs = xs.map((x) => { const ax = Math.abs(x), k = hamRound(ax), t = hamTh(ax) * k; return [x, (hamLE(ax) - hamTE(ax)) / 2 * k, t, t * 0.95, 0, HAM_P]; });
+  const g = loft(secs, { rings: secs.length, sides, back: 0x6c6a54, belly: 0xf0eee2, colorFn });
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const ax = p.getZ(i); p.setXYZ(i, ax, p.getY(i), hamZc(Math.abs(ax)) + p.getX(i)); }   // axis z -> world x, local chord x -> world z
+  return outward(g);
+}
+function buildHammerhead({ rings = 28, sides = 12 } = {}) {
+  const T = surfaceTools(HAMMER), top = C(0x706850), flank = C(0x8f866a), belly = C(0xf0eee2), dark = C(0x2c2b26);
+  const skin = (c, { z, s }) => { c.copy(top).lerp(flank, smooth(0.9, 0.1, s)); c.lerp(belly, smooth(0.0, -0.3, s)); c.multiplyScalar(0.97 + 0.05 * hash(z * 53, s * 9)); };
+  const body = loft(HAMMER, { rings, sides, back: 0x706850, belly: 0xf0eee2, colorFn: skin });
+  const parts = [body, cephalofoil({ sides: 10, colorFn: skin })];
+  for (const sx of [1, -1]) {   // eyes bulge from the rounded tips
+    parts.push(blob([sx * (HX - 0.006), 0.0, hamZc(HX * 0.97)], [0.011, 0.013, 0.015], 0x201d16, { w: 7, h: 5 }));
+    parts.push(blob([sx * (HX + 0.002), 0.0, hamZc(HX * 0.97) + 0.005], [0.005, 0.007, 0.009], 0x020202, { w: 5, h: 3 }));
+    const ng = []; for (let i = 0; i < 9; i++) { const x = 0.03 + i * 0.015, z = hamLE(x) - 0.013; ng.push([sx * x, hamBottom(x, z) - 0.0008, z, 0.0013]); }
+    parts.push(tube(ng, { segs: 8, sides: 3, color: 0x8c8873 }));   // nasal grooves along the underside of the leading edge
+    for (let i = 0; i < 5; i++) {   // five gill slits
+      const z = 0.285 - i * 0.012, pts = [[z, 0.85], [z - 0.004, 0.2], [z - 0.002, -0.4]], q = pts.map(([zz, a]) => { const w = T.surf(zz, sx > 0 ? a : Math.PI - a, 0.996); return [w[0], w[1], w[2], 0.0016]; });
+      parts.push(tube(q, { segs: 3, sides: 3, color: 0x4a4638 }));
+    }
   }
-  const mp = []; for (let i = 0; i <= 5; i++) { const x = (i / 2.5 - 1) * 0.045; mp.push([x, -0.02, 0.385 - 5.5 * x * x, 0.0025]); }
-  parts.push(tube(mp, { segs: 6, sides: 3, color: 0x2a2423 }));
-  const d1 = (c, { v }) => { tip(c, v, 0.85, 1, C(0x302f2a), 0.5); };
-  parts.push(fin(vfin([[0.07, 0.12, -0.035, 0.014], [0.14, 0.088, -0.025, 0.009], [0.215, 0.045, -0.012, 0.006], [0.25, 0.01, -0.016, 0.004]]), { side: [1, 0, 0], span: 4, chord: 3, color: 0x75725b, colorFn: d1 }));
-  parts.push(fin(vfin([[0.035, -0.255, -0.325, 0.01], [0.062, -0.28, -0.335, 0.009], [0.098, -0.325, -0.36, 0.005]]), { side: [1, 0, 0], span: 3, chord: 3, color: 0x75725b }));
-  parts.push(fin(vfin([[-0.022, -0.265, -0.335, 0.01], [-0.055, -0.285, -0.34, 0.009], [-0.09, -0.33, -0.365, 0.005]]), { side: [1, 0, 0], span: 3, chord: 3, color: 0x75725b }));
-  parts.push(fin(vfin([[0.242, -0.7, -0.712, 0.005], [0.12, -0.565, -0.64, 0.012], [0.02, -0.465, -0.53, 0.016], [-0.105, -0.57, -0.617, 0.008], [-0.125, -0.6, -0.625, 0.005]]),
-    { side: [1, 0, 0], span: 5, chord: 3, color: 0x75725b, colorFn: (c, { u }) => tip(c, u, 0.8, 1, C(0x2f2e2a), 0.5) }));
-  const pecR = fin(pfin([[0.05, -0.05, 0.22, 0.105, 0.016], [0.16, -0.115, 0.155, 0.073, 0.011], [0.268, -0.2, 0.035, 0.018, 0.004]]),
-    { side: [0.57, 0.82, 0], span: 3, chord: 3, color: 0x77735b, colorFn: (c, { v, up }) => { if (!up) c.lerp(belly, 0.8); tip(c, v, 0.7, 1, C(0x2c2b27), up ? 0.5 : 0.9); } });
+  const mp = []; for (let i = 0; i <= 6; i++) { const x = (i / 3 - 1) * 0.045, z = 0.385 - 11 * x * x; mp.push([x, hamBottom(x, z) - 0.0008, z, 0.0022]); }
+  parts.push(tube(mp, { segs: 7, sides: 3, color: 0x2a2423 }));   // the mouth: a broad arch under the head
+  const d1 = (c, { v }) => { tip(c, v, 0.8, 1, C(0x302f2a), 0.6); };
+  parts.push(fin(vfin([[0.07, 0.135, -0.05, 0.016], [0.11, 0.115, -0.04, 0.013], [0.15, 0.092, -0.027, 0.01], [0.19, 0.066, -0.02, 0.0075], [0.225, 0.037, -0.022, 0.005], [0.25, 0.006, -0.035, 0.003]]),
+    { side: [1, 0, 0], span: 6, chord: 5, color: 0x75725b, colorFn: d1 }));
+  parts.push(fin(vfin([[0.03, -0.25, -0.325, 0.01], [0.055, -0.275, -0.335, 0.009], [0.078, -0.3, -0.35, 0.007], [0.098, -0.33, -0.368, 0.004]]), { side: [1, 0, 0], span: 4, chord: 4, color: 0x75725b, colorFn: d1 }));
+  parts.push(fin(vfin([[-0.02, -0.262, -0.335, 0.01], [-0.045, -0.282, -0.34, 0.009], [-0.068, -0.31, -0.355, 0.007], [-0.09, -0.335, -0.368, 0.004]]), { side: [1, 0, 0], span: 4, chord: 4, color: 0x75725b, colorFn: d1 }));
+  // heterocercal tail: long upper lobe sweeping up and back with a subterminal notch, shorter lower lobe
+  parts.push(fin(vfin([[0.245, -0.697, -0.712, 0.004], [0.2, -0.655, -0.702, 0.006], [0.15, -0.6, -0.672, 0.009], [0.09, -0.54, -0.628, 0.012], [0.03, -0.47, -0.57, 0.016], [-0.03, -0.495, -0.585, 0.013], [-0.09, -0.545, -0.622, 0.009], [-0.14, -0.59, -0.648, 0.005]]),
+    { side: [1, 0, 0], span: 8, chord: 5, color: 0x75725b, colorFn: (c, { u, v }) => { tip(c, u, 0.8, 1, C(0x2f2e2a), 0.55); tip(c, 1 - v, 0.85, 1, C(0x2f2e2a), 0.4); } }));
+  const pecR = fin(pfin([[0.045, -0.048, 0.225, 0.11, 0.018], [0.1, -0.078, 0.19, 0.095, 0.014], [0.16, -0.118, 0.14, 0.063, 0.01], [0.215, -0.16, 0.085, 0.025, 0.0065], [0.25, -0.188, 0.035, 0.0, 0.004], [0.268, -0.205, 0.005, -0.012, 0.002]]),
+    { side: [0.57, 0.82, 0], span: 6, chord: 5, color: 0x77735b, colorFn: (c, { v, up }) => { if (!up) c.lerp(belly, 0.8); tip(c, v, 0.65, 1, dark, up ? 0.5 : 0.9); } });
   parts.push(pecR, mirrorX(pecR));
-  const pelR = fin(pfin([[0.03, -0.062, -0.12, -0.18, 0.008], [0.085, -0.1, -0.15, -0.2, 0.004]]), { side: [0.3, 0.95, 0], span: 2, chord: 3, color: 0xb8b8a4 });
+  const pelR = fin(pfin([[0.02, -0.046, -0.115, -0.185, 0.009], [0.045, -0.068, -0.125, -0.19, 0.007], [0.075, -0.096, -0.14, -0.2, 0.004]]), { side: [0.7, 0.7, 0], span: 3, chord: 4, color: 0xb8b8a4 });
   parts.push(pelR, mirrorX(pelR));
   return merged(parts);
 }

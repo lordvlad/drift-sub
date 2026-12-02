@@ -2,7 +2,8 @@
 // Tints mirror what fauna.js applies in the sea (instance colours for schools, bodyTint for solitary animals).
 import * as THREE from 'three';
 import { registerModel } from './registry.js';
-import { fishGeometry, mantaGeometry, orcaGeometry, dolphinGeometry } from '../creatures.js';
+import { mantaGeometry, orcaGeometry, dolphinGeometry } from '../creatures.js';
+import { fishGeometry } from './fish.js';
 import { sharkGeometry } from './shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './whale.js';
 import { squidGeometry, giantSquidGeometry } from './squid.js';
@@ -17,10 +18,10 @@ for (const sp of FISH) {
   registerModel(sp.id, {
     kind: 'school-member', tint: rainbow ? 0xffffff : mix(sp.colors),
     geometry: () => {
-      const g = fishGeometry();
+      const g = fishGeometry(sp.shape, { detail: 1 });
       if (rainbow) {   // rainbow runner: a hue ramp along the body
         const p = g.attributes.position, c = g.attributes.color, k = new THREE.Color();
-        for (let i = 0; i < p.count; i++) { k.setHSL((0.5 - p.getZ(i)) * 0.95, 0.8, 0.55); c.setXYZ(i, k.r * 1.25, k.g * 1.25, k.b * 1.25); }
+        for (let i = 0; i < p.count; i++) { k.setHSL((0.5 - p.getZ(i)) * 0.95, 0.8, 0.55); c.setXYZ(i, c.getX(i) * k.r * 1.25, c.getY(i) * k.g * 1.25, c.getZ(i) * k.b * 1.25); }   // the hue ramp tints the painted markings
       }
       return g;
     },

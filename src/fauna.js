@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { fishGeometry, mantaGeometry, orcaGeometry, dolphinGeometry } from './creatures.js';
+import { mantaGeometry, orcaGeometry, dolphinGeometry } from './creatures.js';
+import { fishGeometry } from './models/fish.js';
 import { sharkGeometry } from './models/shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
@@ -74,8 +75,9 @@ const DEFAULT_BIOME = { reef: 0, open: 1, deep: 0, vent: 0, magma: 0, cave: 0, t
 const SPINE = [0.36, 0.1, 0.22, 0.14, 0.05, 0.15, -0.12, 0.13, -0.27, 0.085, -0.38, 0.05];
 
 class Swarm {
-  constructor(scene, geo, pool = FISH) {
-    this.pool = pool;
+  /** geo: initial geometry; geos: optional Map shape -> shared geometry, swapped in on spawn according to the species' `shape` (never disposed here) */
+  constructor(scene, geo, pool = FISH, geos = null) {
+    this.pool = pool; this.geos = geos;
     this.mat = makeCreatureMaterial({ amp: pool === FISH ? 0.14 : 0.1, freq: 14, wave: 5 });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, CAP);
     this.mesh.frustumCulled = false; this.mesh.count = 0;
@@ -104,6 +106,7 @@ class Swarm {
     const g = field.heightAt(best.x, best.z);
     const sp = this.sp = pick(this.pool, -g - 1.5, (f) => f.habitat === this.type, (f) => (f.glow ? SQUID_W[this.phase] || 1 : 1));
     if (sp.count) this.n = Math.floor(R(sp.count[0], sp.count[1]));
+    const sg = this.geos && this.geos.get(sp.shape); if (sg && this.mesh.geometry !== sg) this.mesh.geometry = sg;
     this.mat.emissive.set(sp.glow ? sp.colors[0] : 0x000000).multiplyScalar(sp.glow ? 0.45 : 0);
     this.size = (this.n > 100 ? 0.75 : 1) * R(sp.size[0], sp.size[1]);
     this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.6) * (0.6 + this.size), 2, 13);
@@ -506,10 +509,10 @@ class Pod {
 export class Fauna {
   constructor(scene, field, quality = 1) {
     this.field = field; this.frame = 0;
-    const fg = fishGeometry();
+    const fishGeos = new Map(FISH.map((sp) => sp.shape).filter((sh, i, a) => a.indexOf(sh) === i).map((sh) => [sh, fishGeometry(sh)]));   // one shared geometry per body shape
     this.swarms = [];
     const n = Math.round(14 * quality);
-    for (let i = 0; i < n; i++) this.swarms.push(new Swarm(scene, fg));
+    for (let i = 0; i < n; i++) this.swarms.push(new Swarm(scene, fishGeos.get(FISH[0].shape), FISH, fishGeos));
     this.nFish = n;
     const qg = squidGeometry();
     for (let i = 0; i < 2; i++) this.swarms.push(new Swarm(scene, qg, SQUID));
