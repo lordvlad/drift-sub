@@ -104,7 +104,8 @@ export function fin(stations, { side = [1, 0, 0], span = 10, chord = 8, color = 
     }
     parts.push(geometry(pos, col, idx, n.clone().multiplyScalar(up)));
   }
-  const g = mergeGeometries(parts, false); g.userData.kind = 'fin'; g.userData.median = Math.abs(n.x) > 0.7;   // median fins (dorsal, anal, caudal) get anchored to the body
+  const g = mergeGeometries(parts, false); g.userData.kind = 'fin'; g.userData.median = Math.abs(n.x) > 0.7;
+  g.userData.grid = { W: chord + 1, R: rows.length };   // two surfaces of R rows x W columns, row 0 = root (see seatFin)   // median fins (dorsal, anal, caudal) get anchored to the body
   return g;
 }
 
@@ -136,7 +137,8 @@ export function tube(points, { segs = 16, sides = 6, color = 0x777777, colorFn }
   const last = rows.length - 1, ap = pos.length / 3, e = P[last].clone().addScaledVector(tan, rows[last][3]);
   pos.push(e.x, e.y, e.z); col.push(col[last * sides * 3], col[last * sides * 3 + 1], col[last * sides * 3 + 2]);
   for (let k = 0; k < sides; k++) idx.push(last * sides + k, last * sides + ((k + 1) % sides), ap);
-  return geometry(pos, col, idx);
+  const g = geometry(pos, col, idx); g.userData.kind = 'tube'; g.userData.ring = sides;   // ring 0 (open) = start, see seatFin
+  return g;
 }
 
 /** Ellipsoid blob (eyes, knobs, suckers). */
@@ -177,10 +179,97 @@ export function anchorFin(fin, body, { reach = 0.055, bury = 0.014, sink = 0.014
   fin.computeVertexNormals();
 }
 
+/**
+ * Seat a fin on the body: every root vertex (row 0 of both surfaces) that is not already inside the body is extended along the
+ * fin's own spanwise direction (row 1 -> row 0) until it sits `sink` below the body surface, so the whole base meets the skin with no
+ * gap, whatever the body curvature under it. Roots farther than `reach` from the body (e.g. a caudal fin listed tip to tip) are left alone.
+ * Point-to-triangle distances against the body (largest part); triangles are pre-filtered by distance. Mutates `fin` in place.
+ */
+export function seatFin(fin, body, { reach = 0.05, sink = 0.006 } = {}) {
+  const ud = fin.userData, grid = ud.grid; if (!grid && !(ud.kind === 'tube' && ud.ring)) return;
+  const bp = body.attributes.position.array, bi = body.index ? body.index.array : null, fp = fin.attributes.position;
+  const nT = bi ? bi.length / 3 : bp.length / 9, vi = (t, k) => (bi ? bi[t * 3 + k] : t * 3 + k);
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), q = new THREE.Vector3(), nrm = new THREE.Vector3(), tri = new THREE.Triangle();
+  const P = new THREE.Vector3(), D = new THREE.Vector3(), X = new THREE.Vector3();
+  const roots = [];
+  if (grid) { const { W, R } = grid; for (const off of [0, R * W]) for (let i = 0; i < W; i++) roots.push([off + i, off + W + i]); }
+  else { const S = ud.ring; for (let k = 0; k < S; k++) roots.push([k, S + k]); }   // tube: open start ring, extended along the tube axis
+  // candidate triangles near any root vertex
+  const near = [];
+  { let cx = 0, cy = 0, cz = 0, rr = 0; for (const [r] of roots) { cx += fp.getX(r); cy += fp.getY(r); cz += fp.getZ(r); } cx /= roots.length; cy /= roots.length; cz /= roots.length;
+    for (const [r] of roots) rr = Math.max(rr, Math.hypot(fp.getX(r) - cx, fp.getY(r) - cy, fp.getZ(r) - cz));
+    const lim = rr + reach + 0.05;
+    for (let t = 0; t < nT; t++) { const a = vi(t, 0); if (Math.hypot(bp[a * 3] - cx, bp[a * 3 + 1] - cy, bp[a * 3 + 2] - cz) < lim + 0.08) near.push(t); } }
+  if (!near.length) return;
+  // winding: positive signed volume = outward-facing triangles; lofts may be wound either way
+  let vol = body.userData.vol ?? 0; if (body.userData.vol === undefined) for (let t = 0; t < nT; t++) { const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2);
+    vol += bp[a * 3] * (bp[b * 3 + 1] * bp[c * 3 + 2] - bp[b * 3 + 2] * bp[c * 3 + 1]) - bp[a * 3 + 1] * (bp[b * 3] * bp[c * 3 + 2] - bp[b * 3 + 2] * bp[c * 3]) + bp[a * 3 + 2] * (bp[b * 3] * bp[c * 3 + 1] - bp[b * 3 + 1] * bp[c * 3]); }
+  body.userData.vol = vol; const out = vol >= 0 ? 1 : -1;
+  /** signed distance of X to the body: negative inside (by the nearest triangle's outward face normal) */
+  // bounding sphere per candidate triangle: skip triangles that cannot beat the best distance so far
+  const SPH = new Float32Array(nT * 4);
+  for (const t of near) { const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2), cx = (bp[a * 3] + bp[b * 3] + bp[c * 3]) / 3, cy = (bp[a * 3 + 1] + bp[b * 3 + 1] + bp[c * 3 + 1]) / 3, cz = (bp[a * 3 + 2] + bp[b * 3 + 2] + bp[c * 3 + 2]) / 3;
+    SPH[t * 4] = cx; SPH[t * 4 + 1] = cy; SPH[t * 4 + 2] = cz; SPH[t * 4 + 3] = Math.max(Math.hypot(bp[a * 3] - cx, bp[a * 3 + 1] - cy, bp[a * 3 + 2] - cz), Math.hypot(bp[b * 3] - cx, bp[b * 3 + 1] - cy, bp[b * 3 + 2] - cz), Math.hypot(bp[c * 3] - cx, bp[c * 3 + 1] - cy, bp[c * 3 + 2] - cz)); }
+  let cand = near;   // narrowed per root below
+  const local = (P, r) => { const out = []; for (const t of near) { const a = vi(t, 0); if (Math.hypot(bp[a * 3] - P.x, bp[a * 3 + 1] - P.y, bp[a * 3 + 2] - P.z) < r) out.push(t); } return out.length ? out : near; };
+  const sd = (X) => {
+    let best = 1e9, sign = 1;
+    for (const t of cand) {
+      const ex = Math.max(0, Math.hypot(X.x - SPH[t * 4], X.y - SPH[t * 4 + 1], X.z - SPH[t * 4 + 2]) - SPH[t * 4 + 3]); if (ex * ex >= best) continue;
+      const a = vi(t, 0), b = vi(t, 1), c = vi(t, 2);
+      A.set(bp[a * 3], bp[a * 3 + 1], bp[a * 3 + 2]); B.set(bp[b * 3], bp[b * 3 + 1], bp[b * 3 + 2]); C.set(bp[c * 3], bp[c * 3 + 1], bp[c * 3 + 2]);
+      tri.set(A, B, C); tri.closestPointToPoint(X, q); const d = q.distanceToSquared(X);
+      if (d < best) { best = d; tri.getNormal(nrm); sign = ((X.x - q.x) * nrm.x + (X.y - q.y) * nrm.y + (X.z - q.z) * nrm.z) * out < 0 ? -1 : 1; }
+    }
+    return sign * Math.sqrt(best);
+  };
+  /** distance along D from P to the first point at least `sink` inside the body (coarse 1 cm steps, then bisection), or -1 */
+  const march = () => {
+    let lo = 0, hi = -1; for (let s = 0.01; s <= reach * 1.5 + 1e-9; s += 0.01) { X.copy(P).addScaledVector(D, s); if (sd(X) <= -sink) { hi = s; break; } lo = s; }
+    if (hi < 0) return -1;
+    for (let k = 0; k < 5; k++) { const m = (lo + hi) / 2; X.copy(P).addScaledVector(D, m); if (sd(X) <= -sink) hi = m; else lo = m; }
+    X.copy(P).addScaledVector(D, hi); return hi;
+  };
+  let moved = false;
+  if (!grid) {   // a tube moves its whole start ring by one common offset (keeps it round); tubes that start on another part (setae on a claw) are skipped by the caller
+    let cx = 0, cy = 0, cz = 0, dx = 0, dy = 0, dz = 0; for (const [r, r1] of roots) { cx += fp.getX(r); cy += fp.getY(r); cz += fp.getZ(r); dx += fp.getX(r) - fp.getX(r1); dy += fp.getY(r) - fp.getY(r1); dz += fp.getZ(r) - fp.getZ(r1); }
+    const n = roots.length; P.set(cx / n, cy / n, cz / n); D.set(dx, dy, dz); if (D.lengthSq() < 1e-12) return; D.normalize();
+    cand = local(P, reach * 1.5 + 0.03);
+    const d0 = sd(P); if (d0 <= -sink || d0 > reach) return;
+    if (march() < 0) return;
+    for (const [r] of roots) fp.setXYZ(r, fp.getX(r) + X.x - P.x, fp.getY(r) + X.y - P.y, fp.getZ(r) + X.z - P.z);
+    fp.needsUpdate = true; fin.computeVertexNormals(); return;
+  }
+  for (const [r, r1] of roots) {
+    P.set(fp.getX(r), fp.getY(r), fp.getZ(r)); cand = local(P, reach * 1.5 + 0.03);
+    const d0 = sd(P); if (d0 <= -sink || d0 > reach) continue;
+    D.set(fp.getX(r) - fp.getX(r1), fp.getY(r) - fp.getY(r1), fp.getZ(r) - fp.getZ(r1)); if (D.lengthSq() < 1e-12) continue; D.normalize();
+    if (march() >= 0) { fp.setXYZ(r, X.x, X.y, X.z); moved = true; }
+  }
+  if (moved) { fp.needsUpdate = true; fin.computeVertexNormals(); }
+}
+
+/**
+ * Seat every fin and tube of a model on its body (the part with the most vertices). Tubes whose start ring already touches another
+ * part (setae on a claw, a barbel on a jaw piece) are left alone: they belong to that part, not the body.
+ */
+export function seatParts(parts) {
+  let body = parts[0]; for (const g of parts) if (g.attributes.position.count > body.attributes.position.count) body = g;
+  const touchesOther = (g) => {
+    const S = g.userData.ring, fp = g.attributes.position; let cx = 0, cy = 0, cz = 0; for (let k = 0; k < S; k++) { cx += fp.getX(k); cy += fp.getY(k); cz += fp.getZ(k); } cx /= S; cy /= S; cz /= S;
+    const r = Math.hypot(fp.getX(0) - cx, fp.getY(0) - cy, fp.getZ(0) - cz) + 0.004;
+    for (const o of parts) { if (o === g || o === body) continue; const p = o.attributes.position; for (let i = 0; i < p.count; i++) if (Math.hypot(p.getX(i) - cx, p.getY(i) - cy, p.getZ(i) - cz) < r) return true; }
+    return false;
+  };
+  for (const g of parts) { if (g === body || !g.userData) continue; const k = g.userData.kind;
+    if (k === 'fin') seatFin(g, body); else if (k === 'tube' && !touchesOther(g)) seatFin(g, body, { reach: 0.06 }); }
+}
+
 /** Merge parts into one indexed geometry (position, normal, color). */
 export function merge(parts) {
   let body = parts[0]; for (const g of parts) if (g.attributes.position.count > body.attributes.position.count) body = g;
   for (const g of parts) if (g !== body && g.userData && g.userData.kind === 'fin' && g.userData.median) anchorFin(g, body);
+  seatParts(parts);
   const clean = parts.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k); return g.index ? g : g; });
   const out = mergeGeometries(clean, false);
   out.computeBoundingSphere();

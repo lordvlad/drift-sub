@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { loft, fin, tube, blob, mirrorX, resample, hash, smooth } from './kit.js';
+import { loft, fin, tube, blob, mirrorX, resample, hash, smooth, seatParts } from './kit.js';
 
 /**
  * Deep-sea creature models (squid submarine places: dark sea, trench edges, hydrothermal vents).
@@ -32,6 +32,7 @@ const tagAll = (list, glow, move) => list.map((g) => tag(g, glow, move));
 
 /** Merge tagged parts (untagged ones get zero glow / move). */
 function assemble(parts, userData = {}) {
+  seatParts(parts);   // fin and limb roots sink into the body (kit.seatParts)
   const clean = parts.map((g) => {
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aGlow', 'aMove'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.aGlow) tag(g, 0, 0);
@@ -197,14 +198,14 @@ export function dumboGeometry() {
     [-0.3, 0.12, 0.14, 0.08, 0.02], [-0.38, 0.004, 0.004, 0.004, 0.02],
   ], { rings: 24, sides: 18, back: BACK, belly: BELLY, colorFn: (c, { z, s }) => { if (hash(Math.round(z * 40), Math.round(s * 7)) > 0.9) lerpC(c, 0xc07890, 0.4); } });
   parts.push(tag(body));
-  // umbrella web + short arms
+  // umbrella web + short arms (the arms follow the flattened web, so they read as webbed, never hanging free below it)
   const web = loft([
     [0.5, 0.004, 0.004, 0.004, -0.08], [0.47, 0.18, 0.02, 0.02, -0.09, 2.4], [0.4, 0.3, 0.045, 0.045, -0.08, 2.2], [0.3, 0.28, 0.07, 0.07, -0.06], [0.18, 0.2, 0.09, 0.08, -0.04], [0.08, 0.16, 0.1, 0.09, -0.02],
   ], { rings: 18, sides: 24, back: 0xd890a8, belly: 0xe8b8c8, colorFn: (c, { z, co, s }) => { const sc = Math.pow(Math.abs(Math.sin(Math.atan2(s, co) * 4)), 0.5); lerpC(c, 0xf0cdd8, smooth(0.35, 0.5, z) * (0.3 + 0.4 * sc)); } });
   parts.push(tag(web));
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.2, ca = Math.cos(a), sa = Math.sin(a);
-    parts.push(tag(tube([[ca * 0.12, sa * 0.12 - 0.08, 0.2, 0.026], [ca * 0.25, sa * 0.2 - 0.1, 0.36, 0.021], [ca * 0.31 * 1.0, sa * 0.23 - 0.11, 0.47, 0.014], [ca * 0.31, sa * 0.2 - 0.1, 0.56, 0.0035]], { segs: 8, sides: 5, color: 0xdb9cb2, colorFn: (c, { v }) => lerpC(c, 0xf2d0da, v * 0.6) })));
+    parts.push(tag(tube([[ca * 0.12, sa * 0.1 - 0.05, 0.2, 0.026], [ca * 0.24, sa * 0.062 - 0.06, 0.33, 0.021], [ca * 0.28, sa * 0.04 - 0.083, 0.44, 0.014], [ca * 0.3, sa * 0.035 - 0.09, 0.54, 0.0035]], { segs: 8, sides: 5, color: 0xdb9cb2, colorFn: (c, { v }) => lerpC(c, 0xf2d0da, v * 0.6) })));
   }
   for (const sd of [-1, 1]) {
     parts.push(tag(blob([sd * 0.16, 0.1, 0.2], [0.032, 0.036, 0.036], 0x14121a, { w: 8, h: 6 })));
@@ -233,11 +234,11 @@ export function lanternGeometry() {
   // belly photophores: ventral rows + a luminous patch near the tail and a head lamp
   for (let i = 0; i < 5; i++) {
     const z = 0.32 - i * 0.1, y = -0.062 - 0.012 * Math.sin(i * 0.5);
-    parts.push(tag(blob([0.038, y + 0.008, z], [0.011, 0.011, 0.011], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_CYAN, 2.2), 0));
-    parts.push(tag(blob([-0.038, y + 0.008, z], [0.011, 0.011, 0.011], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_CYAN, 2.2), 0));
+    parts.push(tag(blob([0.038, y + 0.021, z], [0.011, 0.011, 0.011], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_CYAN, 2.2), 0));
+    parts.push(tag(blob([-0.038, y + 0.021, z], [0.011, 0.011, 0.011], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_CYAN, 2.2), 0));
   }
   parts.push(tag(blob([0, 0.0, -0.4], [0.012, 0.012, 0.03], 0xfff0c8, { w: 4, h: 3 }), [1.6, 1.3, 0.5], 0.7));
-  parts.push(tag(blob([0, 0.075, 0.44], [0.008, 0.008, 0.012], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_BLUE, 1.8), 0));
+  parts.push(tag(blob([0, 0.064, 0.44], [0.008, 0.008, 0.012], 0xd8fbff, { w: 4, h: 3 }), scaleRGB(GLOW_BLUE, 1.8), 0));
   // fins
   {
     const N = 5, st = [];
@@ -405,13 +406,13 @@ export function isopodGeometry() {
   }
   // antennae
   for (const sd of [-1, 1]) {
-    parts.push(tag(tube([[sd * 0.03, 0.0, 0.5, 0.008], [sd * 0.08, 0.0, 0.62, 0.006], [sd * 0.14, -0.01, 0.74, 0.004], [sd * 0.2, -0.02, 0.8, 0.002]], { segs: 6, sides: 4, color: 0xb8a090 })));
-    parts.push(tag(tube([[sd * 0.04, -0.02, 0.5, 0.005], [sd * 0.09, -0.03, 0.56, 0.004], [sd * 0.12, -0.04, 0.6, 0.002]], { segs: 3, sides: 3, color: 0xb8a090 })));
+    parts.push(tag(tube([[sd * 0.03, 0.0, 0.46, 0.008], [sd * 0.08, 0.0, 0.62, 0.006], [sd * 0.14, -0.01, 0.74, 0.004], [sd * 0.2, -0.02, 0.8, 0.002]], { segs: 6, sides: 4, color: 0xb8a090 })));
+    parts.push(tag(tube([[sd * 0.03, -0.005, 0.45, 0.005], [sd * 0.09, -0.03, 0.56, 0.004], [sd * 0.12, -0.04, 0.6, 0.002]], { segs: 3, sides: 3, color: 0xb8a090 })));
   }
   // 7 pairs of legs: knee up and out, foot down on the ground
   for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) {
     const z = 0.38 - i * 0.1 - 0.02, w = 0.19 - i * 0.004, sw = (i % 2 ? 1 : -1) * 0.02;
-    parts.push(tag(tube([[sd * w * 0.8, -0.03, z, 0.018], [sd * (w + 0.05), -0.02, z + sw, 0.015], [sd * (w + 0.09), -0.07, z + sw * 2, 0.011], [sd * (w + 0.1), -0.13, z + sw * 2.2, 0.004]], { segs: 5, sides: 4, color: 0xbba592, colorFn: (c, { v }) => lerpC(c, 0x8a7060, v * 0.5) }), 0, 0.6));
+    parts.push(tag(tube([[sd * w * 0.62, 0.012, z, 0.018], [sd * (w + 0.05), -0.02, z + sw, 0.015], [sd * (w + 0.09), -0.07, z + sw * 2, 0.011], [sd * (w + 0.1), -0.13, z + sw * 2.2, 0.004]], { segs: 5, sides: 4, color: 0xbba592, colorFn: (c, { v }) => lerpC(c, 0x8a7060, v * 0.5) }), 0, 0.6));
   }
   // tail fan (pleotelson + uropods)
   for (const sd of [-1, 1]) parts.push(tag(blob([sd * 0.09, 0.02, -0.52], [0.06, 0.012, 0.07], 0xc6b09e, { w: 8, h: 4 })));

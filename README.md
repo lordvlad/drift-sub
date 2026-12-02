@@ -50,6 +50,7 @@ A quiet underwater exploration toy: steer a small yellow submarine through an en
 ```
 bun install
 bun run dev      # build + serve on :8080
+bun run meshcheck   # every creature model: no floating fins / limbs (exit 1 if a part is detached)
 ```
 
 Pushing to `main` deploys `dist/` to GitHub Pages via `.github/workflows/deploy.yml`

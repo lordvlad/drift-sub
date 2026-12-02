@@ -118,7 +118,7 @@ function buildTuna({ rings = 24, sides = 12 } = {}) {
         { side: [1, 0, 0], span: 2, chord: 2, color: 0xf3d12e, colorFn: (c, { v }) => tip(c, v, 0.6, 1, dark, 0.8) }));
     }
   }
-  parts.push(fin(lunate({ z0: -0.5, half: 0.17, sweep: 0.15, c0: 0.05, cT: 0.032, n: 9 }), {
+  parts.push(fin(lunate({ z0: -0.475, half: 0.17, sweep: 0.15, c0: 0.05, cT: 0.032, n: 9 }), {
     side: [1, 0, 0], span: 9, chord: 4, color: 0x3a4a52,
     colorFn: (c, { u, p }) => { c.lerp(C(0x7d6e2c), 0.35); tip(c, u, 0.7, 1, C(0x1e2428), 0.6); },
   }));
@@ -165,7 +165,7 @@ function buildMahi({ rings = 26, sides = 14 } = {}) {
   const anal = [];
   for (let i = 0; i <= 9; i++) { const z = -0.02 - i * 0.04, h = 0.068 - 0.04 * smooth(0.1, 1, i / 9) + (i < 3 ? 0.006 * i : 0); anal.push([z, T.bot(z) + 0.006, T.bot(z) - h, 0.005]); }
   parts.push(fin(strip(anal), { side: [1, 0, 0], span: 10, chord: 3, color: 0xe3c63c, colorFn: (c, { u, v }) => { tip(c, u, 0.8, 1, C(0x9a9a52), 0.5); ray(c, v); } }));
-  parts.push(fin(lunate({ z0: -0.5, half: 0.16, sweep: 0.14, c0: 0.07, cT: 0.045, n: 9, pow: 1.5 }), {
+  parts.push(fin(lunate({ z0: -0.475, half: 0.16, sweep: 0.14, c0: 0.07, cT: 0.045, n: 9, pow: 1.5 }), {
     side: [1, 0, 0], span: 9, chord: 5, color: 0xd5cf3a, colorFn: (c, { u }) => tip(c, u, 0.75, 1, C(0x3f7d63), 0.55),
   }));
   const pecR = fin(pfin([[0.066, -0.04, 0.25, 0.215, 0.006], [0.09, -0.056, 0.225, 0.17, 0.005], [0.12, -0.072, 0.2, 0.13, 0.0035], [0.15, -0.088, 0.18, 0.095, 0.0025]]), { side: [0.3, 1, 0], span: 4, chord: 4, color: 0xa8d4c0, colorFn: (c, { up }) => { if (!up) c.lerp(C(0xf0e8a8), 0.5); } });
@@ -211,7 +211,7 @@ function buildBarracuda({ rings = 26, sides = 12 } = {}) {
   parts.push(fin(vfin([[0.066, 0.065, -0.025, 0.006], [0.085, 0.052, -0.02, 0.005], [0.104, 0.038, -0.012, 0.004], [0.12, 0.025, -0.002, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x59605b, colorFn: fc }));
   parts.push(fin(vfin([[0.05, -0.262, -0.318, 0.006], [0.068, -0.275, -0.322, 0.0045], [0.085, -0.292, -0.33, 0.0035], [0.1, -0.312, -0.34, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x59605b, colorFn: fc }));
   parts.push(fin(vfin([[-0.05, -0.265, -0.315, 0.006], [-0.068, -0.28, -0.32, 0.0045], [-0.085, -0.295, -0.328, 0.0035], [-0.1, -0.312, -0.34, 0.003]]), { side: [1, 0, 0], span: 4, chord: 5, color: 0x6a706a, colorFn: fc }));
-  parts.push(fin(lunate({ z0: -0.5, half: 0.1, sweep: 0.085, c0: 0.06, cT: 0.05, n: 9, pow: 1.2 }), {
+  parts.push(fin(lunate({ z0: -0.475, half: 0.1, sweep: 0.085, c0: 0.06, cT: 0.05, n: 9, pow: 1.2 }), {
     side: [1, 0, 0], span: 9, chord: 5, color: 0x4c5654,
     colorFn: (c, { u, p }) => { tip(c, u, 0.85, 1, C(0xf0f2ee), 0.9 * smooth(0.04, 0.08, Math.abs(p.y))); },
   }));
@@ -370,7 +370,7 @@ export function sailfishGeometry({ rings = 52, sides = 18 } = {}) {
     const an = []; for (let i = 0; i < n; i++) { const z = z0 - i * 0.026; an.push([z, T.bot(z) + 0.006, T.bot(z) - h0 * (1 - i / n * 0.8), 0.004]); }
     parts.push(fin(strip(an), { side: [1, 0, 0], span: n, chord: 3, color: 0x2a4f86 }));
   }
-  parts.push(fin(lunate({ z0: -0.5, half: 0.185, sweep: 0.16, c0: 0.055, cT: 0.03, n: 9, t0: 0.01, tT: 0.003 }), {
+  parts.push(fin(lunate({ z0: -0.475, half: 0.185, sweep: 0.16, c0: 0.055, cT: 0.03, n: 9, t0: 0.01, tT: 0.003 }), {
     side: [1, 0, 0], span: 9, chord: 5, color: 0x1f3f78, colorFn: (c, { u }) => tip(c, u, 0.6, 1, C(0x0d1b3a), 0.6),
   }));
   parts.push(fin([{ le: [-0.03, 0.004, -0.458], te: [-0.03, 0.004, -0.466], t: 0.002 }, { le: [0, 0.004, -0.432], te: [0, 0.004, -0.478], t: 0.01 }, { le: [0.03, 0.004, -0.458], te: [0.03, 0.004, -0.466], t: 0.002 }],

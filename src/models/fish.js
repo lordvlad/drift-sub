@@ -61,11 +61,11 @@ function ridge(T, dir, z0, z1, n, h, { t = 0.006, rake = 0.65, sink = 0.014 } = 
 }
 /** pelvic fin (right side): root on the belly at z, hanging down and back */
 function pelvic(T, z, len, w = 0.05) {
-  const y = T.bot(z) + 0.012, x0 = Math.max(0.012, T.halfAt(z, y) * 0.5);
+  const y = T.bot(z) + 0.012, x0 = Math.max(0.004, T.halfAt(z, y) * 0.5);   // root inside the (narrow) keel
   return [{ le: [x0, y, z], te: [x0, y, z - w], t: 0.005 }, { le: [x0 + 0.025, y - len, z - len * 0.5], te: [x0 + 0.025, y - len * 1.02, z - len * 0.5 - w * 0.3], t: 0.003 }];
 }
 /** pectoral fin (right side): a fan lying on the flank, base on the vertical line at z around height y, spreading backwards */
-function pectoral(T, z, y, base, len, n = 4, lift = 0.012) {
+function pectoral(T, z, y, base, len, n = 4, lift = -0.003) {   // lift < 0: the base sits just inside the flank, the fin angles out from it
   const out = [], cp = (s) => 0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, 0.12 + 0.8 * s));
   for (let i = 0; i < n; i++) {
     const s = i / (n - 1), yb = y + base * (0.5 - s), x = T.halfAt(z, yb) + lift, ch = len * cp(s);
