@@ -25,7 +25,6 @@ export const hullBonus = (id) => (id === 'squid' ? [25, 50] : [20, 40]);
  */
 export const ITEMS = [
   { id: 'repair', group: 'Hull & drive',  name: 'Hull repair kit',      price: 150,  consumable: true, effect: 'Fully repairs this sub’s hull at once. Cheap scratches, dear wrecks: the price follows the damage.' },
-  { id: 'lamp',   group: 'Hull & drive',  name: 'Headlights',           price: 400,  effect: 'Twin headlights for the dark and the deep (L).' },
   { id: 'prop2',  group: 'Hull & drive',  name: 'Propeller Mk II',      price: 2000, effect: '+20% thrust.' },
   { id: 'prop3',  group: 'Hull & drive',  name: 'Propeller Mk III',     price: 6000, requires: 'prop2', effect: '+40% thrust (total).' },
   { id: 'quiet1', group: 'Hull & drive',  name: 'Quiet propeller Mk I', price: 5000, effect: 'Animals notice you from 20% less far away, and the propeller hums softer.' },
@@ -38,11 +37,13 @@ export const ITEMS = [
   { id: 'pump1',  group: 'Hull & drive',  name: 'Coolant pump Mk I',    price: 4000, effect: 'The motor cools down 40% faster once you ease off.' },
   { id: 'pump2',  group: 'Hull & drive',  name: 'Coolant pump Mk II',   price: 12000, requires: 'pump1', effect: 'The motor cools down 80% faster (total).' },
   { id: 'strafe', group: 'Hull & drive',  name: 'Manoeuvring kit',      price: 3500, effect: 'Sideways thrusters: strafe left / right (Q / E, or the touch joystick).' },
+  { id: 'lamp',   group: 'Lights & lenses', name: 'Headlights',           price: 400,  effect: 'Twin headlights for the dark and the deep (L).' },
   { id: 'redlight', group: 'Lights & lenses', name: 'Red-light filter', price: 3000, requires: 'lamp', effect: 'A fourth lamp mode: red light. Animals are not startled by it (white lamps mildly alarm shy animals at night within 15 m).' },
   { id: 'zoom2',  group: 'Lights & lenses', name: 'Zoom objective 2×',  price: 1200, effect: 'Viewfinder zoom: step to 2× (zoom button, mouse wheel, + / −).' },
   { id: 'zoom4',  group: 'Lights & lenses', name: 'Zoom objective 4×',  price: 4000, requires: 'zoom2', effect: 'Viewfinder zoom up to 4× for distant animals.' },
   { id: 'wide',   group: 'Lights & lenses', name: 'Wide-angle lens',    price: 6500, effect: 'Adds a 0.6× viewfinder step (about 86° field of view) for reefs and big animals up close.' },
   { id: 'stab',   group: 'Lights & lenses', name: 'Optical image stabilizer', price: 7000, effect: 'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.' },
+  { id: 'stab2',  group: 'Lights & lenses', name: 'Gyro stabilizer Mk II', price: 16000, requires: 'stab', effect: 'A second gyro stage: shake and blur die away almost the moment you ease off the thrust, and the crosshair stays calm.' },
   { id: 'strobe', group: 'Lights & lenses', name: 'Strobe light',       price: 9000, effect: 'A toggle in the viewfinder: the shutter fires a bright flash that lights a dark shot (2 s to recharge).' },
   { id: 'hydro',  group: 'Instruments', name: 'Hydrophone',             price: 8000, effect: 'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.' },
   { id: 'sonar',  group: 'Instruments', name: 'Sonar ping',             price: 12000, effect: 'A ping button (12 s to recharge): a gentle ring sweeps out and a small radar shows animals and landmarks within 120 m for 6 s.' },
@@ -117,7 +118,7 @@ export class Fleet {
       noise: h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1,   // multiplies how far animals notice the sub
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
-      stabilizer: h('stab'), heatProof: h('heat'),
+      stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),
       redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'),
     };
   }

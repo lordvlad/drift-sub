@@ -8,6 +8,8 @@ registerStrings('de', {
   'Heat-resistant hull': 'Hitzebeständiger Rumpf',
   'Ceramic-coated plating: hot water near lava rifts and volcanoes hurts the hull about 85% less. (Vents are always safe to approach.)': 'Keramikbeschichtete Panzerung: Heißes Wasser an Lavaspalten und Vulkanen setzt dem Rumpf etwa 85\u00a0% weniger zu. (Quellen sind ohnehin ungefährlich.)',
   'Optical image stabilizer': 'Optischer Bildstabilisator',
+  'Gyro stabilizer Mk II': 'Kreiselstabilisator Mk II',
+  'A second gyro stage: shake and blur die away almost the moment you ease off the thrust, and the crosshair stays calm.': 'Eine zweite Kreiselstufe: Verwacklungen und Unschärfe verschwinden fast sofort, wenn du den Schub wegnimmst, und das Fadenkreuz bleibt ruhig.',
   'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.': 'Ein kreiselstabilisiertes Objektiv: Verwacklungen und Bewegungsunschärfe in Schnappschüssen sinken um mehr als die Hälfte, und das Fadenkreuz zittert weniger.',
   'the hot water barely touches the hull': 'das heiße Wasser macht dem Rumpf kaum etwas aus',
   'Heat sinks Mk I': 'Kühlrippen Mk I',
