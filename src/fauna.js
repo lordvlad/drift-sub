@@ -409,11 +409,17 @@ class Cruiser extends Big {
     const wantY = this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.05)), gA + o.margin), gA, o.margin);
     const v = swim(this, dt, this.speed, o.burst, o.acc), sp = o.pulse ? v * (0.45 + 1.1 * Math.pow(Math.max(0, Math.sin(t * (1.3 + this.fear * 1.5))), 2)) : v;
     const dy = clamp((wantY - this.pos.y) * 0.2, -1, 2);
+    const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(0.5, sp), -0.35, 0.6) - this.pitch) * (1 - Math.exp(-dt * 1.4));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
     this.groundGuard(field, L * o.clear + 0.6);
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
+    if (o.bend) {   // a long soft body does not turn like a plank: the tail and arms trail along the arc (sideways with the yaw rate, up / down with the pitch rate), lagging a little behind the head
+      const sw = Math.max(1.2, sp) * 2, bu = this.mat.userData.u.uBend.value, k = 1 - Math.exp(-dt * 1.3);
+      bu.x += (clamp(-this.yawRate * L / sw * o.bend, -0.45, 0.45) - bu.x) * k;
+      bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * o.bend, -0.28, 0.28) - bu.y) * k;
+    }
     this.place();
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 200) this.despawn();
   }
@@ -519,7 +525,7 @@ export class Fauna {
     this.cruisers = [
       new Cruiser(scene, mantaGeometry(), MANTAS, { kind: 'manta', shy: 1.2, burst: 6, acc: 2.5, mat: { amp: 0.11, freq: 1.4, wave: 2.5, mode: 'flap' }, first: () => R(30, 90), next: () => R(70, 160),
         speed: [1.6, 2.4], alt: [3, 14], margin: 2, clear: 0.12, turn: 1.2, bank: 1.6, exotic: 0.05 }),
-      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.05, freq: 1.2, wave: 4 }, first: () => R(60, 160), next: () => R(160, 360),
+      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.07, freq: 1.2, wave: 4, bend: true }, bend: 1.8, first: () => R(60, 160), next: () => R(160, 360),
         speed: [1.2, 2], alt: [3, 12], margin: 3, clear: 0.1, turn: 0.8, bank: 0.5, exotic: 0.05, pulse: true }),
     ];
     this.pods = [

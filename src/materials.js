@@ -76,14 +76,15 @@ export function lockPhase(u) {
 
 /** Creature material: tail sway along z. axis (1,0,0) = side-to-side, (0,1,0) = up-down. */
 /** mode 'tail' (default): travelling body wave toward the tail; 'flap': wings beat up/down, growing toward the tips (manta). */
-export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail' }) {
-  const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uAxis: { value: new THREE.Vector3(...axis) }, uWave: { value: wave } });
+/** bend: true adds uBend (x, y): the body curves sideways / up-down towards the tail, growing with the square of the distance behind the nose (set by the animal's turn rate) */
+export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false }) {
+  const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uAxis: { value: new THREE.Vector3(...axis) }, uWave: { value: wave }, uBend: { value: new THREE.Vector2() } });
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.u = u;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, { uTime: shared.uTime });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;\nuniform vec2 uBend;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   #ifdef USE_INSTANCING
@@ -98,9 +99,13 @@ export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mo
   float w = clamp((0.25 - position.z) / 0.75, 0.0, 1.0); w *= w;
   transformed += uAxis * sin(uTime * uFreq + uOff + ph - position.z * uWave) * uAmp * w;
   #endif
+  #ifdef BEND
+  float bt = max(0.0, 0.5 - position.z); bt *= bt;
+  transformed.x += uBend.x * bt; transformed.y += uBend.y * bt;
+  #endif
 }`);
   };
-  if (mode === 'flap') mat.defines = { FLAP: '' };
-  mat.customProgramCacheKey = () => 'creature-' + mode;
+  mat.defines = {}; if (mode === 'flap') mat.defines.FLAP = ''; if (bend) mat.defines.BEND = '';
+  mat.customProgramCacheKey = () => 'creature-' + mode + (bend ? '-bend' : '');
   return mat;
 }
