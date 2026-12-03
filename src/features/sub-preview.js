@@ -1,6 +1,6 @@
 /**
  * Small live 3D preview of a submarine model (own WebGL canvas, own model instance from createSubModel; the in-game sub is untouched).
- * createSubPreview(type) -> { el, setPaint(cfg), setLamps(level), dispose() }. Drag to turn, slow auto-rotate. dispose() frees the GL context.
+ * createSubPreview(type) -> { el, setPaint(cfg), setDecals(cfg), setLamps(level), dispose() }. Drag to turn, slow auto-rotate. dispose() frees the GL context.
  */
 import * as THREE from 'three';
 import { createSubModel } from '../subs.js';
@@ -19,7 +19,7 @@ export function createSubPreview(type) {
   const canvas = document.createElement('canvas'); el.appendChild(canvas);
   let renderer, bg;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' }); }
-  catch { el.textContent = t('3D view is not available on this device'); return { el, setPaint() {}, setLamps() {}, dispose() { el.remove(); } }; }
+  catch { el.textContent = t('3D view is not available on this device'); return { el, setPaint() {}, setDecals() {}, setLamps() {}, dispose() { el.remove(); } }; }
   const hint = document.createElement('div'); hint.className = 'sp-hint'; hint.textContent = t('Drag to turn'); el.appendChild(hint);
 
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, 1.6, 0.05, 200);
@@ -64,6 +64,7 @@ export function createSubPreview(type) {
   return {
     el,
     setPaint: (cfg) => model.setPaint(cfg),
+    setDecals: (cfg) => model.setDecals(cfg),
     setLamps: (level) => model.setLamps(level),
     dispose() {
       if (disposed) return; disposed = true; cancelAnimationFrame(raf);

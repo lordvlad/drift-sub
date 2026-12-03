@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { installDecals } from './decals.js';
 
 /**
  * Submarine models. Contract for every type: createSubModel(type) returns
@@ -89,7 +90,7 @@ function makeLamps(g, defs) {
  * to restore that slot's built-in colour; lamp recolours the headlight bulbs, spot lights and beams. Purely cosmetic.
  */
 const LAMP_DEFAULT = { spot: new THREE.Color(0xdff6ff), bulb: [1, 0.97, 0.8], beam: [0.07, 0.1, 0.12] };
-function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}) {
+function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts = []) {
   g.rotation.order = 'YXZ';
   let hidden = false, lampLevel = 0, tint = LAMP_DEFAULT;
   /** level 0..1 */
@@ -102,7 +103,8 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}) {
   };
   const bodyMeshes = []; g.traverse((o) => { if (o.isMesh && !rig.beams.includes(o)) bodyMeshes.push(o); });
   /** first-person (viewfinder): hide hull and beams, lights keep shining */
-  const setHidden = (h) => { if (h === hidden) return; hidden = h; for (const m of bodyMeshes) m.visible = !h; for (const b of rig.beams) b.visible = !h && lampLevel > 0.02; };
+  const decalRoot = new THREE.Group(); g.add(decalRoot);   // hull decals (decals.js); hidden with the hull in first person
+  const setHidden = (h) => { if (h === hidden) return; hidden = h; decalRoot.visible = !h; for (const m of bodyMeshes) m.visible = !h; for (const b of rig.beams) b.visible = !h && lampLevel > 0.02; };
   const orig = new Map(); for (const k of ['base', 'trim', 'accent', 'prop']) for (const m of paint[k] || []) orig.set(m, { c: m.color.clone(), metal: m.metalness });
   const setPaint = ({ base, trim, accent, lamp, prop: propC } = {}) => {
     for (const [k, c] of [['base', base], ['trim', trim], ['accent', accent], ['prop', propC]]) for (const m of paint[k] || []) {
@@ -113,7 +115,9 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}) {
     else { const c = new THREE.Color(lamp), mx = Math.max(c.r, c.g, c.b, 1e-3); tint = { spot: c, bulb: [c.r / mx, c.g / mx, c.b / mx], beam: [c.r / mx * 0.11, c.g / mx * 0.11, c.b / mx * 0.11] }; }
     setLamps(lampLevel);
   };
-  return { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius };
+  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius };
+  installDecals(model, mounts, decalRoot);   // model.mounts (ids) + model.setDecals(cfg)
+  return model;
 }
 
 function lemonModel() {
@@ -174,7 +178,12 @@ function lemonModel() {
   disc.position.z = -0.02; prop.add(disc);
   // twin headlights: lamp, spot and soft beam on each side
   const rig = makeLamps(g, [-1, 1].map((s) => ({ pos: V(s * 0.3, -0.14, 1.12), target: V(s * 0.9, -0.5, 9) })));
-  return finishModel(g, { prop, disc }, rig, -1.78, 0.9, { base: [yellow], trim: [dark], accent: [red], prop: [bladeMat] });
+  const both = (id, size, up, mesh, o, extra = {}) => ({ id, size, up, ...extra, spots: [{ mesh, o: [o[0], o[1], o[2]], d: [-1, 0, 0], flip: true }, { mesh, o: [-o[0], o[1], o[2]], d: [1, 0, 0] }] });
+  return finishModel(g, { prop, disc }, rig, -1.78, 0.9, { base: [yellow], trim: [dark], accent: [red], prop: [bladeMat] }, [
+    { id: 'top', size: 0.5, up: [0, 0, 1], spots: [{ mesh: hull, o: [0, 3, -0.7], d: [0, -1, 0] }] },
+    both('side', 0.38, [0, 1, 0], hull, [3, 0.08, 0.62]),
+    both('tower', 0.2, [0, 1, 0], tower, [3, 0.55, -0.05]),
+  ]);
 }
 
 /** Manta: flat, wide, ray-like sub with swept wing hulls, teal with an orange accent. ~3 m long, ~3 m wide. */
@@ -193,9 +202,9 @@ function mantaModel() {
   // wings: wide swept pectoral planform, tips curl up slightly
   const wingGeo = finGeometry([[0.2, 1.0], [0.5, 0.97], [0.85, 0.8], [1.15, 0.5], [1.4, 0.1], [1.5, -0.2], [1.45, -0.5], [1.2, -0.5], [0.9, -0.45], [0.55, -0.7], [0.2, -0.9]], 0.07, 0.045);
   const tipGeo = new THREE.SphereGeometry(1, 12, 8);
-  const lampDefs = [];
+  const lampDefs = [], wings = [];
   for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(wingGeo, deep);
+    const wing = new THREE.Mesh(wingGeo, deep); wings.push(wing);
     wing.scale.x = s; wing.rotation.z = s * 0.1; wing.position.y = -0.02; g.add(wing);
     const tip = new THREE.Mesh(tipGeo, orange);
     tip.scale.set(0.09, 0.05, 0.3); tip.position.set(s * 1.46, 0.15, -0.38); tip.rotation.z = s * 0.1; g.add(tip);
@@ -224,7 +233,9 @@ function mantaModel() {
   const bladeMat = new THREE.MeshStandardMaterial({ color: 0xc9d2da, roughness: 0.3, metalness: 0.6 });
   const { prop, disc } = makeProp(g, { z: -1.44, hubR: 0.05, bladeLen: 0.17, bladeW: 0.07, blades: 3, discR: 0.22, steel, bladeMat });
   const rig = makeLamps(g, lampDefs);
-  return finishModel(g, { prop, disc }, rig, -1.6, 1.15, { base: [teal], trim: [deep], accent: [orange], prop: [bladeMat] });
+  return finishModel(g, { prop, disc }, rig, -1.6, 1.15, { base: [teal], trim: [deep], accent: [orange], prop: [bladeMat] }, [
+    { id: 'wing', size: 0.6, up: [0, 0, 1], spots: wings.map((w) => ({ mesh: w, o: [w.scale.x * 0.85, 3, 0.15], d: [0, -1, 0] })) },
+  ]);
 }
 
 /** Barracuda: long slim torpedo hull, silver/graphite with a red-orange stripe, swept fins, big ducted prop. ~4 m. */
@@ -248,7 +259,7 @@ function barracudaModel() {
   for (let i = 0; i <= 44; i++) { const z = zTail + (zNose - zTail) * (i / 44); prof.push(V(Math.max(radiusAt(z), 0.0001), 0, z)); }
   const hullGeo = new THREE.LatheGeometry(prof.map((p) => new THREE.Vector2(p.x, p.z)), 28);
   hullGeo.rotateX(Math.PI / 2); // lathe axis y -> +z
-  g.add(new THREE.Mesh(hullGeo, silver));
+  const hullMesh = new THREE.Mesh(hullGeo, silver); g.add(hullMesh);
   // stripe bands + dark nose cap
   const band = (z, len, r) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 28, 1, true), red); m.material.side = THREE.DoubleSide; m.rotation.x = Math.PI / 2; m.position.z = z; g.add(m); };
   band(0.45, 0.32, R + 0.008); band(0.9, 0.08, R + 0.008); band(-0.12, 0.08, R + 0.008);
@@ -286,7 +297,9 @@ function barracudaModel() {
   // lamps flush with the nose flanks
   const zl = 1.35, rl = radiusAt(zl);
   const rig = makeLamps(g, [-1, 1].map((s) => ({ pos: V(s * rl * 0.88, -rl * 0.3, zl), target: V(s * 1.0, -0.5, 10) })));
-  return finishModel(g, { prop, disc }, rig, -2.25, 1.25, { base: [silver], trim: [graphite, duct.material], accent: [red], prop: [bladeMat] });
+  return finishModel(g, { prop, disc }, rig, -2.25, 1.25, { base: [silver], trim: [graphite, duct.material], accent: [red], prop: [bladeMat] }, [
+    { id: 'side', size: 0.27, up: [0, 1, 0], spots: [{ mesh: hullMesh, o: [3, 0.05, 0.1], d: [-1, 0, 0], flip: true }, { mesh: hullMesh, o: [-3, 0.05, 0.1], d: [1, 0, 0] }] },
+  ]);
 }
 
 /** Squid: deep-diver bathyscaphe — white pressure sphere, orange ballast tanks and belts, thick viewport, manipulator arms. ~3 m. */
@@ -328,8 +341,9 @@ function squidModel() {
   const lug = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 6, 14), steel);
   lug.position.set(0, cy + SR + 0.2, cz - 0.1); g.add(lug);
   // ballast tanks + frame + skids
+  const tanks = [];
   for (const s of [-1, 1]) {
-    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.3, 4, 12), orange);
+    const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 1.3, 4, 12), orange); tanks[s > 0 ? 0 : 1] = tank;
     tank.rotation.x = Math.PI / 2; tank.position.set(s * 0.82, -0.62, 0.05); g.add(tank);
     for (const z of [-0.45, 0.5]) {
       g.add(rod(steel, 0.03, V(s * 0.6, -0.3, z), V(s * 0.8, -0.58, z), 6));
@@ -370,5 +384,8 @@ function squidModel() {
     lampDefs.push({ pos: V(s * 0.66, -0.17, 0.93), target: V(s * 1.0, -0.45, 9) });
   }
   const rig = makeLamps(g, lampDefs);
-  return finishModel(g, { prop, disc }, rig, -1.75, 1.3, { base: [white], accent: [orange], prop: [bladeMat] });
+  return finishModel(g, { prop, disc }, rig, -1.75, 1.3, { base: [white], accent: [orange], prop: [bladeMat] }, [
+    { id: 'side', size: 0.42, up: [0, 1, 0], spots: [{ mesh: sphere, o: [3, 0.55, 0.12], d: [-1, 0, 0], flip: true }, { mesh: sphere, o: [-3, 0.55, 0.12], d: [1, 0, 0] }] },
+    { id: 'tank', size: 0.26, contrast: true, up: [0, 1, 0], spots: tanks.map((t, i) => ({ mesh: t, o: [(i ? -1 : 1) * 3, -0.55, 0.05], d: [(i ? 1 : -1), 0, 0], flip: !i })) },
+  ]);
 }

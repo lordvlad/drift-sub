@@ -6,6 +6,8 @@
  *   - `cost` (pearls)           → bought in the wardrobe (if `level` is also given: purchasable from that level on)
  * Colours are hex numbers. Paint: base = hull, trim = fins / secondary parts, accent = stripes and trim colour.
  */
+import { DECAL_ART } from './decal-art.js';
+
 export const COSMETIC_SUBS = ['lemon', 'manta', 'barracuda', 'squid'];
 
 /** price multiplier by submarine tier (so the pricier boats' paint jobs cost more); prices are clamped to 500..8000 */
@@ -72,3 +74,11 @@ export function atLevel(sub, level) {
   for (const slot of SLOTS) for (const item of itemsFor(slot, sub)) if (item.level === level) out.push({ slot, item });
   return out;
 }
+
+// ---- hull decals (src/decals.js projects them; the art lives in decal-art.js) ----
+/** which hull mounts each sub has (ids match the mounts declared in subs.js) */
+export const DECAL_MOUNTS = { lemon: ['top', 'side', 'tower'], manta: ['wing'], barracuda: ['side'], squid: ['side', 'tank'] };
+export const DECAL_MOUNT_NAMES = { top: 'Top of the hull', side: 'Flanks', tower: 'Conning tower', wing: 'Wings', tank: 'Ballast tanks' };
+export const NO_DECAL = { id: 'none', name: 'No decal', group: 'none' };
+/** [none, ...every decal]: 'shape' decals cost pearls, 'rank' decals unlock with the sub's logbook level, 'trophy' decals with 3 stars on the animal's encyclopedia page */
+export const DECALS = [NO_DECAL, ...DECAL_ART];
