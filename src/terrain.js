@@ -53,6 +53,7 @@ export class Out {
     this.n += N;
   }
   place(tpl, x, y, z, yaw, sx, sy, sz, nrm, tilt, tint, swayScale = 1, shade = 1) {
+    if (this.far && tpl.small) return;   // far chunks (deep in the fog) skip the small reef flora; placement, colliders and flora records are unchanged
     _n.set(nrm[0], nrm[1], nrm[2]);
     _q.setFromUnitVectors(UP, _n.lerp(UP, 1 - tilt).normalize());
     _yq.setFromAxisAngle(UP, yaw);
@@ -77,9 +78,9 @@ export class Out {
 
 const tint = (hex, j = 0) => new THREE.Color(hex).multiplyScalar(1 + j); // jittered Color; reuse not possible because jitter is random
 
-function buildDecor(cx, cz, field, T, seed) {
+function buildDecor(cx, cz, field, T, seed, far = false) {
   const rng = mulberry32(hash2(cx, cz, seed));
-  const out = new Out(), colliders = [], corals = [], weeds = [], emitters = [], heat = [], flora = [];
+  const out = new Out(); out.far = far; const colliders = [], corals = [], weeds = [], emitters = [], heat = [], flora = [];
   /** record a plant for the Encyclopedia: kind index (templates.js FLORA), position, instance scale */
   const addFlora = (k, x, y, z, s) => flora.push(x, y, z, FLORA_SIZE[k] * s, k);
   const x0 = cx * CS, z0 = cz * CS;
@@ -220,15 +221,23 @@ export class Terrain {
     this.buildMs = 0; this.worstMs = 0; this.builtCount = 0;   // stats of the last / slowest chunk build
   }
   key(cx, cz) { return cx * 100003 + cz; }
+  /** decor level of detail: the outer ring of the window (64-190 m away, mostly fog) leaves out small flora (Out.place, tpl.small) */
+  _far(cx, cz) { return Math.max(Math.abs(cx - this.cx), Math.abs(cz - this.cz)) >= RADIUS; }
+  /** a far chunk that came close again gets its full decor (decor only; terrain, colliders and records stay) */
+  _refine(ch) {
+    const d = buildDecor(ch.cx, ch.cz, this.field, this.T, this.seed, false);
+    this.scene.remove(ch.dm); ch.dm.geometry.dispose();
+    ch.dm = new THREE.Mesh(d.geometry, this.decorMat); this.scene.add(ch.dm); ch.far = false;
+  }
   _build(cx, cz) {
     const t0 = performance.now();
     const tg = buildTerrain(cx, cz, this.field, this.index);
     const tm = new THREE.Mesh(tg, this.terrainMat); this.scene.add(tm);
-    const d = buildDecor(cx, cz, this.field, this.T, this.seed);
+    const far = this._far(cx, cz), d = buildDecor(cx, cz, this.field, this.T, this.seed, far);
     const dm = new THREE.Mesh(d.geometry, this.decorMat); this.scene.add(dm);
     const pm = d.emitters.length ? buildPlumes(d.emitters, d.plumeRng) : null;
     if (pm) this.scene.add(pm);
-    this.chunks.set(this.key(cx, cz), { cx, cz, tm, dm, pm, colliders: d.colliders, corals: d.corals, weeds: d.weeds, flora: d.flora, emitters: d.emitters, heat: d.heat });
+    this.chunks.set(this.key(cx, cz), { cx, cz, far, tm, dm, pm, colliders: d.colliders, corals: d.corals, weeds: d.weeds, flora: d.flora, emitters: d.emitters, heat: d.heat });
     this.buildMs = performance.now() - t0; if (this.buildMs > this.worstMs) this.worstMs = this.buildMs; this.builtCount++;
   }
   _drop(ch) {
@@ -248,8 +257,9 @@ export class Terrain {
     for (let dz = -RADIUS; dz <= RADIUS; dz++) for (let dx = -RADIUS; dx <= RADIUS; dx++) {
       if (!this.chunks.has(this.key(cx + dx, cz + dz))) need.push([cx + dx, cz + dz, dx * dx + dz * dz]);
     }
+    for (const ch of this.chunks.values()) if (ch.far && !this._far(ch.cx, ch.cz)) need.push([ch.cx, ch.cz, (ch.cx - cx) ** 2 + (ch.cz - cz) ** 2, ch]);
     need.sort((a, b) => a[2] - b[2]);
-    for (let i = 0; i < Math.min(budget, need.length); i++) this._build(need[i][0], need[i][1]);
+    for (let i = 0; i < Math.min(budget, need.length); i++) { const n = need[i]; if (n[3]) this._refine(n[3]); else this._build(n[0], n[1]); }
     return need.length - Math.min(budget, need.length);
   }
   /** Pushes the sphere out of rock/coral colliders. Returns the strongest impact speed (0 = none); this.impactK = its hardness (1 rock, 0.6 coral). */

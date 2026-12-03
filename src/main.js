@@ -419,7 +419,7 @@ function updateWater(camY, dt) {
   surface.u.uFog.value.copy(tmpC); surface.u.uDensity.value = scene.fog.density;
   shafts.u.uInt.value = L.shaft * (1 - 0.75 * k) * (W.dim < 0.7 ? 0.5 : 1) * (1 + W.gust * 0.3);
   const su = surface.u; su.uAmp.value = W.amp; su.uFreq.value = W.freq; su.uSpeed.value = W.speed; su.uGust.value = W.gust;
-  shared.uSwayK.value = W.sway; su.uLight.value.copy(L.surf).multiplyScalar(W.dim);
+  shared.uSwayK.value = W.sway; shared.uGust.value = W.gust; shared.uSwell.value = W.speed; su.uLight.value.copy(L.surf).multiplyScalar(W.dim);
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
   snow.u.uBright.value = 1 - 0.6 * k;
   shafts.mesh.visible = shafts.u.uInt.value > 0.003;

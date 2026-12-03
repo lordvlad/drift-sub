@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
-export const shared = { uTime: { value: 0 }, uSwayK: { value: 1 } };
+/** uSwayK: weather sway strength (still 0.35 .. stormy 3); uGust: gust modulation 0..1; uSwell: swell speed (weather preset speed) */
+export const shared = { uTime: { value: 0 }, uSwayK: { value: 1 }, uGust: { value: 0 }, uSwell: { value: 0.8 } };
 
 const CAUSTIC = /* glsl */`
 float causticPat(vec2 uv, float t){
@@ -17,15 +18,20 @@ float causticPat(vec2 uv, float t){
 
 function patch(mat, { sway, caustics, glow }) {
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = shared.uTime; shader.uniforms.uSwayK = shared.uSwayK;
+    shader.uniforms.uTime = shared.uTime; shader.uniforms.uSwayK = shared.uSwayK; shader.uniforms.uGust = shared.uGust; shader.uniforms.uSwell = shared.uSwell;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime, uSwayK;\nvarying vec3 vWPos;\n${sway ? 'attribute float aSway;' : ''}${glow ? '\nattribute float aGlow;\nvarying float vGlow;' : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime, uSwayK, uGust, uSwell;\nvarying vec3 vWPos;\n${sway ? 'attribute float aSway;' : ''}${glow ? '\nattribute float aGlow;\nvarying float vGlow;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${glow ? '\nvGlow = aGlow;' : ''}
 ${sway ? `{
   vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-  float ph = wp.x * 0.21 + wp.z * 0.13;
-  transformed.x += aSway * uSwayK * (sin(uTime * 0.9 + ph) * 0.8 + sin(uTime * 1.9 + wp.z * 0.4) * 0.25);
-  transformed.z += aSway * uSwayK * (cos(uTime * 0.7 + wp.z * 0.19 + wp.x * 0.11) * 0.7);
+  // the swell rocks plants back and forth (faster in rough seas); gusts roll across the meadow as travelling pulses; a steady
+  // current lean grows with the weather, so a stormy meadow leans and thrashes while a still one barely breathes
+  float ph = wp.x * 0.21 + wp.z * 0.13, sp = 0.6 + 0.5 * uSwell;
+  float gust = 1.0 + uGust * 1.4 * pow(max(0.0, sin(uTime * 0.35 - wp.x * 0.05 - wp.z * 0.03)), 6.0);
+  float a = aSway * uSwayK * gust, lean = aSway * max(0.0, uSwayK - 0.6) * 0.35;
+  transformed.x += a * (sin(uTime * 0.9 * sp + ph) * 0.8 + sin(uTime * 1.9 * sp + wp.z * 0.4) * 0.25) + lean;
+  transformed.z += a * (cos(uTime * 0.7 * sp + wp.z * 0.19 + wp.x * 0.11) * 0.7) + lean * 0.4;
+  transformed.y -= (abs(a) * 0.12 + lean * 0.2);   // bending sways the tip down a little instead of stretching the blade
 }` : ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     shader.fragmentShader = shader.fragmentShader
