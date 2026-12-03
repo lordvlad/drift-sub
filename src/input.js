@@ -5,7 +5,7 @@ export class Input {
     this.canvas = canvas; this.ui = ui;
     this.keys = new Set(); this.sens = 1;
     this.lookX = 0; this.lookY = 0;
-    this.joy = { x: 0, y: 0 }; this.btnUp = false; this.btnDown = false; this.lateral = false;
+    this.joy = { x: 0, y: 0 }; this.lever2 = 0; this.lateral = false;
     this.boost = false; this.hints = false; this.locked = false; this.lever = 0; this.mute = new Set(); this.tap = { KeyW: [0, 0], KeyS: [0, 0] }; this.mode = 'auto'; this.touchUI = false;
     this.coarse = matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0);
     this._bindKeys(); this._bindMouse(); this._bindTouch();
@@ -33,7 +33,8 @@ export class Input {
   get turn() { return clamp((this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0), -1, 1); }
   /** sideways thrust (manoeuvring kit only): Q / E, or the x axis of the touch joystick. Never turns the sub. */
   get strafe() { return !this.lateral ? 0 : clamp((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0) + (this.touchUI ? this.joy.x : 0), -1, 1); }
-  get rise() { return (this.keys.has('KeyR') || this.btnUp ? 1 : 0) - (this.keys.has('KeyF') || this.btnDown ? 1 : 0); }
+  /** rise (+) / dive (-): R / F, or the touch rise-dive lever (continuous, springs back to 0) */
+  get rise() { return clamp((this.keys.has('KeyR') ? 1 : 0) - (this.keys.has('KeyF') ? 1 : 0) + (this.touchUI ? this.lever2 : 0), -1, 1); }
   takeLookX() { const v = this.lookX; this.lookX = 0; return v; }
   takeLookY() { const v = this.lookY; this.lookY = 0; return v; }
 
@@ -41,7 +42,7 @@ export class Input {
     this.mode = m;
     this.touchUI = m === 'touch' || (m === 'auto' && this.coarse);
     this.ui.applyMode(this.mode, this.touchUI); this.syncKeyboardLock();
-    if (!this.touchUI) { this.joy.x = this.joy.y = 0; this.btnUp = this.btnDown = false; this.ui.knob.style.transform = 'translate(0,0)'; }
+    if (!this.touchUI) { this.joy.x = this.joy.y = 0; this.lever2 = 0; this.ui.knob.style.transform = 'translate(0,0)'; this.ui.lknob.style.transform = 'translate(0,0)'; }
   }
   /** keyboard + mouse in fullscreen: ask the browser to hand Esc to the game (Keyboard Lock API; Chrome only works in fullscreen). Holding Esc still leaves fullscreen. */
   syncKeyboardLock() {
@@ -106,12 +107,13 @@ export class Input {
     joyEl.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) setJoy(e); });
     const endJoy = (e) => { if (e.pointerId !== joyId) return; joyId = null; this.joy.x = this.joy.y = 0; knob.style.transform = 'translate(0,0)'; };
     joyEl.addEventListener('pointerup', endJoy); joyEl.addEventListener('pointercancel', endJoy);
-    const hold = (el, key) => {
-      el.addEventListener('pointerdown', (e) => { e.preventDefault(); this[key] = true; el.setPointerCapture(e.pointerId); el.classList.add('on'); });
-      const off = () => { this[key] = false; el.classList.remove('on'); };
-      el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off);
-    };
-    hold(ui.btnUp, 'btnUp'); hold(ui.btnDown, 'btnDown');
+    // rise / dive lever (mirror of the thrust lever): vertical, springs back to the middle on release
+    { const lv = ui.lever, lk = ui.lknob; let id = null, cy = 0;
+      const set = (e) => { const dy = clamp(e.clientY - cy, -RMAX, RMAX); lk.style.transform = `translate(0,${dy}px)`; const f = -dy / RMAX; this.lever2 = Math.abs(f) < 0.1 ? 0 : f; };
+      lv.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; lv.setPointerCapture(id); const r = lv.getBoundingClientRect(); cy = r.top + r.height / 2; set(e); });
+      lv.addEventListener('pointermove', (e) => { if (e.pointerId === id) set(e); });
+      const end = (e) => { if (e.pointerId !== id) return; id = null; this.lever2 = 0; lk.style.transform = 'translate(0,0)'; };
+      lv.addEventListener('pointerup', end); lv.addEventListener('pointercancel', end); }
     // look: touches on the canvas
     const c = this.canvas;
     c.addEventListener('pointerdown', (e) => {

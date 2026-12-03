@@ -1,3 +1,4 @@
+import { extensionTile } from './extension-tile.js';
 import { ib, registerIcons } from './icons.js';
 registerIcons({ share: 'M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6' });
 import { bus } from './bus.js';
@@ -7,6 +8,8 @@ import { t, locale, nameOf, lang, tc } from './i18n.js';
 const DB = 'drift-album', ST = 'shots';
 /** Album capacity (live binding): 100 plus the album expansions owned; set through setMaxShots() by the equipment feature. */
 export let MAX_SHOTS = 100;
+/** portrait pictures are shown whole and centred in their (landscape) tile instead of cropped to a middle band; call with the tile and the image url */
+export function markPortrait(el, url) { const im = new Image(); im.onload = () => { if (im.naturalHeight > im.naturalWidth) el.classList.add('portrait'); }; im.src = url; }
 export const setMaxShots = (n) => { MAX_SHOTS = Math.max(1, n | 0); };
 
 /** Snapshot storage: IndexedDB (falls back to memory when unavailable). Oldest shots are dropped beyond MAX_SHOTS. */
@@ -163,8 +166,9 @@ export class AlbumUI {
     this.items.forEach((rec, i) => {
       const u = URL.createObjectURL(rec.thumb); this.urls.push(u);
       const b = document.createElement('button'); b.className = 'thumb'; b.style.backgroundImage = `url(${u})`; b.title = new Date(rec.t).toLocaleString(locale());
-      b.addEventListener('click', () => this.show(i)); this.grid.appendChild(b);
+      markPortrait(b, u); b.addEventListener('click', () => this.show(i)); this.grid.appendChild(b);
     });
+    const tile = extensionTile(this.fleet, this.wallet, 'album', { say: this.say, onBought: () => this.refresh() }); if (tile) this.grid.appendChild(tile);
     this.onChange(this.items.length);
   }
   show(i) {
@@ -209,7 +213,8 @@ export class AlbumUI {
     this.wallet.add(v); this.wallet.markSold(rec.key); await this.store.remove(rec.id);
     const next = Math.min(this.cur, this.items.length - 2);
     await this.refresh(); next >= 0 ? this.show(next) : this.closeViewer();
-    this.say(bonus ? t('Sold for ◎ {n} (commission bonus ◎ {bonus}) · {m} pearls', { n: fmt(v), bonus: fmt(bonus), m: fmt(this.wallet.n) }) : t('Sold for ◎ {n} · {m} pearls', { n: fmt(v), m: fmt(this.wallet.n) }));
+    const ct = bonus && this.commissionTitle ? this.commissionTitle(rec) : '';   // name of the commission that paid the bonus (set by features/commissions.js)
+    this.say(bonus ? (ct ? t('Sold for ◎ {n} (commission \u201C{title}\u201D: bonus ◎ {bonus}) · {m} pearls', { n: fmt(v), title: ct, bonus: fmt(bonus), m: fmt(this.wallet.n) }) : t('Sold for ◎ {n} (commission bonus ◎ {bonus}) · {m} pearls', { n: fmt(v), bonus: fmt(bonus), m: fmt(this.wallet.n) })) : t('Sold for ◎ {n} · {m} pearls', { n: fmt(v), m: fmt(this.wallet.n) }));
     bus.emit('sold', { rec, price: v, bonus });
   }
   async del() {

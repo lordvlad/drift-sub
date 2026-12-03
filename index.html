@@ -18,7 +18,7 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: #06222f; font-family: ui-rounded, "Segoe UI", system-ui, sans-serif; color: #dff6ff; touch-action: none; overscroll-behavior: none; }
   canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   #hud { position: fixed; left: 16px; top: 14px; font-size: 13px; letter-spacing: .06em; opacity: .65; pointer-events: none; text-shadow: 0 1px 6px #0008; line-height: 1.5; font-variant-numeric: tabular-nums; }
-  #tools { position: fixed; right: 12px; top: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: min(640px, calc(100vw - 150px)); z-index: 5; }
+  #tools { position: fixed; right: calc(12px + var(--sar, 0px)); top: calc(12px + var(--sat, 0px)); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: min(640px, calc(100vw - 150px)); z-index: 5; }
   #tools button, .pad { font: inherit; font-size: 12px; color: #dff6ff; background: #0b2f4466; border: 1px solid #9fe3ff44; border-radius: 999px; padding: 7px 13px; backdrop-filter: blur(6px); cursor: pointer; }
   #tools button:hover { background: #0b2f4499; }
   #intro { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; background: radial-gradient(ellipse at 50% 40%, #0e5b7acc, #04141fee); z-index: 10; transition: opacity 1.2s ease; padding: 24px; }
@@ -39,24 +39,19 @@
   body.lat #joy { width: 172px; border-radius: 86px; }
   body.lat #joy b { display: block; }
   button[hidden] { display: none !important; }
-  .vbtn { position: absolute; right: max(22px, env(safe-area-inset-right)); width: 64px; height: 64px; border-radius: 50%; background: #0b2f4466; border: 1px solid #9fe3ff55; color: #dff6ff; font-size: 22px; display: grid; place-items: center; pointer-events: auto; touch-action: none; backdrop-filter: blur(4px); }
-  .vbtn.on { background: #ffd21f99; }
-  #btnUp { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 76px); }
-  #btnDown { bottom: max(26px, env(safe-area-inset-bottom)); }
-  #gauge { position: fixed; left: 16px; top: 50%; transform: translateY(-50%); z-index: 3; pointer-events: none; font-size: 11px; letter-spacing: .04em; text-shadow: 0 1px 6px #0008; color: #dff6ff; --c: #dff6ff; transition: color .4s; }
-  #gauge.red { --c: #ff5d4d; color: #ff5d4d; }
-  #gauge.red #gMark { animation: gpulse 1s ease-in-out infinite; }
+  @media (pointer: coarse) and (hover: none) { #modeBtn { display: none; } }   /* phones and tablets are touch only: no input-mode switch */
+  /* rise / dive lever: the mirror image of the thrust lever, at the bottom right (its depth gauge hugs it on the left) */
+  #lever { position: absolute; right: max(22px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); width: 68px; height: 172px; border-radius: 34px; background: #0b2f4455; border: 1px solid #9fe3ff55; pointer-events: auto; touch-action: none; display: grid; place-items: center; backdrop-filter: blur(4px); }
+  #lever b { position: absolute; left: 0; right: 0; text-align: center; font-size: 15px; opacity: .55; pointer-events: none; font-weight: 400; } #lever .lu { top: 9px; } #lever .ld { bottom: 9px; }
+  #lknob { width: 52px; height: 52px; border-radius: 50%; background: #ffd21fcc; box-shadow: 0 4px 16px #0006; pointer-events: none; }
+  /* depth gauge: bottom right, the mirror of the speed ruler (ticks and labels built in main.js, hugging the rise / dive lever's outline) */
+  #gauge { position: fixed; right: max(22px, env(safe-area-inset-right)); bottom: max(26px, env(safe-area-inset-bottom)); width: 150px; height: 172px; z-index: 4; pointer-events: none; text-shadow: 0 1px 6px #0008; font-variant-numeric: tabular-nums; color: #dff6ff; --c: #dff6ff; transition: color .4s; }
+  #gauge.red { --c: #ff5d4d; color: #ff5d4d; } #gauge.red #gMark { animation: gpulse 1s ease-in-out infinite; }
   @keyframes gpulse { 50% { opacity: .55; } }
-  #gRule { position: relative; width: 66px; height: min(46vh, 340px); border-left: 4px solid var(--c); border-top: 4px solid var(--c); border-bottom: 4px solid var(--c); border-radius: 2px 0 0 2px; opacity: .9; transition: border-color .4s; }
-  #gTicks { position: absolute; inset: 0; }
-  #gTicks div { position: absolute; left: 0; height: 0; width: 14px; border-top: 2px solid var(--c); }
-  #gTicks div.maj { width: 24px; }
-  #gTicks span { position: absolute; left: 28px; top: -7px; font-size: 11px; }
-  #gDanger { position: absolute; left: 0; right: 0; bottom: 0; background: linear-gradient(#ff3b2e00, #ff3b2e55); border-left: 0; }
-  #gMark { position: absolute; left: -4px; width: 100%; height: 0; border-top: 2px solid var(--c); }
-  #gMark i { position: absolute; left: -9px; top: -6px; border: 5px solid transparent; border-left: 8px solid var(--c); }
-  #gVal { position: absolute; left: 30px; top: -11px; font-size: 16px; font-weight: 700; white-space: nowrap; background: #0a3a55aa; border-radius: 6px; padding: 0 6px; }
-  body.touch #gauge { top: 31%; transform: translateY(-50%) scale(.7); transform-origin: left center; }
+  #gTicks i { position: absolute; height: 0; border-top: 2px solid var(--c); border-radius: 1px; transition: border-color .4s; } #gTicks i.dg { border-top-color: #ff5d4d; }
+  #gTicks i span { position: absolute; right: calc(100% + 5px); top: -7px; font-style: normal; font-size: 10px; line-height: 1; opacity: .8; color: var(--c); }
+  #gMark { position: absolute; height: 0; border-top: 2px solid var(--c); width: 34px; transition: bottom .12s linear; }
+  #gVal { position: absolute; right: calc(100% + 6px); top: -9px; font-size: 13px; font-weight: 600; white-space: nowrap; letter-spacing: .04em; }
   .ib { position: relative; width: 40px; height: 40px; padding: 0 !important; border-radius: 50% !important; display: inline-grid; place-items: center; line-height: 0; }
   .ib svg { display: block; }
   #vfBar .ib { width: 46px; height: 46px; } #album button.ib { width: 40px; height: 40px; }
@@ -93,21 +88,14 @@
   #fsBanner #fsGo { background: #ffd21f; color: #06222f; }
   @keyframes fsIn { from { opacity: 0; transform: translate(-50%, 10px); } }
   body.touch #fsBanner { bottom: 18px; }
-  #snapBtn { position: fixed; right: 24px; bottom: 24px; width: 56px; height: 56px; border-radius: 50%; z-index: 5; display: grid; place-items: center; color: #dff6ff; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); cursor: pointer; padding: 0; }
-  #lampBtn { position: fixed; right: 92px; bottom: 24px; width: 56px; height: 56px; z-index: 5; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); }
-  #lampBtn[hidden] { display: none !important; }
-  #sonarBtn { position: fixed; right: 160px; bottom: 24px; width: 56px; height: 56px; z-index: 5; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); }
-  #sonarBtn[hidden] { display: none !important; } #sonarBtn.cool { opacity: .4; } body.nolamp #sonarBtn { right: 92px; }
-  body.touch #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 232px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; } body.touch.nolamp #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); }
-  body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 156px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
-  #snapBtn:active { background: #ffd21f99; }
-  body.touch #snapBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: max(26px, env(safe-area-inset-bottom)); width: 64px; height: 64px; }
-  /* narrow phones: the joystick and its speed ruler fill the left half, so lamps and sonar stack above the camera button instead of beside it */
-  @media (max-width: 600px) {
-    body.touch #lampBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 76px); }
-    body.touch #sonarBtn, body.touch.nolamp #sonarBtn { right: calc(max(22px, env(safe-area-inset-right)) + 80px); bottom: calc(max(26px, env(safe-area-inset-bottom)) + 152px); }
-    body.touch.nolamp #sonarBtn { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 76px); }
-  }
+  /* bottom dock: the camera button is always dead centre; sonar sits to its left, flashlight to its right (equal-width side cells keep it centred whatever is owned) */
+  #dock { position: fixed; left: 0; right: 0; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 5; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 12px; pointer-events: none; --d1: 64px; --d2: 52px; }
+  #dock .dl { justify-self: end; display: flex; } #dock .dr { justify-self: start; display: flex; }
+  #dock button { pointer-events: auto; position: relative; display: grid; place-items: center; color: #dff6ff; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); cursor: pointer; padding: 0; border-radius: 50%; width: var(--d2); height: var(--d2); }
+  #dock #snapBtn { width: var(--d1); height: var(--d1); } #dock #snapBtn:active { background: #ffd21f99; }
+  #dock button[hidden] { display: none !important; } #dock #sonarBtn.cool { opacity: .4; }
+  body.touch #dock { --d1: 68px; --d2: 56px; }
+  @media (max-width: 520px) { #dock { --d1: 60px; --d2: 46px; column-gap: 8px; } body.touch #dock { --d1: 60px; --d2: 46px; } #sgNow b { display: none; } #gTicks i span { display: none; } body.lat #dock { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 186px); } }
   @keyframes sgPulse { 0%, 100% { filter: brightness(.8); } 50% { filter: brightness(1.5); } }
   /* speed ruler hugging the throttle lever / joystick (ticks built in main.js), plus quiet noise + motor-heat icons above it */
   #speedGauge { position: fixed; left: max(22px, env(safe-area-inset-left)); bottom: max(26px, env(safe-area-inset-bottom)); width: 120px; height: 172px; z-index: 4; pointer-events: none; text-shadow: 0 1px 6px #0008; font-variant-numeric: tabular-nums; }
@@ -120,8 +108,8 @@
   #sgIcons .sgI svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 4px #0008); }
   #sgIcons .sgI.on { display: grid; } #sgIcons .y { color: #ffd21f; } #sgIcons .r { color: #ff5d4d; }
   #sgIcons .flash { animation: sgFlash .7s steps(2, jump-none) infinite; } @keyframes sgFlash { 0% { opacity: 1; } 100% { opacity: .15; } }
-  body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #snapBtn, body.vf #lampBtn, body.vf #sonarBtn, body.vf #fsBanner { display: none !important; }
-  body.vf #msgs { top: calc(4.5% + 80px); }
+  body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #dock, body.vf #fsBanner { display: none !important; }
+  body.vf #msgs { top: calc(max(4.5%, var(--sat, 0px)) + 80px); }
   body.vf #touchui { display: none !important; }
   #hurt { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, #ff1e1400 42%, #ff1e1433 70%, #e0140acc 100%); }
   #vfCracks { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -135,21 +123,22 @@
   body.touch #zoomGauge { pointer-events: auto; touch-action: none; width: 84px; }
   body.touch #zgKnob { right: -4px; width: 34px; height: 34px; margin-bottom: -17px; border: 2px solid #ffd21f; border-radius: 50%; background: #0b2f44cc; } body.touch #zgKnob b { right: 42px; top: 7px; }
   body.touch #zoomGauge::before { right: 13px; } body.touch #zgTicks i { right: 13px; }
-  #vfFrame { position: absolute; inset: 4.5%; }
+  #vfFrame { position: absolute; inset: 4.5%; top: max(4.5%, var(--sat, 0px)); }
   #vfFrame .c { position: absolute; width: 34px; height: 34px; border: 0 solid #ffffffcc; }
   .tl { left: 0; top: 0; border-left-width: 3px !important; border-top-width: 3px !important; } .tr { right: 0; top: 0; border-right-width: 3px !important; border-top-width: 3px !important; }
   .bl { left: 0; bottom: 0; border-left-width: 3px !important; border-bottom-width: 3px !important; } .br { right: 0; bottom: 0; border-right-width: 3px !important; border-bottom-width: 3px !important; }
   #vfFrame .g { position: absolute; background: #ffffff26; } .gv1 { left: 33.3%; top: 0; bottom: 0; width: 1px; } .gv2 { left: 66.6%; top: 0; bottom: 0; width: 1px; }
   .gh1 { top: 33.3%; left: 0; right: 0; height: 1px; } .gh2 { top: 66.6%; left: 0; right: 0; height: 1px; }
   #vfCross { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 1px solid #ffffffaa; border-radius: 50%; }
-  #vfTop { position: absolute; top: calc(4.5% + 10px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; letter-spacing: .08em; text-shadow: 0 1px 6px #000a; }
+  #vfTop { position: absolute; top: calc(max(4.5%, var(--sat, 0px)) + 10px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; letter-spacing: .08em; text-shadow: 0 1px 6px #000a; }
   #vfHint { opacity: .65; }
-  #vfExit { position: absolute; right: calc(4.5% + 10px); top: calc(4.5% + 10px); pointer-events: auto; }   /* #vf itself lets touches through to the aiming canvas */
-  #vfBar { position: absolute; left: 0; right: 0; bottom: calc(4.5% + 6px); display: flex; justify-content: center; align-items: center; gap: 22px; }
+  #vfExit { position: absolute; right: calc(4.5% + 10px); top: calc(max(4.5%, var(--sat, 0px)) + 10px); pointer-events: auto; }   /* #vf itself lets touches through to the aiming canvas */
+  #vfBar { position: absolute; left: 0; right: 0; bottom: calc(4.5% + 6px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 22px; pointer-events: none; }
+  #vfBar .vfL { justify-self: end; display: flex; gap: 14px; } #vfBar .vfR { justify-self: start; display: flex; gap: 14px; }
   #vfBar button { pointer-events: auto; font: inherit; font-size: 13px; color: #dff6ff; background: #0b2f4488; border: 1px solid #9fe3ff55; border-radius: 999px; padding: 9px 16px; cursor: pointer; backdrop-filter: blur(4px); }
   #shutter { width: 70px; height: 70px; padding: 0 !important; border-radius: 50% !important; border: 4px solid #fff !important; background: #ffffff22 !important; display: grid; place-items: center; }
   #shutter i { width: 50px; height: 50px; border-radius: 50%; background: #fff; display: block; transition: transform .1s; } #shutter:active i { transform: scale(.82); }
-  @media (max-width: 520px) { #vfBar { gap: 8px; } #vfBar button { padding: 8px 11px; font-size: 12px; } }
+  @media (max-width: 520px) { #vfBar { column-gap: 12px; } #vfBar .vfL, #vfBar .vfR { gap: 8px; } #vfBar button { padding: 8px 11px; font-size: 12px; } }
   #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 8; }
   #flash.go { animation: flash .45s ease-out; }
   @keyframes flash { from { opacity: .75; } to { opacity: 0; } }
@@ -160,7 +149,12 @@
   #album button { font: inherit; font-size: 13px; color: #dff6ff; background: #ffffff1a; border: 1px solid #9fe3ff33; border-radius: 999px; padding: 7px 14px; cursor: pointer; }
   #album button.primary { background: #ffd21f; color: #06222f; border: 0; }
   #albumGrid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 4px 16px 20px; align-content: start; touch-action: pan-y; }
-  .thumb { aspect-ratio: 16 / 10; background-size: cover; background-position: center; border-radius: 10px !important; border: 1px solid #9fe3ff33 !important; padding: 0 !important; }
+  #album .thumb { background-size: cover; background-position: center; background-repeat: no-repeat; }   /* (the #album button shorthand would otherwise reset these) */
+  .thumb { aspect-ratio: 16 / 10; border-radius: 10px !important; border: 1px solid #9fe3ff33 !important; padding: 0 !important; }
+  .exttile { aspect-ratio: 16 / 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px; text-align: center; border: 2px dashed #ffd21f88; border-radius: 10px; background: #ffd21f10; font-size: 13px; }
+  .exttile b { font-weight: 600; } .exttile .exgain { opacity: .8; font-size: 12px; }
+  .exttile .exbuy { font: inherit; font-size: 13px; border-radius: 999px; padding: 6px 14px; border: 0; cursor: pointer; background: #ffd21f; color: #06222f; font-weight: 600; } .exttile .exbuy:disabled { opacity: .5; cursor: default; background: #ffffff22; color: inherit; }
+  #album .thumb.portrait { background-size: contain; background-color: #03121c; }   /* portrait pictures: whole picture, centred */
   #albumEmpty { display: none; margin: auto; opacity: .7; }
   #album[data-tab="snaps"].empty #albumEmpty { display: block; }
   #albumGrid[hidden], .atab[hidden] { display: none; }
@@ -188,36 +182,36 @@
   /* messages: one stack, top centre, no container */
   /* Alt: key badges on the controls */
   body.kbhint [data-key]:not([data-key=""])::after { content: attr(data-key); position: absolute; left: 50%; top: -4px; transform: translate(-50%, -100%); padding: 1px 7px; font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1.5; white-space: nowrap; color: #06222f; background: #ffd21f; border-radius: 6px; pointer-events: none; }
-  body.kbhint #gauge[data-key]::after { left: 30px; }
+  body.kbhint #gauge[data-key]::after { top: auto; bottom: -6px; transform: translate(0, 100%); left: auto; right: 30px; }
   body.kbhint #speedGauge[data-key]::after { top: auto; bottom: -6px; transform: translate(-50%, 100%); left: 30px; }
   body.kbhint #tools [data-key]::after { top: auto; bottom: -4px; transform: translate(-50%, 100%); }
   body.kbhint #album [data-key]::after, body.kbhint #bestiary [data-key]::after, body.kbhint .fpanel [data-key]::after, body.kbhint #donate [data-key]::after, body.kbhint #vfExit[data-key]::after { top: auto; bottom: -4px; transform: translate(-50%, 100%); }
   body.kbhint #vfBar button, body.kbhint #bTabs button { position: relative; } body.kbhint { --kb: 1; }
   body.kbhint #bTabs [data-key]::after { top: auto; bottom: 1px; transform: translate(-50%, 0); font-size: 10px; line-height: 1.2; padding: 0 5px; }
   body.kbhint [hidden]::after { display: none; }
-  #msgs { position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; width: min(90vw, 560px); }
+  #msgs { position: fixed; left: 50%; top: calc(62px + var(--sat, 0px)); transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; width: min(90vw, 560px); }
   #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-8px); max-height: 0; overflow: hidden; padding: 0; transition: opacity 1s ease, transform 1s cubic-bezier(.22,.61,.36,1), max-height 1s ease, padding 1s ease; }
   #msgs .msg.in { opacity: .95; transform: none; max-height: 3.2em; padding: 2px 0; transition-duration: .8s, .8s, .8s, .8s; }
   #msgs .msg.out { opacity: 0; transform: translateY(-4px); max-height: 0; padding: 0; transition-duration: 1.2s, 1.2s, 1.2s, 1.2s; transition-delay: 0s, 0s, .15s, .15s; }
-  @media (max-width: 760px) { #msgs { top: 112px; } }
-  body.touch #msgs { top: 62px; } @media (max-width: 760px) { body.touch #msgs { top: 112px; } }
+  @media (max-width: 760px) { #msgs { top: calc(112px + var(--sat, 0px)); } }
+  body.touch #msgs { top: calc(62px + var(--sat, 0px)); } @media (max-width: 760px) { body.touch #msgs { top: calc(112px + var(--sat, 0px)); } }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="speedGauge"><div id="sgIcons"><i class="sgI" id="sgNoiseI"></i><i class="sgI" id="sgHeatI"></i></div><div id="sgTicks"></div><div id="sgTarget" hidden></div><div id="sgNow"><b id="speed"></b></div></div>
-<div id="gauge">  <div id="gRule"><div id="gDanger"></div><div id="gTicks"></div><div id="gMark"><span id="gVal"></span><i></i></div></div></div>
-<div id="tools"><button id="modeBtn" title="Switch between touch / keyboard+mouse controls"></button><button id="bookBtn" title="Encyclopedia"></button><button id="albumBtn" title="Snapshot album"></button><button id="timeBtn" title="Time of day (auto = your clock)"></button><button id="lampBtn" title="Headlights (F)" hidden></button><button id="waveBtn" title="Sea state"></button><button id="soundBtn"></button><button id="fsBtn" hidden></button></div>
-<div id="touchui"><div id="joy"><b class="jl">◀</b><b class="jr">▶</b><div id="knob"></div></div><div class="vbtn" id="btnUp">▲</div><div class="vbtn" id="btnDown">▼</div></div>
+<div id="gauge"><div id="gTicks"></div><div id="gMark"><span id="gVal"></span></div></div>
+<div id="tools"><button id="modeBtn" title="Switch between touch / keyboard+mouse controls"></button><button id="bookBtn" title="Encyclopedia"></button><button id="albumBtn" title="Snapshot album"></button><button id="timeBtn" title="Time of day (auto = your clock)"></button><button id="waveBtn" title="Sea state"></button><button id="soundBtn"></button><button id="fsBtn" hidden></button></div>
+<div id="touchui"><div id="joy"><b class="jl">◀</b><b class="jr">▶</b><div id="knob"></div></div><div id="lever"><b class="lu">▲</b><b class="ld">▼</b><div id="lknob"></div></div></div>
 <div id="fsBanner" hidden><span data-i18n>Fullscreen is more immersive.</span><button id="fsGo" data-i18n>Go fullscreen</button><button id="fsX" data-i18n-aria="Dismiss" aria-label="Dismiss">✕</button></div>
-<button id="snapBtn" data-i18n-title="Take snapshot (P)" data-i18n-aria="Take snapshot" title="Take snapshot (P)" aria-label="Take snapshot"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button>
+<div id="dock"><div class="dl"></div><button id="snapBtn" data-i18n-title="Take snapshot (P)" data-i18n-aria="Take snapshot" title="Take snapshot (P)" aria-label="Take snapshot"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></button><div class="dr"><button id="lampBtn" title="Headlights (L)" hidden></button></div></div>
 <div id="hurt"></div>
 <div id="vf" hidden>
   <canvas id="vfCracks"></canvas>
   <div id="vfFrame"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><i class="g gv1"></i><i class="g gv2"></i><i class="g gh1"></i><i class="g gh2"></i><i id="vfCross"></i></div>
   <div id="zoomGauge" hidden><div id="zgTicks"></div><div id="zgKnob"><b id="zgVal"></b></div></div>
   <div id="vfTop"><span id="vfDepth"></span><span id="vfHint"></span></div>
-  <div id="vfBar"><button id="vfAlbum"></button><button id="vfLamp" hidden></button><button id="vfZoom" hidden></button><button id="shutter" data-i18n-aria="Take photo" aria-label="Take photo"><i></i></button></div><button id="vfExit"></button>
+  <div id="vfBar"><div class="vfL"><button id="vfZoom" hidden></button><button id="vfAlbum"></button></div><button id="shutter" data-i18n-aria="Take photo" aria-label="Take photo"><i></i></button><div class="vfR"><button id="vfLamp" hidden></button></div></div><button id="vfExit"></button>
 </div>
 <div id="flash"></div>
 <div id="album" hidden>

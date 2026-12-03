@@ -83,6 +83,7 @@ export default {
     panel.onOpen = () => { refill(); render(); validate().then((ch) => { if (ch && panel.isOpen) render(); }); };
     addTool('commBtn', 'clipboard', 'Commissions', () => panel.open());
     refill(); store.ready.then(validate);
+    game.album.commissionTitle = (rec) => { const c = st.slots.find((x) => x && x.id === rec.commission); return c ? commissionText(c) : ''; };
     game.commissions = { get state() { return st; }, refill, render, onSnapshot, onSold, validate, panel };
   },
 };

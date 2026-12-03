@@ -90,6 +90,8 @@ export class Fleet {
   has(item, sub = this.active) { return ITEM[item]?.shared ? this.shared.includes(item) : (this.items[sub] || []).includes(item); }
   /** Album capacity: 100 plus the expansions bought (applies to every submarine). */
   albumSlots() { return BASE_ALBUM + ITEMS.reduce((n, i) => n + (i.shared && i.slots && this.shared.includes(i.id) ? i.slots : 0), 0); }
+  /** the next extension of `kind` ('album' | 'gallery') still to buy, or undefined */
+  nextExtension(kind) { return ITEMS.find((i) => i.shared && i.id.startsWith(kind) && !this.shared.includes(i.id)); }
   /** Gallery wall: 6 frames plus the extensions bought (applies to every submarine). */
   galleryFrames() { return BASE_GALLERY + ITEMS.reduce((n, i) => n + (i.shared && i.frames && this.shared.includes(i.id) ? i.frames : 0), 0); }
   /** Effective pearl price of an item on a sub: base x the sub's factor; the repair kit scales with its hull damage (0.3 .. 2.0 x base). */

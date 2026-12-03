@@ -125,6 +125,7 @@ registerStrings('de', {
   'No snapshots yet — press {key} or the camera button.': 'Noch keine Schnappschüsse — drück {key} oder tipp auf den Kamera-Knopf.',
   '◎ {n} pearls': '◎ {n} Perlen',
   'Sold for ◎ {n} · {m} pearls': 'Verkauft für ◎ {n} · {m} Perlen',
+  'Sold for ◎ {n} (commission \u201C{title}\u201D: bonus ◎ {bonus}) · {m} pearls': 'Verkauft für ◎ {n} (Auftrag \u201E{title}\u201C: Bonus ◎ {bonus}) · {m} Perlen',
   'Sold for ◎ {n} (commission bonus ◎ {bonus}) · {m} pearls': 'Verkauft für ◎ {n} (Auftragsbonus ◎ {bonus}) · {m} Perlen',
   'Close album': 'Album schließen',
   'Snapshots': 'Schnappschüsse',

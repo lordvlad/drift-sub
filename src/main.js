@@ -30,6 +30,25 @@ import './groups/pelagic.js';   // open-ocean and cave / wreck species (register
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+
+// ---------- display cutout / notch ----------
+// Browsers report the unsafe screen edges (camera cut-out, notch, rounded corners, system bars in full screen) as env(safe-area-inset-*) because
+// the page asks for viewport-fit=cover. Measure them through a probe element and publish them as --sat/--sar/--sab/--sal; the top button row,
+// the quiet messages and the side controls then sit clear of the cut-out. body.cutout is set when any inset is present (re-measured on rotation,
+// resize and full screen changes). ?inset=44 fakes a 44 px top inset for testing.
+const insetProbe = document.createElement('div');
+insetProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+document.body.appendChild(insetProbe);
+function measureInsets() {
+  const cs = getComputedStyle(insetProbe), fake = +params.get('inset') || 0, px = (v) => Math.round(parseFloat(v) || 0);
+  const i = { t: Math.max(px(cs.paddingTop), fake), r: px(cs.paddingRight), b: px(cs.paddingBottom), l: px(cs.paddingLeft) };
+  const root = document.documentElement.style;
+  root.setProperty('--sat', i.t + 'px'); root.setProperty('--sar', i.r + 'px'); root.setProperty('--sab', i.b + 'px'); root.setProperty('--sal', i.l + 'px');
+  document.body.classList.toggle('cutout', i.t + i.r + i.b + i.l > 0);
+  return i;
+}
+measureInsets();
+for (const ev of ['resize', 'orientationchange', 'fullscreenchange', 'webkitfullscreenchange']) addEventListener(ev, () => setTimeout(measureInsets, 50));
 const seed = params.has('seed') ? Number(params.get('seed')) | 0 : (Math.random() * 1e9) | 0;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const nf1 = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });   // decimal comma in German
@@ -81,7 +100,7 @@ fauna.init(sub);
 
 // ---------- UI / input ----------
 const ui = {
-  joy: $('joy'), knob: $('knob'), btnUp: $('btnUp'), btnDown: $('btnDown'),
+  joy: $('joy'), knob: $('knob'), lever: $('lever'), lknob: $('lknob'),
   applyMode(mode, touch) {
     document.body.classList.toggle('touch', touch);
     ib($('modeBtn'), touch ? 'touch' : 'keys', tr('Controls: {mode}. Click to switch', { mode: ctlName(mode, touch) }));
@@ -141,7 +160,6 @@ const lampLabel = () => { for (const id of ['lampBtn', 'vfLamp']) ib($(id), lamp
 const cycleLamps = () => { if (!fst.hasLamp) return; const m = lampModes(); lampMode = m[(m.indexOf(lampMode) + 1) % m.length]; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); };
 lampLabel();
 $('timeBtn').addEventListener('click', (e) => { daylight.cycle(); say(tr('time {mode}', { mode: timeLabel() })); e.currentTarget.blur(); });
-document.body.appendChild($('lampBtn'));   // the flashlight lives at the bottom, next to the camera button
 $('lampBtn').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
 addEventListener('keydown', (e) => { if (e.code === 'KeyL' && !e.repeat) cycleLamps(); });
 $('tools').addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -162,7 +180,7 @@ let encyclopedia;
 const bestiary = new Bestiary(() => encyclopedia && encyclopedia.changed(), wallet);   // Fauna tab: stars, grants, page unlocks
 encyclopedia = new Encyclopedia(bestiary, { toast, onCount: (n) => ib($('bookBtn'), 'book', tr('Encyclopedia ({n} pages)', { n })) });
 $('bookBtn').addEventListener('click', (e) => { setViewfinder(false); encyclopedia.open(); e.currentTarget.blur(); });
-const album = new AlbumUI(store, wallet, (n) => albumIcon(n), toast);
+const album = new AlbumUI(store, wallet, (n) => albumIcon(n), toast); album.fleet = fleet;   // fleet: the album sells its own extensions (extension-tile.js)
 const albumIcon = (n) => { ib($('albumBtn'), 'album', tr('Album ({n})', { n })); ib($('vfAlbum'), 'album', tr('Album ({n})', { n })); };
 albumIcon(0); store.list().then((l) => albumIcon(l.length));
 ib($('vfExit'), 'close', 'Exit viewfinder (Esc)');
@@ -407,25 +425,35 @@ function updateWater(camY, dt) {
   shafts.mesh.visible = shafts.u.uInt.value > 0.003;
 }
 
+// ---------- ruler geometry (speed ruler left, depth gauge right) ----------
+// both hug a 68 px pill lever (or, for the speed ruler with the manoeuvring kit, the 172 px joystick circle); the depth gauge is the mirror image
+const JOY_H = 172, RULER_PAD = 12, rulerMax = 10; let rulerKey = '';
+const rulerEdge = (yb, lat = document.body.classList.contains('lat')) => { const dy = yb - JOY_H / 2, R = JOY_H / 2;
+  if (lat) return R + Math.sqrt(Math.max(0, R * R - dy * dy)); const r = 34, flat = R - r, ad = Math.abs(dy);
+  return 34 + (ad <= flat ? r : Math.sqrt(Math.max(0, r * r - (ad - flat) * (ad - flat)))); };
+const rulerY = (f) => RULER_PAD + f * (JOY_H - 2 * RULER_PAD);   // 0 .. 1 from the bottom
+
 // ---------- depth gauge ----------
 const gTicks = $('gTicks'), gMark = $('gMark'), gauge = $('gauge');
 let gShown = '', gaugeMax = 0;
-/** the scale always spans 0 .. the active sub's maximum dive depth (rebuilt when the sub or its hull changes) */
+/** the scale always spans 0 (top) .. the active sub's maximum dive depth (bottom); rebuilt when the sub or its hull changes */
 function buildGauge(maxD) {
   gaugeMax = maxD; gShown = ''; gTicks.textContent = '';
+  const step = maxD <= 70 ? 10 : 20;
   for (let m = 0; m <= maxD; m += 5) {
-    const t = document.createElement('div'); t.style.top = (m / maxD * 100) + '%'; if (m % 10 === 0) { t.className = 'maj'; if (m) t.innerHTML = `<span>${m}m</span>`; }
+    const major = m % step === 0, yb = rulerY(1 - m / maxD), t = document.createElement('i');
+    t.style.bottom = yb + 'px'; t.style.right = (rulerEdge(yb, false) + 8) + 'px'; t.style.width = (major ? 20 : m % 10 === 0 ? 14 : 8) + 'px';
+    if (m >= maxD - 8) t.className = 'dg';   // the last 8 m: the red zone
+    if (major && m) t.innerHTML = `<span>${m}</span>`;
     gTicks.appendChild(t);
   }
 }
 function updateGauge() {
   const d = clamp(-sub.pos.y, 0, gaugeMax);
-  gMark.style.top = (d / gaugeMax * 100) + '%';
+  const yb = rulerY(1 - d / gaugeMax); gMark.style.bottom = yb + 'px'; gMark.style.right = (rulerEdge(yb, false) + 6) + 'px';
   const txt = d.toFixed(1), red = sub.limit > 0.01;
   if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm' }
   gauge.classList.toggle('red', red);
-  const em = Math.round(sub.maxDepth);
-  $('gDanger').style.height = ((gaugeMax - sub.maxDepth + 8) / gaugeMax * 100) + '%';
   // dim the gauge with the surroundings: bright in sunlit water, quiet in the dark depths (full strength when the limit warning is red)
   const bg = scene.background, lum = bg ? 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b : 0.3;
   gauge.style.opacity = (red ? 1 : clamp(0.28 + lum * 2.6, 0.28, 1)).toFixed(2);
@@ -469,17 +497,13 @@ bus.on('hit', () => {   // the first time the hull is damaged: explain what it c
 });
 const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgTarget = $('sgTarget'), sgHeatI = $('sgHeatI');
 sgNoiseI.innerHTML = svg('soundOn', 26); sgHeatI.innerHTML = svg('thermo', 26);
-// ruler geometry: the shape of the lever (a 68 px pill) or, with the manoeuvring kit, the 172 px joystick circle; ticks follow its right edge
-const JOY_H = 172, RULER_PAD = 12, rulerMax = 10; let rulerKey = '';
-const rulerEdge = (yb) => { const lat = document.body.classList.contains('lat'), dy = yb - JOY_H / 2, R = JOY_H / 2;
-  if (lat) return R + Math.sqrt(Math.max(0, R * R - dy * dy)); const r = 34, flat = R - r, ad = Math.abs(dy);
-  return 34 + (ad <= flat ? r : Math.sqrt(Math.max(0, r * r - (ad - flat) * (ad - flat)))); };
 function layoutRuler() {
   const key = document.body.classList.contains('lat') ? 'lat' : 'bar'; if (key === rulerKey) return; rulerKey = key;
   sgTicks.textContent = '';
   for (let i = 0; i <= 8; i++) { const yb = RULER_PAD + (i / 8) * (JOY_H - 2 * RULER_PAD), e = document.createElement('i');
     e.style.bottom = yb + 'px'; e.style.left = (rulerEdge(yb) + 8) + 'px'; e.style.width = (i % 2 ? 12 : 20) + 'px'; sgTicks.appendChild(e); }
-} let seenHits = 0, crackKey = '', wasHot = false;
+} 
+let seenHits = 0, crackKey = '', wasHot = false;
 let last = performance.now(), fpsAcc = 0, fpsN = 0, lowTime = 0;
 const _tmp = new THREE.Vector3(); let baseFov = 62;
 function frame(now) {

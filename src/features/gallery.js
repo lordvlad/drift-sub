@@ -7,7 +7,8 @@
 import { t, locale } from '../i18n.js';
 import { addStyle, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
-import { metaText } from '../album.js';
+import { metaText, markPortrait } from '../album.js';
+import { extensionTile } from '../extension-tile.js';
 
 const KEY = 'drift-gallery', DB = 'drift-gallery', ST = 'frames';
 const maxPins = () => (game && game.fleet ? game.fleet.galleryFrames() : 12);   // 6 frames plus the bought extensions
@@ -157,12 +158,13 @@ async function render(body = tabEl) {
   for (const [p, f] of frames) {
     const u = URL.createObjectURL(f.thumb); urls.push(u);
     const fr = document.createElement('figure'); fr.className = 'gl-frame';
-    const im = document.createElement('button'); im.className = 'gl-img'; im.style.backgroundImage = `url(${u})`; im.title = t('Open frame');
+    const im = document.createElement('button'); im.className = 'gl-img'; im.style.backgroundImage = `url(${u})`; im.title = t('Open frame'); markPortrait(im, u);
     im.addEventListener('click', () => openFrame(p, f));
     const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${new Date(p.t).toLocaleDateString(locale())}</b><span>${metaText(p.meta || '')}</span>`;
     fr.append(im, cap); wall.appendChild(fr);
   }
   for (let i = frames.length; i < maxPins(); i++) { const e = document.createElement('div'); e.className = 'gl-empty'; e.textContent = i === frames.length && !frames.length ? t('Pin snapshots from the album (pin button in the viewer)') : ''; wall.appendChild(e); }
+  const xt = extensionTile(game.fleet, game.wallet, 'gallery', { say: game.toast, onBought: () => { game.album.updateTabs(); render(tabEl); } }); if (xt) wall.appendChild(xt);
   box.appendChild(wall);
   const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Visitors drop by while you dive and leave a small entry fee. Well-framed, sharp, rare and varied pictures draw more of them.'); box.appendChild(note);
 }
@@ -179,7 +181,7 @@ export default {
 .gl-frame{margin:0;position:relative;background:#e9e1cf;padding:9px 9px 6px;border-radius:3px;box-shadow:0 6px 18px #0009,inset 0 0 0 3px #7a5a34}
 #album button.gl-img{display:block;width:100%;aspect-ratio:4/3;padding:0;border:0;border-radius:0;background-size:cover;background-position:center;cursor:zoom-in;box-shadow:inset 0 0 0 1px #0006}
 .gl-frame figcaption{display:flex;flex-direction:column;color:#2a2418;font-size:11px;padding:6px 2px 0;line-height:1.35}.gl-frame figcaption b{font-weight:600}
-.gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
+#album button.gl-img.portrait{background-size:contain;background-repeat:no-repeat;background-color:#0a1b26}.gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
 .gl-box{max-width:940px;margin:0 auto}
 .gl-view{position:absolute;inset:0;background:#020d16;display:flex;flex-direction:column}.gl-view[hidden]{display:none}
 .gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vback{position:absolute;top:12px;right:16px;z-index:5}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}

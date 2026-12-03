@@ -41,13 +41,13 @@ function statsLine(id) {
 }
 
 // ---------- Equipment tab ----------
-/** the Equipment tab of one sub, or (shared = true) the common Album / Gallery extensions that belong to the whole profile */
-function renderEquipment(host, sub, shared = false) {
+/** the Equipment tab of one sub (album and gallery extensions are bought in the album itself, see src/extension-tile.js) */
+function renderEquipment(host, sub) {
   const { fleet, wallet } = game, name = SUBS[sub].name, mult = PRICE_MULT[sub] || 1;
   const note = el('p', 'snote', t('Upgrades are fitted to this submarine only; they do not move to another sub.') + (mult !== 1 ? ' ' + t('Everything on the {sub} costs ×{mult} (consumables too).', { sub: name, mult: fmt(mult) }) : ''));
-  if (shared) host.appendChild(el('p', 'snote', t('Album and gallery extensions belong to the whole profile: they apply to every submarine, at one price.'))); else host.appendChild(note);
-  for (const group of GROUPS.filter((g) => (g === 'Album') === shared)) {
-    if (!shared) host.appendChild(el('h3', 'sgroup', t(group)));
+  host.appendChild(note);
+  for (const group of GROUPS.filter((g) => g !== 'Album')) {
+    host.appendChild(el('h3', 'sgroup', t(group)));
     for (const it of ITEMS.filter((i) => i.group === group)) {
       const owned = !it.consumable && fleet.has(it.id, sub), why = fleet.itemBlock(it.id, wallet, sub), price = fleet.priceOf(it.id, sub);
       let state = '', b;
@@ -57,7 +57,7 @@ function renderEquipment(host, sub, shared = false) {
         else if (why === 'undamaged') state = t('Hull is undamaged');
         else if (it.id === 'repair') state = t('Hull damage {n}%', { n: Math.round(fleet.damageOf(sub) * 100) });
         b = btn(`◎ ${fmt(price)}`, 'sbtn buy', !!why, () => {
-          const r = fleet.buyItem(it.id, wallet, sub), here = shared || sub === fleet.active;
+          const r = fleet.buyItem(it.id, wallet, sub), here = sub === fleet.active;
           if (r.ok) game.toast(it.consumable
             ? (here ? t('Hull repaired · ◎ {price}', { price: fmt(r.price) }) : t('Hull of {sub} repaired · ◎ {price}', { sub: name, price: fmt(r.price) }))
             : (here ? t('{item} fitted · ◎ {price}', { item: t(it.name), price: fmt(r.price) }) : t('{item} fitted on {sub} · ◎ {price}', { item: t(it.name), sub: name, price: fmt(r.price) })));
@@ -97,14 +97,13 @@ function scrollToSelected(rowEl) {
 function render() {
   if (!game || !panel.isOpen) return;
   const { fleet, wallet } = game, body = panel.body;
-  const isAlbum = view.sub === 'album';   // the common Album / Gallery extensions, one tab next to the subs
-  if (!SUBS[view.sub] && !isAlbum) view.sub = fleet.active;
-  const owns = !isAlbum && fleet.owns(view.sub);
+  if (!SUBS[view.sub]) view.sub = fleet.active;
+  const owns = fleet.owns(view.sub);
   if (!owns) view.tab = 'equipment';
   const key = view.sub + ':' + view.tab, scroll = key === shownKey ? body.scrollTop : 0; shownKey = key;
   lastPearls = wallet.n; coins.textContent = t('◎ {n} pearls', { n: fmt(wallet.n) });
   if (!(owns && view.tab === 'skins')) wardrobe.disposePreview();
-  if (owns || isAlbum) dropBuyPreview();
+  if (owns) dropBuyPreview();
   body.textContent = '';
 
   const nav = el('div', 'sp-nav'), tier1 = el('div', 'sp-row sp-subs');
@@ -116,7 +115,6 @@ function render() {
     b.addEventListener('click', () => { view.sub = id; render(); });
     tier1.appendChild(b);
   }
-  { const b = el('button', 'sp-tab' + (isAlbum ? ' on' : '')); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', isAlbum); b.appendChild(document.createTextNode(t('Album'))); b.addEventListener('click', () => { view.sub = 'album'; render(); }); tier1.appendChild(b); }
   nav.appendChild(tier1);
   if (owns) {
     const tier2 = el('div', 'sp-row sp-pages');
@@ -142,8 +140,7 @@ function render() {
     else if (view.tab === 'skins') wardrobe.renderSkins(host, view.sub, render);
     else renderEquipment(host, view.sub);
     page.appendChild(host);
-  } else if (isAlbum) { const host = el('div', 'sp-content'); renderEquipment(host, fleet.active, true); page.appendChild(host); }
-  else renderPurchase(page, view.sub);
+  } else renderPurchase(page, view.sub);
   body.appendChild(page);
 
   body.style.setProperty('--sp-tabs-h', nav.offsetHeight + 'px');

@@ -126,10 +126,10 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     hydro = new HydrophoneHud(game); sonar = new Sonar(game);
     hydroBtn = addTool('hydroBtn', 'hydroOff', 'Hydrophone (H)', toggleHydro);
     sonarBtn = document.createElement('button'); sonarBtn.id = 'sonarBtn'; sonarBtn.className = 'ib'; ib(sonarBtn, 'sonar', 'Sonar ping (T)');   // bottom row next to the lamps and the camera
-    sonarBtn.addEventListener('click', (e) => { pingSonar(); e.currentTarget.blur(); }); document.body.appendChild(sonarBtn);
+    sonarBtn.addEventListener('click', (e) => { pingSonar(); e.currentTarget.blur(); }); document.getElementById('dock').querySelector('.dl').appendChild(sonarBtn);
     strobeBtn = document.createElement('button'); strobeBtn.id = 'vfStrobe'; ib(strobeBtn, 'strobeOff', 'Strobe: off (R)');
     strobeBtn.addEventListener('click', (e) => { toggleStrobe(); e.currentTarget.blur(); });
-    $('vfBar').insertBefore(strobeBtn, $('shutter'));
+    $('vfBar').querySelector('.vfR').appendChild(strobeBtn);   // right of the shutter, after the lamp button
     strobeAmb = new game.THREE.AmbientLight(0xe8f6ff, 0); strobePt = new game.THREE.PointLight(0xffffff, 0, 90, 1.4);
     addEventListener('keydown', (e) => {
       if (e.repeat || panelOpen()) return;
@@ -146,6 +146,6 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     tintLamps(red, level);
     if (strobeCool > 0) { strobeCool = Math.max(0, strobeCool - dt); if (strobeCool === 0) iconStrobe(); }
     sonar.update(dt); hydro.update(dt);
-    sonarBtn.classList.toggle('cool', !sonar.ready); document.body.classList.toggle('nolamp', !!document.getElementById('lampBtn')?.hidden);
+    sonarBtn.classList.toggle('cool', !sonar.ready);
   },
 };
