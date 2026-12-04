@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: bun run build
+      - run: PUBLIC_VERSION="$(node -p "require('./package.json').version")+${GITHUB_SHA::7}" bun run build
 
       - uses: actions/setup-java@v4
         with:

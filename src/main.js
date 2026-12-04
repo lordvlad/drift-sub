@@ -30,6 +30,10 @@ import './groups/pelagic.js';   // open-ocean and cave / wreck species (register
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
+// version shown quietly at the bottom of the title screen: the release tag in CI builds (PUBLIC_VERSION, inlined by `bun build --env=PUBLIC_*`), else package.json
+import pkg from '../package.json';
+const APP_VERSION = (typeof process !== 'undefined' && process.env && process.env.PUBLIC_VERSION) || pkg.version;
+$('introVer').textContent = 'v' + APP_VERSION.replace(/^v/, '');
 
 // ---------- display cutout / notch ----------
 // Browsers report the unsafe screen edges (camera cut-out, notch, rounded corners, system bars in full screen) as env(safe-area-inset-*) because

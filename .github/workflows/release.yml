@@ -87,6 +87,8 @@ jobs:
           echo "UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.keystore" >> "$GITHUB_ENV"
 
       - name: Build web app
+        env:
+          PUBLIC_VERSION: ${{ needs.plan.outputs.version_name }}
         run: bun install --frozen-lockfile && bun run build
 
       - name: Build bundle
