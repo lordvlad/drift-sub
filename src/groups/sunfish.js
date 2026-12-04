@@ -24,6 +24,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 
 // ───────────────────────────── species ─────────────────────────────
 // sMin: shallowest seabed to spawn over; cruise [m/s]; burst, acc, dec [m/s, m/s^2]; turn: max yaw rate (rad/s); bank: roll per yaw rate; shy: alarm sensitivity (1 = reefs' fish);
@@ -118,6 +120,7 @@ class Sunfish {
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.fs = 0; this.len = 2; this.ph = 0; this.phi = 0; this.active = false;
     this.state = 'cruise'; this.step = ''; this.st = 0; this.t = 0; this.cool = 0; this.idle = 0; this.wp = null; this.wpT = 0; this.dep = 12; this.dir = 1; this.curious = true; this.reef = null; this.hold = 0;
     this.timer = R(sp.first[0], sp.first[1]);
+    this.fc = 0; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0, roll: 0 };   // cached floor probe (see floorY)
     this.cleaners = Array.from({ length: 4 }, (_, i) => new Cleaner(scene, i));
   }
   place(wob = 0) { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw + 0.03 * wob, this.roll + 0.025 * wob); }
@@ -132,7 +135,7 @@ class Sunfish {
     this.state = 'cruise';
     if (st === 'bask' || (st === null && Math.random() < 0.25)) { this.startBask(true); this.pos.y = this.surfaceY(); this.roll = ROLL * this.dir; this.v = 0.1; }
     else if (st === 'clean' && this.startClean(field, spot)) { const r = this.reef; this.pos.set(r.x + 5, r.y, r.z); this.step = 'hold'; this.hold = 6; this.st = R(35, 75); this.pitch = 0.85; this.roll = 0.28 * this.dir; this.v = 0; }
-    this.active = true; this.mesh.visible = true; this.place();
+    this.cF.ok = false; this.active = true; this.mesh.visible = true; this.place();
   }
   despawn() { this.active = false; this.mesh.visible = false; for (const c of this.cleaners) c.hide(); this.timer = R(this.sp.next[0], this.sp.next[1]); }
   /** half the vertical extent of the body in its present roll, metres: upright 0.5 L (the fins), on its side much less */
@@ -143,16 +146,23 @@ class Sunfish {
     const f = alarm(sub, this.pos.x, this.pos.y, this.pos.z, this.sp.shy);
     this.fs += (f - this.fs) * (1 - Math.exp(-dt * (f > this.fs ? 2 : 0.3)));
   }
-  /** lowest centre height at which no underside probe is below the seabed (+ clear) in the present pose */
+  /**
+   * lowest centre height at which no underside probe is below the seabed (+ clear) in the present pose. Cached: re-probed every 4-6 frames, at once after the travel that could eat
+   * its clearance above the cached value (see clipTravel) or when its pose turned by more than 0.15 rad.
+   */
   floorY(f) {
-    const sp = this.sp, L = this.len, cp = Math.cos(this.pitch), sn = Math.sin(this.pitch), cr = Math.abs(Math.cos(this.roll)), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-    let need = -1e9;
-    for (const [z, y] of sp.probes) {
-      const h = (z * cp - y * cr * sn) * L, v = (z * sn + y * cr * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + sp.clear;
-      if (g - v > need) need = g - v;
+    const c = this.cF, dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    if (!c.ok || this.fc >= c.f || mv > clipTravel(this.pos.y - c.v) || Math.abs(this.yaw - c.yaw) > 0.15 || Math.abs(this.pitch - c.pit) > 0.15 || Math.abs(this.roll - c.roll) > 0.15) {
+      const sp = this.sp, L = this.len, cp = Math.cos(this.pitch), sn = Math.sin(this.pitch), cr = Math.abs(Math.cos(this.roll)), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
+      let need = -1e9;
+      for (const [z, y] of sp.probes) {
+        const h = (z * cp - y * cr * sn) * L, v = (z * sn + y * cr * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + sp.clear;
+        if (g - v > need) need = g - v;
+      }
+      const ah = 0.4 * L * cp + 3, g2 = f.heightAt(this.pos.x + ax * ah, this.pos.z + az * ah) + sp.clear + 0.5 * L * cr - 0.4 * L * sn;   // a few metres ahead: rising ground lifts the body early
+      c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = g2 > need ? g2 : need; c.f = this.fc + (this.v > 1.2 ? 4 : 6); c.yaw = this.yaw; c.pit = this.pitch; c.roll = this.roll;
     }
-    const ah = 0.4 * L * cp + 3, g2 = f.heightAt(this.pos.x + ax * ah, this.pos.z + az * ah) + sp.clear + 0.5 * L * cr - 0.4 * L * sn;   // a few metres ahead: rising ground lifts the body early
-    return g2 > need ? g2 : need;
+    return c.v;
   }
   // ── state changes ──
   startBask(quiet = false) { this.state = 'bask'; this.step = 'up'; this.dir = Math.random() < 0.5 ? 1 : -1; this.st = R(50, 110); if (!quiet) this.wp = null; }
@@ -246,7 +256,7 @@ class Sunfish {
   }
   /** One step of swimming: speed, yaw rate, pitch and roll all follow the wish slowly (that is the clumsiness), then move, keep off the seabed and below the surface, beat the fins. */
   drive(dt, f, w) {
-    const sp = this.sp, u = this.u;
+    const sp = this.sp, u = this.u; this.fc++;
     this.v += clamp(w.speed - this.v, -sp.dec * dt, sp.acc * dt);
     this.yawRate += (clamp(angDiff(this.yaw, w.yaw), -1, 1) * (w.turn ?? sp.turn) - this.yawRate) * (1 - Math.exp(-dt * (w.agile ?? 0.7)));
     this.yaw += this.yawRate * dt;

@@ -520,6 +520,10 @@ function layoutRuler() {
     e.style.bottom = yb + 'px'; e.style.left = (rulerEdge(yb) + 8) + 'px'; e.style.width = (i % 2 ? 12 : 20) + 'px'; sgTicks.appendChild(e); }
 } 
 let seenHits = 0, crackKey = '', wasHot = false;
+// HUD write caches: DOM is touched only when the value changed (text at most ~8 Hz where it moves continuously)
+let hudAcc = 0, hudTick = false, hurtS = '', crossT = '', crossC = '', crossO = '', zgKnobY = -1, zgValS = '', vfDepthS = '';
+let sgNowB = -1, sgNowK = '', sgTgtB = -1, sgTgtK = '', sgTgtHid = null, sgW = false, speedS = '', noiseTitleS = '', noiseCls = -1, heatCls = -1, zgLv = null;
+const q05 = (v) => Math.round(v * 2) / 2;   // half-pixel precision
 let last = performance.now(), fpsAcc = 0, fpsN = 0, lowTime = 0;
 const _tmp = new THREE.Vector3(); let baseFov = 62;
 function frame(now) {
@@ -588,12 +592,16 @@ function frame(now) {
   vfFovNow += (zoomFov(zoom) - vfFovNow) * (1 - Math.exp(-dt * 10));
   const fov = baseFov + (vfFovNow - baseFov) * vfBlend;
   if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  hudAcc += dt; hudTick = hudAcc >= 0.125; if (hudTick) hudAcc = 0;
   if (vf) {   // blur-risk hint: the crosshair ring trembles and widens while the shot would come out smeared
     const b = motionBlur(camera.fov).amount, cross = vfCross;
     const j = b * 15, red = clamp(b * 3, 0, 1);   // trembles harder and turns red the more the shot would smear
-    cross.style.transform = b > 0.04 ? `translate(${((Math.random() - 0.5) * j).toFixed(1)}px, ${((Math.random() - 0.5) * j).toFixed(1)}px) scale(${(1 + b * 0.9).toFixed(2)})` : '';
-    cross.style.borderColor = red > 0.02 ? `rgb(255, ${Math.round(255 - 175 * red)}, ${Math.round(255 - 195 * red)})` : '';
-    cross.style.opacity = (1 - 0.2 * b).toFixed(2);
+    const tf = b > 0.04 ? `translate(${((Math.random() - 0.5) * j).toFixed(1)}px, ${((Math.random() - 0.5) * j).toFixed(1)}px) scale(${(1 + b * 0.9).toFixed(2)})` : '';   // jitter: new random each frame, on purpose
+    if (tf !== crossT) { crossT = tf; cross.style.transform = tf; }
+    const bc = red > 0.02 ? `rgb(255, ${Math.round(255 - 175 * red)}, ${Math.round(255 - 195 * red)})` : '';
+    if (bc !== crossC) { crossC = bc; cross.style.borderColor = bc; }
+    const op = (1 - 0.2 * b).toFixed(2);
+    if (op !== crossO) { crossO = op; cross.style.opacity = op; }
   }
 
   weather.update(dt);
@@ -617,23 +625,34 @@ function frame(now) {
   // damage feedback: red glow growing from the screen edges (no health bar), thump + shake on impact
   if (sub.hitCount !== seenHits) { seenHits = sub.hitCount; audio.thud(sub.hitSev); }
   const glow = clamp(sub.damage * 1.6 + sub.hurtFlash * 0.55 + sub.scrape * 0.12, 0, 1);
-  hurtEl.style.opacity = (glow * (sub.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(3);
+  { const hs = (glow * (sub.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(2); if (hs !== hurtS) { hurtS = hs; hurtEl.style.opacity = hs; } }
   if (sub.hurtFlash > 0.02) { const k = sub.hurtFlash * sub.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
   if (vf) { const q = Math.round(sub.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, sub.damage); } }
-  if (vf) { layoutZoomGauge(); zgKnob.style.bottom = (ZG_PAD + zoomFrac(zoom) * (ZG_H - 2 * ZG_PAD)) + 'px'; $('zgVal').textContent = zoomText(zoom) + '×'; }
-  if (vf) { $('vfDepth').textContent = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); }
+  if (vf) {
+    if (fst.zoomLevels !== zgLv) { zgLv = fst.zoomLevels; layoutZoomGauge(); }
+    const ky = q05(ZG_PAD + zoomFrac(zoom) * (ZG_H - 2 * ZG_PAD)); if (ky !== zgKnobY) { zgKnobY = ky; zgKnob.style.bottom = ky + 'px'; }
+    const zs = zoomText(zoom) + '×'; if (zs !== zgValS) { zgValS = zs; $('zgVal').textContent = zs; }
+    if (hudTick) { const ds = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); if (ds !== vfDepthS) { vfDepthS = ds; $('vfDepth').textContent = ds; } }
+  }
   { // speed ruler hugging the throttle lever / joystick; a speaker shows when loud, a thermometer when the motor is hot
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
     layoutRuler(); const f = clamp(sp / rulerMax, 0, 1);
-    sgNow.style.bottom = (RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 'px'; sgNow.style.left = (rulerEdge(RULER_PAD + f * (JOY_H - 2 * RULER_PAD)) + 6) + 'px'; sgNow.style.width = '34px';
+    const nb = q05(RULER_PAD + f * (JOY_H - 2 * RULER_PAD));
+    if (nb !== sgNowB || rulerKey !== sgNowK) { sgNowB = nb; sgNowK = rulerKey; sgNow.style.bottom = nb + 'px'; sgNow.style.left = (rulerEdge(nb) + 6) + 'px'; }
+    if (!sgW) { sgW = true; sgNow.style.width = '34px'; }
     { // keyboard thrust lever: where the speed will settle (one bar for forward and reverse, the sub's own movement shows the direction)
       const L = Math.abs(input.lever), T = L * 5.2 * sub.stats.thrust * sub.tweaks.thrust * (input.lever < 0 ? 0.45 : 1) * sub.motor.capK, vt = (-0.32 + Math.sqrt(0.1024 + 0.14 * T)) / 0.07, ft = clamp(vt / rulerMax, 0, 1), yb = RULER_PAD + ft * (JOY_H - 2 * RULER_PAD);
-      sgTarget.hidden = input.touchUI || L < 0.005; sgTarget.style.bottom = yb + 'px'; sgTarget.style.left = (rulerEdge(yb) + 6) + 'px'; }
-    $('speed').textContent = tr('{v} kn', { v: nf1.format(sp * 1.94) });
-    sgNoiseI.classList.toggle('on', noise >= 0.3); sgNoiseI.classList.toggle('r', noise >= 0.6); sgNoiseI.classList.toggle('y', noise < 0.6);
-    sgNoiseI.title = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) });
+      const hid = input.touchUI || L < 0.005; if (hid !== sgTgtHid) { sgTgtHid = hid; sgTarget.hidden = hid; }
+      const tb = q05(yb); if (tb !== sgTgtB || rulerKey !== sgTgtK) { sgTgtB = tb; sgTgtK = rulerKey; sgTarget.style.bottom = tb + 'px'; sgTarget.style.left = (rulerEdge(tb) + 6) + 'px'; } }
+    if (hudTick) {
+      const ss = tr('{v} kn', { v: nf1.format(sp * 1.94) }); if (ss !== speedS) { speedS = ss; $('speed').textContent = ss; }
+      const nt = tr('Speed and noise: animals notice you from about {r} m', { r: Math.round(radius) }); if (nt !== noiseTitleS) { noiseTitleS = nt; sgNoiseI.title = nt; }
+    }
+    const nc = (noise >= 0.3 ? 1 : 0) | (noise >= 0.6 ? 2 : 0) | (noise < 0.6 ? 4 : 0);
+    if (nc !== noiseCls) { noiseCls = nc; sgNoiseI.classList.toggle('on', noise >= 0.3); sgNoiseI.classList.toggle('r', noise >= 0.6); sgNoiseI.classList.toggle('y', noise < 0.6); }
     const mo = sub.motor, hot = mo.overheated || mo.heat >= 0.25;
-    sgHeatI.classList.toggle('on', hot); sgHeatI.classList.toggle('r', mo.overheated || mo.heat >= 0.7); sgHeatI.classList.toggle('y', !mo.overheated && mo.heat < 0.7); sgHeatI.classList.toggle('flash', mo.overheated);
+    const hc = (hot ? 1 : 0) | (mo.overheated || mo.heat >= 0.7 ? 2 : 0) | (!mo.overheated && mo.heat < 0.7 ? 4 : 0) | (mo.overheated ? 8 : 0);
+    if (hc !== heatCls) { heatCls = hc; sgHeatI.classList.toggle('on', hot); sgHeatI.classList.toggle('r', mo.overheated || mo.heat >= 0.7); sgHeatI.classList.toggle('y', !mo.overheated && mo.heat < 0.7); sgHeatI.classList.toggle('flash', mo.overheated); }
     if (mo.overheated !== wasHot) { wasHot = mo.overheated; say(wasHot ? 'motor overheating — ease off' : 'motor cooled down'); }
   }
   bus.emit('frame', { dt, t });

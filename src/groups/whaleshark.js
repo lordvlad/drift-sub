@@ -19,6 +19,8 @@ import { registerModel } from '../models/registry.js';
  */
 
 const R = (a, b) => a + Math.random() * (b - a);
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
@@ -78,19 +80,27 @@ class Shark {
     this.sp = sp; this.mat = makeCreatureMaterial({ ...sp.mat, bend: true });
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.len = 1; this.active = false;
+    this.fc = 0; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0, m: 0 }; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probes (floorY, groundAheadC)
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
-  activate() { this.active = true; this.mesh.visible = true; this.place(); }
+  activate() { this.active = true; this.mesh.visible = true; this.cF.ok = this.cA.ok = false; this.place(); }
   deactivate() { this.active = false; this.mesh.visible = false; this.mat.userData.u.uBend.value.set(0, 0); }
-  /** lowest centre height at which no underside probe point is below the seabed (+ margin), for the current pose */
+  /**
+   * lowest centre height at which no underside probe point is below the seabed (+ margin), for the current pose. Cached: re-probed every 5 frames, at once after the travel that could eat
+   * its clearance above the cached value (see clipTravel) or when its pose turned by more than 0.1 rad.
+   */
   floorY(f, margin) {
-    const L = this.len, cp = Math.cos(this.pitch), sp_ = Math.sin(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-    let need = -1e9;
-    for (const [z, y] of this.sp.probes) {
-      const h = (z * cp - y * sp_) * L, v = (z * sp_ + y * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + margin;
-      if (g - v > need) need = g - v;
+    const c = this.cF, dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    if (!c.ok || this.fc >= c.f || mv > clipTravel(this.pos.y - c.v) || c.m !== margin || Math.abs(this.yaw - c.yaw) > 0.1 || Math.abs(this.pitch - c.pit) > 0.1) {
+      const L = this.len, cp = Math.cos(this.pitch), sp_ = Math.sin(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
+      let need = -1e9;
+      for (const [z, y] of this.sp.probes) {
+        const h = (z * cp - y * sp_) * L, v = (z * sp_ + y * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + margin;
+        if (g - v > need) need = g - v;
+      }
+      c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = need; c.f = this.fc + 5; c.yaw = this.yaw; c.pit = this.pitch; c.m = margin;
     }
-    return need;
+    return c.v;
   }
   /** highest seabed under the body and the next few lookahead points along heading `yaw` */
   groundAhead(f, yaw, dists = [0.7, 1.4, 2.4]) {
@@ -98,11 +108,19 @@ class Shark {
     for (const d of dists) { const r = d * L + (d > 2 ? 6 : 0); m = Math.max(m, f.heightAt(this.pos.x + ax * r, this.pos.z + az * r)); }
     return m;
   }
+  /** groundAhead for the heading the animal steers by, cached like floorY (re-probed when the heading moves by more than 0.08 rad) */
+  groundAheadC(f, yaw) {
+    const c = this.cA, dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    if (!c.ok || this.fc >= c.f || mv > clipTravel(this.pos.y - c.v) || Math.abs(yaw - c.yaw) > 0.08) {
+      c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = this.groundAhead(f, yaw); c.yaw = yaw; c.f = this.fc + 5;
+    }
+    return c.v;
+  }
   /** the surface-most centre height (the dorsal fin stays under the waves) */
   top() { return -(this.sp.ceil + 0.23 * this.len); }
   /** One step of swimming. w = { yaw, speed, y, turn? }: head for `yaw` at `speed`, rise / sink to `y`. */
   drive(dt, f, w) {
-    const sp = this.sp, L = this.len, u = this.mat.userData.u, pitch0 = this.pitch;
+    const sp = this.sp, L = this.len, u = this.mat.userData.u, pitch0 = this.pitch; this.fc++;
     this.v += clamp(w.speed - this.v, -sp.dec * dt, sp.acc * dt);
     this.yawRate += (clamp(angDiff(this.yaw, w.yaw), -1, 1) * (w.turn ?? sp.turn) - this.yawRate) * (1 - Math.exp(-dt * 0.9));
     this.yaw += this.yawRate * dt;
@@ -272,11 +290,11 @@ class Encounter {
     }
     w.y = clamp(w.y, -sp.max + 3, top);
     // seabed ahead: rise over it, and where even the surface layer is too shallow, swing toward the deeper side
-    const need = (yaw) => s.groundAhead(f, yaw) + sp.clear + 0.1 * L;
-    if (need(w.yaw) > w.y) {
-      w.y = Math.max(w.y, Math.min(need(w.yaw), top));
-      if (need(w.yaw) > top - 0.5) {
-        let best = w.yaw, bn = need(w.yaw);
+    const need = (yaw) => s.groundAhead(f, yaw) + sp.clear + 0.1 * L, nw = s.groundAheadC(f, w.yaw) + sp.clear + 0.1 * L;
+    if (nw > w.y) {
+      w.y = Math.max(w.y, Math.min(nw, top));
+      if (nw > top - 0.5) {
+        let best = w.yaw, bn = nw;
         for (const dyaw of [0.6, -0.6, 1.2, -1.2, 2.0, -2.0]) { const n = need(s.yaw + dyaw); if (n < bn) { bn = n; best = s.yaw + dyaw; if (n < top - 1) break; } }
         w.yaw = best; w.speed = Math.min(w.speed, this.cr); w.turn = sp.turn * 1.8;
         if (this.state !== 'veer' && this.wpT > 5) this.wpT = 4;   // choose a new way soon

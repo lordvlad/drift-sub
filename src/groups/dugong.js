@@ -77,7 +77,7 @@ class DugongParty {
     this.group = group; this.sp = SP; this.id = SP.id;
     this.members = [new Member(scene, SP, geo), new Member(scene, SP, geo)];
     this.n = 0; this.active = false; this.timer = R(SP.first[0], SP.first[1]);
-    this.state = 'graze'; this.t = 0; this.st = 0; this.look = 0; this.air = 0; this.wp = null; this.wpT = 0; this.area = { x: 0, z: 0, r: 20 }; this.grass = false; this.leaveJit = 0;
+    this.state = 'graze'; this.t = 0; this.st = 0; this.look = 0; this.air = 0; this.wp = null; this.wpT = 0; this.pickT = 0; this.area = { x: 0, z: 0, r: 20 }; this.grass = false; this.leaveJit = 0;
   }
   get live() { return this.members.slice(0, this.n); }
   /** put a mother (and maybe a calf) at `spot` ({ x, z, area, grass }) */
@@ -119,7 +119,7 @@ class DugongParty {
       const s = (this.grass ? f.meadowAt(x, z) : 0.5) + R(0, 0.5) - Math.abs(a - lead.yaw) * 0.15;
       if (s > bs) { bs = s; best = { x, z }; }
     }
-    this.wp = best || { x: this.area.x, z: this.area.z }; this.wpT = R(25, 60);
+    this.wp = best || { x: this.area.x, z: this.area.z }; this.wpT = R(25, 60); this.pickT = best ? 0 : 0.5;   // no good ground in reach: the fallback (the area's middle) is not re-searched every frame
   }
   startLeave(lead, sub, fear) {
     this.state = 'leave'; this.st = R(10, 18); this.leaveJit = R(-0.45, 0.45); this.burst = fear > 0.65;
@@ -127,7 +127,7 @@ class DugongParty {
   }
   update(dt, sub, ctx) {
     const f = ctx.field, live = this.live, lead = live[0];
-    this.t += dt; this.st -= dt; this.look -= dt; this.wpT -= dt; if (this.state !== 'rise' && this.state !== 'surface') this.air -= dt;
+    this.t += dt; this.st -= dt; this.look -= dt; this.wpT -= dt; this.pickT -= dt; if (this.state !== 'rise' && this.state !== 'surface') this.air -= dt;
     let fear = 0; for (const m of live) { m.scare(sub, dt, SP.shy); fear = Math.max(fear, m.fs); }
     const ds = lead.distTo(sub), calm = sub.speed < 1.6, s = this.state;
     if (s !== 'leave' && fear > 0.25) this.startLeave(lead, sub, fear);
@@ -163,7 +163,7 @@ class DugongParty {
     } else if (st === 'look') {
       w.yaw = Math.atan2(sub.pos.x - m.pos.x, sub.pos.z - m.pos.z); w.speed = 0.04; w.turn = 0.35; w.agile = 1.0; w.pitch = 0.04; w.y = floor + 0.3; w.ease = 0.9; w.fl = 0.2; w.pRate = 1.0;
     } else {   // graze: nose down, muzzle on the sand, a few bites between the slow steps forward
-      if (!this.wp || this.wpT <= 0 || Math.hypot(this.wp.x - lead.pos.x, this.wp.z - lead.pos.z) < 3) this.pickWp(f, lead);
+      if (!this.wp || this.wpT <= 0 || (this.pickT <= 0 && Math.hypot(this.wp.x - lead.pos.x, this.wp.z - lead.pos.z) < 3)) this.pickWp(f, lead);
       const bite = Math.sin(t * 0.9 + ph);
       w.yaw = Math.atan2(this.wp.x - m.pos.x, this.wp.z - m.pos.z) + 0.2 * Math.sin(t * 0.27 + ph); w.turn = 0.4; w.agile = 1.0;
       w.speed = SP.graze[0] + (SP.graze[1] - SP.graze[0]) * (0.5 + 0.5 * bite); w.pitch = -0.55 + 0.07 * bite; w.pRate = 1.2; w.y = floor + 0.02; w.ease = 2.5; w.fl = 0.15;

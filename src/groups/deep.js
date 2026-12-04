@@ -154,14 +154,17 @@ const mkInstanced = (scene, g, mat, cap) => {
 const current = (x, z, t, out) => { out.x = 0.16 * Math.sin(t * 0.011 + z * 0.004) + 0.07 * Math.sin(t * 0.027 + x * 0.003); out.z = 0.14 * Math.cos(t * 0.013 + x * 0.004) + 0.06 * Math.sin(t * 0.023 + z * 0.003 + 1); return out; };
 const _cur = { x: 0, z: 0 };
 
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 const profMul = (def, ctx) => def.profile[ctx.profile] ?? def.profile.other;
 /** a spawn attempt succeeds with probability ~ (biome affinity)^3: dense in its own biome, a faint tail elsewhere */
 const accept = (sp) => !!sp && Math.random() < Math.pow(Math.min(1, sp.w * 1.1), 3);
 /** Highest seabed under a body of length L centred at (x, z) heading (ax, az) */
+const FU_STEPS = [-2, -1, 1, 2], AHEAD_K = [0.5, 1, 2, 3], SUP_L = [-0.5, -0.25, 0.25, 0.5], SUP_R = [-0.3, 0.3];
 function floorUnder(field, x, z, ax, az, L, pitch = 0) {
   const k = L * 0.25;
   let h = field.heightAt(x, z);
-  for (const m of [-2, -1, 1, 2]) h = Math.max(h, field.heightAt(x + ax * k * m, z + az * k * m));
+  for (const m of FU_STEPS) h = Math.max(h, field.heightAt(x + ax * k * m, z + az * k * m));
   return h + L * 0.5 * Math.abs(Math.sin(pitch));   // a pitched body hangs lower at one end
 }
 
@@ -245,6 +248,7 @@ const TINT = { angler: [0.9, 1.15], gulper: [0.85, 1.2], vampire: [0.85, 1.2], d
 // sperm whale body as spheres along the spine: [z, radius] in units of body length (nose = +0.5)
 const WHALE_SPINE = [0.34, 0.13, 0.2, 0.14, 0.04, 0.12, -0.12, 0.09, -0.3, 0.05];
 
+let SID = 0;
 class Critter {
   constructor(scene, def) {
     this.def = def; this.o = BEH[def.id]; this.id = def.id;
@@ -255,9 +259,12 @@ class Critter {
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0;
     this.active = false; this.frozen = false; this.timer = R(this.o.first[0], this.o.first[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined;
     this.len = 1; this.speed = 0.3; this.y0 = -60; this.home = null; this.lift = 0; this.pause = 0;
+    // cached seabed probes (see stale()): floor under the body, highest ground along the heading, depth ahead; crawlers cache a whole set (see crawlProbe)
+    this.fr = 0; this.sid = SID++ % 4; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cD = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 };
+    this.cc = { ok: false, f: 0, x: 0, z: 0, yaw: 0, gH: 0, gA: 0, top: 0, pitch: 0, roll: 0, sh: new Float64Array(6), so: new Float64Array(6) };
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
-  deactivate(retry) { this.active = false; this.mesh.visible = false; this.timer = retry ?? R(this.o.next[0], this.o.next[1]); this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; this.mat.userData.u.uBend.value.set(0, 0); }
+  deactivate(retry) { this.active = false; this.cF.ok = this.cA.ok = this.cD.ok = this.cc.ok = false; this.mesh.visible = false; this.timer = retry ?? R(this.o.next[0], this.o.next[1]); this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; this.mat.userData.u.uBend.value.set(0, 0); }
   /** Body curve of a long animal (as Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate, up / down with the pitch rate (this.pitch against pitch0, the pitch before this frame's change). o.bend = { k, cap } */
   bendBody(dt, spd, pitch0) {
     const { k, cap } = this.o.bend, sw = Math.max(1.2, spd || 0) * 2, bu = this.mat.userData.u.uBend.value, e = 1 - Math.exp(-dt * 1.3), L = this.len || 1;
@@ -298,16 +305,41 @@ class Critter {
     if (o.mode === 'crawl' && !at) { const k = this.len * 0.6; this.pos.y = Math.max(g, field.heightAt(x + k, z), field.heightAt(x - k, z), field.heightAt(x, z + k), field.heightAt(x, z - k)) + 0.2 + this.len * o.lift; }
     else if (o.mode === 'swim') this.pos.y = Math.max(this.pos.y, floorUnder(field, x, z, Math.sin(this.yaw), Math.cos(this.yaw), this.len) + this.len * o.clear + o.margin * 0.5);
     this.home = o.leash && site ? { x: site.x, z: site.z, r: o.leash } : null;
-    this.active = true; this.mesh.visible = true; this.place(); this.halos.update(this.t, 0);
+    this.cF.ok = this.cA.ok = this.cD.ok = this.cc.ok = false; this.active = true; this.mesh.visible = true; this.place(); this.halos.update(this.t, 0);
     return true;
   }
   update(dt, field, sub, ctx) {
-    this.t += dt;
+    this.t += dt; this.fr++;
     if (this.o.mode === 'crawl') this.crawl(dt, field, sub); else this.swimStep(dt, field, sub);
     this.mat.userData.u.uFreq.value = this.o.mat.freq + (this.v ?? 0) * (this.o.freqK ?? 0);
     this.place();
     this.halos.update(this.t, Math.hypot(this.pos.x - sub.pos.x, this.pos.y - sub.pos.y, this.pos.z - sub.pos.z));
     if (!this.frozen && Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 200) this.deactivate();
+  }
+  /**
+   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; staggered by sid), at once
+   * after the travel that could eat the animal's clearance above its floor level (c.v + clear, see clipTravel), when the heading turned by more than 0.12 rad or the pitch by more than 0.1 rad since.
+   */
+  stale(c, yaw, pitch, clear = 0) {
+    if (!c.ok || this.fr >= c.f || Math.abs(yaw - c.yaw) > 0.12 || Math.abs(pitch - c.pit) > 0.1) return true;
+    const dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    return mv > clipTravel(this.pos.y - c.v - clear);
+  }
+  probed(c, v, yaw, pitch) { const w = this.v ?? 0; c.f = this.fr + (w > 2 ? 3 : w > 0.8 ? 4 : 6) + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; c.pit = pitch; return v; }
+  /** highest seabed under the body (floorUnder), cached */
+  floorC(field, ax, az) {
+    const c = this.cF, o = this.o, yaw = this.yaw;
+    if (this.stale(c, yaw, this.pitch, this.len * o.clear + o.margin * 0.5)) this.probed(c, floorUnder(field, this.pos.x, this.pos.z, ax, az, this.len, this.pitch), yaw, this.pitch);
+    return c.v;
+  }
+  /** highest seabed under the next few lookahead points along the heading, cached */
+  aheadC(field, ax, az) {
+    const c = this.cA, o = this.o, L = this.len, yaw = this.yaw;
+    if (this.stale(c, yaw, 0, L * o.clear + o.margin * 0.5)) {
+      let m = -1e9; for (const k of AHEAD_K) m = Math.max(m, field.heightAt(this.pos.x + ax * L * k + ax * 4, this.pos.z + az * L * k + az * 4));
+      this.probed(c, m, yaw, 0);
+    }
+    return c.v;
   }
   swimStep(dt, field, sub) {
     const o = this.o, t = this.t, L = this.len, def = this.def;
@@ -316,7 +348,9 @@ class Critter {
     let steer = 0;   // stay over water that can hold the species: turn toward the side with suitable seabed depth
     {
       const dist = L + 14, ah = Math.sin(this.yaw), bh = Math.cos(this.yaw), need = o.hover ? def.min : def.min + o.margin + L * (o.clear + 0.5) + 2;
-      const dA = -field.heightAt(this.pos.x + ah * dist, this.pos.z + bh * dist);
+      const cd = this.cD;
+      if (this.stale(cd, this.yaw, this.pitch)) this.probed(cd, field.heightAt(this.pos.x + ah * dist, this.pos.z + bh * dist), this.yaw, this.pitch);
+      const dA = -cd.v;
       if (dA < need || (o.hover && dA > def.max + 2)) {
         const dl = -field.heightAt(this.pos.x + Math.sin(this.yaw + 0.9) * dist, this.pos.z + Math.cos(this.yaw + 0.9) * dist), dr = -field.heightAt(this.pos.x + Math.sin(this.yaw - 0.9) * dist, this.pos.z + Math.cos(this.yaw - 0.9) * dist);
         steer = (o.hover ? Math.abs(dl - (def.min + def.max) / 2) < Math.abs(dr - (def.min + def.max) / 2) : dl > dr) ? 0.7 : -0.7;
@@ -328,8 +362,7 @@ class Critter {
     this.yawRate += o.maxTurn ? clamp(dr, -o.maxTurn * 0.4 * dt, o.maxTurn * 0.4 * dt) : dr;
     this.yaw += this.yawRate * dt;
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-    let gA = floorUnder(field, this.pos.x, this.pos.z, ax, az, L, this.pitch);
-    for (const k of [0.5, 1, 2, 3]) gA = Math.max(gA, field.heightAt(this.pos.x + ax * L * k + ax * 4, this.pos.z + az * L * k + az * 4));
+    const gA = Math.max(this.floorC(field, ax, az), this.aheadC(field, ax, az));
     let wantY;
     if (o.hover) wantY = gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06 + this.y0));
     else wantY = Math.max(clamp(this.y0 + o.yAmp * Math.sin(t * 0.04 + this.y0 * 0.3), -def.max, -def.min), gA + o.margin + L * o.clear);
@@ -341,23 +374,39 @@ class Critter {
     this.pitch += o.maxPitch ? clamp(dp, -o.maxPitch * dt, o.maxPitch * dt) : dp;
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
-    const g = floorUnder(field, this.pos.x, this.pos.z, ax, az, L, this.pitch) + L * o.clear + o.margin * 0.5;
+    const g = this.floorC(field, ax, az) + L * o.clear + o.margin * 0.5;
     if (this.pos.y < g) this.pos.y = g;
     if (this.pos.y > -2) this.pos.y = -2;
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
     if (o.bend) this.bendBody(dt, sp, pitch0);
   }
+  /**
+   * Everything a crawler needs from the seabed at its present place, probed in one go and kept for a few frames (see crawl): height here / 3 m ahead, the five points the body lies on
+   * (-> top, pitch, roll) and the heights under the six support points of the tilted body (the per-frame check only re-does the arithmetic with the current height).
+   */
+  crawlProbe(field) {
+    const c = this.cc, L = this.len, x = this.pos.x, z = this.pos.z, yaw = this.yaw, sx = Math.sin(yaw), sz = Math.cos(yaw), rx = sz, rz = -sx, k = L * 0.5;
+    c.gH = field.heightAt(x, z); c.gA = field.heightAt(x + sx * 3, z + sz * 3);
+    const hf = field.heightAt(x + sx * k, z + sz * k), hb = field.heightAt(x - sx * k, z - sz * k), hl = field.heightAt(x - rx * k, z - rz * k), hr = field.heightAt(x + rx * k, z + rz * k);
+    const q = L * 0.25, hq1 = field.heightAt(x + sx * q, z + sz * q), hq2 = field.heightAt(x - sx * q, z - sz * q), dd = hf - hb;
+    c.top = Math.max(c.gH, (hf + hb) * 0.5, (hl + hr) * 0.5, hq1 - dd * 0.25, hq2 + dd * 0.25);   // the tilted body lies on the slope; clear of the (coarser) terrain mesh
+    c.pitch = Math.atan2(hf - hb, 2 * k); c.roll = Math.atan2(hr - hl, 2 * k);
+    const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch), cr = Math.cos(c.roll), sr = Math.sin(c.roll);
+    let n = 0;
+    for (const m of SUP_L) { c.sh[n] = field.heightAt(x + sx * cp * L * m, z + sz * cp * L * m); c.so[n] = sp * L * m; n++; }
+    for (const m of SUP_R) { c.sh[n] = field.heightAt(x + rx * cr * L * m, z + rz * cr * L * m); c.so[n] = sr * L * m; n++; }
+    c.x = x; c.z = z; c.yaw = yaw; c.f = this.fr + ((this.v ?? 0) > 0.8 ? 3 : 6) + (c.ok ? 0 : this.sid); c.ok = true;
+  }
   /** seabed crawler: follows the ground, pitch / roll from the slope, wanders and pauses; scuttles (or jets, for the octopus) when scared */
   crawl(dt, field, sub) {
-    const o = this.o, L = this.len, t = this.t;
+    const o = this.o, L = this.len, t = this.t, cc = this.cc;
     const away = this.scare(sub, dt);
-    const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
+    if (!cc.ok) this.crawlProbe(field);
     if (!this.frozen) {
       if (this.pause > 0) this.pause -= dt; else if (Math.random() < dt * 0.05) this.pause = R(3, 12);
       let want = this.yaw + 0.5 * Math.sin(t * 0.15 + this.y0) + 0.3 * Math.sin(t * 0.37);
       if (this.home) { const hd = Math.hypot(this.home.x - this.pos.x, this.home.z - this.pos.z); if (hd > this.home.r) want = Math.atan2(this.home.x - this.pos.x, this.home.z - this.pos.z); }
-      const gAhead = field.heightAt(this.pos.x + ax * 3, this.pos.z + az * 3), gHere = field.heightAt(this.pos.x, this.pos.z);
-      const d1 = -gAhead, slope = (gAhead - gHere) / 3;
+      const d1 = -cc.gA, slope = (cc.gA - cc.gH) / 3;
       if (Math.abs(slope) > 0.6 || d1 < this.def.min || d1 > this.def.max + 2) want = this.yaw + Math.PI * 0.6;   // too steep or out of its depth band: turn
       if (this.fear > 0.08) want = away;
       this.yawRate += (clamp(angDiff(this.yaw, want), -1, 1) * (0.5 + this.fear * 2) - this.yawRate) * (1 - Math.exp(-dt * 1.5));
@@ -368,21 +417,18 @@ class Critter {
       const sx = Math.sin(this.yaw), sz = Math.cos(this.yaw);
       this.pos.x += sx * spd * dt; this.pos.z += sz * spd * dt;
     }
-    const sx = Math.sin(this.yaw), sz = Math.cos(this.yaw), rx = sz, rz = -sx, k = L * 0.5;
-    const hf = field.heightAt(this.pos.x + sx * k, this.pos.z + sz * k), hb = field.heightAt(this.pos.x - sx * k, this.pos.z - sz * k);
-    const hl = field.heightAt(this.pos.x - rx * k, this.pos.z - rz * k), hr = field.heightAt(this.pos.x + rx * k, this.pos.z + rz * k);
-    const q = L * 0.25, hq1 = field.heightAt(this.pos.x + sx * q, this.pos.z + sz * q), hq2 = field.heightAt(this.pos.x - sx * q, this.pos.z - sz * q), dd = hf - hb;
-    const clr = 0.14 + L * o.lift * 0.5, top = Math.max(field.heightAt(this.pos.x, this.pos.z), (hf + hb) * 0.5, (hl + hr) * 0.5, hq1 - dd * 0.25, hq2 + dd * 0.25);   // the tilted body lies on the slope; clear of the (coarser) terrain mesh
+    // re-probe every 3-6 frames (staggered), at once after 0.1 m of travel or a turn of 0.15 rad
+    const dx = this.pos.x - cc.x, dz = this.pos.z - cc.z;
+    if (this.fr >= cc.f || dx * dx + dz * dz > 0.01 || Math.abs(this.yaw - cc.yaw) > 0.15) this.crawlProbe(field);
+    const clr = 0.14 + L * o.lift * 0.5, top = cc.top;
     const want = top + clr + this.lift;
     if (!this.frozen) this.pos.y += (want - this.pos.y) * (1 - Math.exp(-dt * (this.lift > 0.05 ? 3 : 8)));
     if (!this.frozen && this.pos.y < top + clr * 0.8) this.pos.y = top + clr * 0.8;   // never below the surface
-    this.pitch = Math.atan2(hf - hb, 2 * k);   // body lies on the slope
-    this.roll = Math.atan2(hr - hl, 2 * k);
+    this.pitch = cc.pitch;   // body lies on the slope
+    this.roll = cc.roll;
     if (!this.frozen) {   // support check on the tilted body itself: lift until no part of it is inside the seabed
-      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch), cr = Math.cos(this.roll), sr = Math.sin(this.roll);
       let lift = 0;
-      for (const m of [-0.5, -0.25, 0.25, 0.5]) lift = Math.max(lift, field.heightAt(this.pos.x + sx * cp * L * m, this.pos.z + sz * cp * L * m) + clr * 0.8 - (this.pos.y + sp * L * m));
-      for (const m of [-0.3, 0.3]) lift = Math.max(lift, field.heightAt(this.pos.x + rx * cr * L * m, this.pos.z + rz * cr * L * m) + clr * 0.8 - (this.pos.y + sr * L * m));
+      for (let n = 0; n < 6; n++) lift = Math.max(lift, cc.sh[n] + clr * 0.8 - (this.pos.y + cc.so[n]));
       if (lift > 0) this.pos.y += lift;
     }
     if (this.v === undefined) this.v = 0;
@@ -414,6 +460,8 @@ class Cluster {
     if (bend) { enableBend(this.mesh, cap); this.mesh.userData.bendOpt = bend; }
     this.P = new Float32Array(cap * 3); this.V = new Float32Array(cap * 3); this.O = new Float32Array(cap * 3);
     this.PH = new Float32Array(cap); this.SZ = new Float32Array(cap); this.YAW = new Float32Array(cap); this.PIT = new Float32Array(cap); this.FL = new Float32Array(cap);
+    this.FX = new Float32Array(cap); this.FZ = new Float32Array(cap);   // where each member's cached seabed value (FL, or CH for crabs) was probed
+    this.sid = SID++ % 4; this.cC = { ok: false, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probe under the cluster's centre
     this.active = false; this.n = 0; this.t = 0; this.fear = 0; this.timer = R(10, 40); this.c = new THREE.Vector3(); this.radius = 3; this.site = null; this.frozen = false;
   }
   fearOf(dt, threats, radiusBase) {
@@ -444,10 +492,10 @@ class School extends Cluster {
       const j = i * 3; let x, y2, z; do { x = R(-1, 1); y2 = R(-1, 1); z = R(-1, 1); } while (x * x + y2 * y2 + z * z > 1);
       this.O[j] = x; this.O[j + 1] = y2; this.O[j + 2] = z; this.W[i] = R(0.25, 0.8) * (Math.random() < 0.5 ? -1 : 1); this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.85, 1.15);
       this.P[j] = this.c.x + x * this.radius; this.P[j + 1] = this.c.y + y2 * this.radius * 0.5; this.P[j + 2] = this.c.z + z * this.radius; this.V[j] = this.V[j + 1] = this.V[j + 2] = 0;
-      this.D[j] = Math.sin(this.yaw); this.D[j + 1] = 0; this.D[j + 2] = Math.cos(this.yaw); this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9; if (this.P[j + 1] < this.FL[i]) this.P[j + 1] = this.FL[i];
+      this.D[j] = Math.sin(this.yaw); this.D[j + 1] = 0; this.D[j + 2] = Math.cos(this.yaw); this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; if (this.P[j + 1] < this.FL[i]) this.P[j + 1] = this.FL[i];
       this.tint(i, col.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.8, 1.05)));
     }
-    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.vc.set(0, 0, 0);
+    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cC.ok = false; this.vc.set(0, 0, 0);
     return true;
   }
   update(dt, frame, field, sub, ctx) {
@@ -461,7 +509,9 @@ class School extends Cluster {
       let yr = 0.12 * Math.sin(t * 0.13 + s[0]) + 0.08 * Math.sin(t * 0.31 + s[1]);
       if (this.fear > 0.05) yr += clamp(angDiff(this.yaw, Math.atan2(fx, fz)), -1, 1) * 1.4 * this.fear;
       this.yaw += yr * dt;
-      const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), v = this.speed * boost, gA = field.heightAt(this.c.x + ax * 12, this.c.z + az * 12);
+      const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), v = this.speed * boost, cg = this.cC, gx = this.c.x - cg.x, gz = this.c.z - cg.z;
+      if (!cg.ok || (frame + this.sid) % 3 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v) || Math.abs(this.yaw - cg.yaw) > 0.12) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.yaw = this.yaw; cg.v = field.heightAt(this.c.x + ax * 12, this.c.z + az * 12); }   // the seabed 12 m ahead: every 3 frames, at once after the travel that could eat the school's clearance or a turn
+      const gA = cg.v;
       this.vc.x = ax * v; this.vc.z = az * v;
       const top = ctx.phase === 'night' ? 8 : def.min, wantY = clamp(-(top + (def.max - top) * 0.55 * this.depthPref + 4 * Math.sin(t * 0.07 + s[2])), -def.max, -top);
       const ty = Math.max(wantY, gA + 4);
@@ -470,7 +520,7 @@ class School extends Cluster {
     }
     const R0 = this.radius * this.spread, ca = Math.cos(this.yaw), sa = Math.sin(this.yaw), maxSp = this.speed * 1.5 * boost + 1.2;
     const arr = this.mesh.instanceMatrix.array, dartR = 1.2 + Math.pow(sub.speed, 1.3) * 1.4, dartK = 1.2 + sub.speed * 2;
-    const kd = 1 - Math.exp(-dt * (3 + this.fear * 4)), kdir = 1 - Math.exp(-dt * 6);
+    const kd = 1 - Math.exp(-dt * (3 + this.fear * 4)), kdir = 1 - Math.exp(-dt * 6), per = boost > 1.5 ? 4 : 6;
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, a = t * this.W[i] + this.PH[i];
       const ox = (this.O[j] + 0.3 * Math.sin(a)) * 0.75 * R0, oy = (this.O[j + 1] + 0.25 * Math.sin(a * 1.3 + 1)) * 0.45 * R0, oz = (this.O[j + 2] + 0.3 * Math.cos(a * 0.9)) * 1.5 * R0;
@@ -482,7 +532,9 @@ class School extends Cluster {
       const vm = Math.hypot(vx, vy, vz); if (vm > lim) { const k = lim / vm; vx *= k; vy *= k; vz *= k; }
       this.V[j] += (vx - this.V[j]) * kd; this.V[j + 1] += (vy - this.V[j + 1]) * kd; this.V[j + 2] += (vz - this.V[j + 2]) * kd;
       this.P[j] += this.V[j] * dt; this.P[j + 1] += this.V[j + 1] * dt; this.P[j + 2] += this.V[j + 2] * dt;
-      if ((i + frame) % 3 === 0) this.FL[i] = Math.max(field.heightAt(this.P[j], this.P[j + 2]), field.heightAt(this.P[j] + this.V[j] * 0.5, this.P[j + 2] + this.V[j + 2] * 0.5)) + 0.9;
+      // member floor (here and 0.5 s ahead): every 4-6 frames (staggered), at once after the travel that could eat its clearance (see clipTravel)
+      const fx = this.P[j] - this.FX[i], fz = this.P[j + 2] - this.FZ[i], mv = fx * fx + fz * fz;
+      if ((i + frame) % per === 0 || mv > clipTravel(this.P[j + 1] - this.FL[i])) { this.FL[i] = Math.max(field.heightAt(this.P[j], this.P[j + 2]), field.heightAt(this.P[j] + this.V[j] * 0.5, this.P[j + 2] + this.V[j + 2] * 0.5)) + 0.9; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; }
       if (this.P[j + 1] < -def.max) { this.P[j + 1] = -def.max; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }
       if (this.P[j + 1] < this.FL[i]) { this.P[j + 1] = this.FL[i]; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }
       if (this.P[j + 1] > -2) this.P[j + 1] = -2;
@@ -508,10 +560,11 @@ class Bloom extends Cluster {
     for (let i = 0; i < this.n; i++) {
       const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.6, 0.6); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]); this.YAW[i] = R(0, 6.28);
       this.P[j] = this.c.x + this.O[j] * this.radius; this.P[j + 2] = this.c.z + this.O[j + 2] * this.radius; this.sink[i] = R(-0.05, 0.05);
-      this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius, field.heightAt(this.P[j], this.P[j + 2]) + 0.9 * this.SZ[i] + 1.5);
+      this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9 * this.SZ[i] + 1.5; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2];
+      this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius, this.FL[i]);
       this.tint(i, col.setHSL(R(0.96, 1.02) % 1, R(0.7, 0.95), R(0.4, 0.55)).multiplyScalar(R(0.9, 1.1)));
     }
-    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
+    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cC.ok = false;
     return true;
   }
   update(dt, frame, field, sub, ctx) {
@@ -521,7 +574,9 @@ class Bloom extends Cluster {
       current(this.c.x, this.c.z, t, _cur);
       this.c.x += _cur.x * dt; this.c.z += _cur.z * dt;
       if (f > 0.02) { const dx = this.c.x - sub.pos.x, dz = this.c.z - sub.pos.z, d = Math.hypot(dx, dz) + 0.1; this.c.x += dx / d * f * 1.2 * dt; this.c.z += dz / d * f * 1.2 * dt; }
-      const gC = field.heightAt(this.c.x, this.c.z), wantY = Math.max(clamp(this.y0 + 5 * Math.sin(t * 0.03), -def.max, -def.min), gC + 5);
+      const cg = this.cC, gx = this.c.x - cg.x, gz = this.c.z - cg.z;   // the centre's seabed: every 6 frames, at once after the drift that could eat its clearance (see clipTravel)
+      if (!cg.ok || (frame + this.sid) % 6 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v)) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.v = field.heightAt(cg.x, cg.z); }
+      const gC = cg.v, wantY = Math.max(clamp(this.y0 + 5 * Math.sin(t * 0.03), -def.max, -def.min), gC + 5);
       this.c.y += (wantY - this.c.y) * (1 - Math.exp(-dt * 0.4));
     }
     this.mat.userData.u.uFreq.value = 1.4 + f * 2.6;
@@ -531,8 +586,9 @@ class Bloom extends Cluster {
       const tx = this.c.x + this.O[j] * this.radius + Math.sin(a) * 1.2, tz = this.c.z + this.O[j + 2] * this.radius + Math.cos(a * 0.8) * 1.2;
       const ty = this.c.y + this.O[j + 1] * this.radius + Math.sin(t * 0.21 + this.PH[i]) * 0.8 + this.sink[i] * Math.sin(t * 0.07) * 20;
       this.P[j] += (tx - this.P[j]) * kf; this.P[j + 1] += (ty - this.P[j + 1]) * kf; this.P[j + 2] += (tz - this.P[j + 2]) * kf;
-      const floor = field.heightAt(this.P[j], this.P[j + 2]) + 0.9 * this.SZ[i] + 1.5;     // tentacles hang below the bell
-      if (this.P[j + 1] < floor) this.P[j + 1] = floor;
+      const fx = this.P[j] - this.FX[i], fz = this.P[j + 2] - this.FZ[i], mv = fx * fx + fz * fz;   // floor: every 6 frames (staggered), at once after the travel that could eat its clearance (see clipTravel)
+      if ((i + frame) % 6 === 0 || mv > clipTravel(this.P[j + 1] - this.FL[i])) { this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9 * this.SZ[i] + 1.5; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; }   // tentacles hang below the bell
+      if (this.P[j + 1] < this.FL[i]) this.P[j + 1] = this.FL[i];
       if (this.P[j + 1] < -def.max) this.P[j + 1] = -def.max;
       this.YAW[i] += dt * 0.08 * Math.sin(this.PH[i]);
       setInst(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], 0.05 * Math.sin(t * 0.3 + this.PH[i]), 0.05 * Math.cos(t * 0.27 + this.PH[i]), this.SZ[i]);
@@ -554,7 +610,7 @@ class ShrimpCloud extends Cluster {
       const hx = site.x + Math.cos(a) * r, hz = site.z + Math.sin(a) * r, g = field.heightAt(hx, hz);
       this.O[j] = hx; this.O[j + 1] = Math.max(g + 0.25 + h * 0.6, Math.min(site.y + h, g + 4)); this.O[j + 2] = hz;
       this.P[j] = hx; this.P[j + 1] = this.O[j + 1]; this.P[j + 2] = hz; this.V[j] = this.V[j + 1] = this.V[j + 2] = 0;
-      this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * R(0.85, 1.15); this.D[j] = R(-1, 1); this.D[j + 1] = 0; this.D[j + 2] = R(-1, 1); this.FL[i] = g + 0.3;
+      this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * R(0.85, 1.15); this.D[j] = R(-1, 1); this.D[j + 1] = 0; this.D[j + 2] = R(-1, 1); this.FL[i] = g + 0.3; this.FX[i] = hx; this.FZ[i] = hz;
       this.tint(i, col.setHSL(R(0.04, 0.09), R(0.25, 0.5), R(0.78, 0.92)));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
@@ -571,7 +627,8 @@ class ShrimpCloud extends Cluster {
       if (q2 < dartR * dartR) { const q = Math.sqrt(q2) || 0.01, push = (1 - q / dartR) * dartK; vx += qx / q * push; vy += qy / q * push * 0.5; vz += qz / q * push; f = Math.max(f, 1 - q / dartR); }
       this.V[j] += (vx - this.V[j]) * kd; this.V[j + 1] += (vy - this.V[j + 1]) * kd; this.V[j + 2] += (vz - this.V[j + 2]) * kd;
       this.P[j] += this.V[j] * dt; this.P[j + 1] += this.V[j + 1] * dt; this.P[j + 2] += this.V[j + 2] * dt;
-      if ((i + frame) % 3 === 0) this.FL[i] = Math.max(field.heightAt(this.P[j], this.P[j + 2]), field.heightAt(this.P[j] + this.V[j] * 0.4, this.P[j + 2] + this.V[j + 2] * 0.4)) + 0.3;
+      const fx = this.P[j] - this.FX[i], fz = this.P[j + 2] - this.FZ[i], mv = fx * fx + fz * fz;   // floor (here and 0.4 s ahead): every 6 frames (staggered), at once after the travel that could eat its clearance (see clipTravel)
+      if ((i + frame) % 6 === 0 || mv > clipTravel(this.P[j + 1] - this.FL[i])) { this.FL[i] = Math.max(field.heightAt(this.P[j], this.P[j + 2]), field.heightAt(this.P[j] + this.V[j] * 0.4, this.P[j + 2] + this.V[j + 2] * 0.4)) + 0.3; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; }
       if (this.P[j + 1] < this.FL[i]) { this.P[j + 1] = this.FL[i]; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }
       const sm = Math.hypot(this.V[j], this.V[j + 1], this.V[j + 2]);
       if (sm > 0.05) { this.D[j] += (this.V[j] / sm - this.D[j]) * kdir; this.D[j + 1] += (this.V[j + 1] / sm - this.D[j + 1]) * kdir; this.D[j + 2] += (this.V[j + 2] / sm - this.D[j + 2]) * kdir; }
@@ -586,7 +643,7 @@ class ShrimpCloud extends Cluster {
 
 /** Clump of yeti crabs on the warm rock around a vent: slow shufflers with waving claws; they scuttle off from a fast sub. */
 class CrabClump extends Cluster {
-  constructor(scene, def) { super(scene, def, geo('yeti'), 16, { mode: 'wave', freq: 2.4, amp: 0.16, wave: 6, axis: [0, 1, 0], pulse: 0 }); this.T = new Float32Array(16 * 2); this.PAUSE = new Float32Array(16); }
+  constructor(scene, def) { super(scene, def, geo('yeti'), 16, { mode: 'wave', freq: 2.4, amp: 0.16, wave: 6, axis: [0, 1, 0], pulse: 0 }); this.T = new Float32Array(16 * 2); this.PAUSE = new Float32Array(16); this.CH = new Float32Array(16 * 4); this.FY = new Float32Array(16); }
   spawn(field, sub, ctx, site, count) {
     this.site = site; this.n = Math.min(this.cap, count); this.t = R(0, 50); this.fear = 0; this.radius = clamp(site.r * 0.9 + 1.5, 2.5, 6);
     this.c.set(site.x, site.y, site.z);
@@ -594,7 +651,7 @@ class CrabClump extends Cluster {
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(Math.random()), x = site.x + Math.cos(a) * r, z = site.z + Math.sin(a) * r;
       this.P[j] = x; this.P[j + 2] = z; this.P[j + 1] = field.heightAt(x, z) + 0.1; this.T[i * 2] = x; this.T[i * 2 + 1] = z;
-      this.PH[i] = R(0, 6.28); this.SZ[i] = R(this.def.len[0], this.def.len[1]); this.YAW[i] = R(0, 6.28); this.PIT[i] = 0; this.PAUSE[i] = R(0, 6); this.V[j] = 0;
+      this.PH[i] = R(0, 6.28); this.SZ[i] = R(this.def.len[0], this.def.len[1]); this.YAW[i] = R(0, 6.28); this.PIT[i] = 0; this.FX[i] = Infinity; this.PAUSE[i] = R(0, 6); this.V[j] = 0;
       this.tint(i, col.setHSL(R(0.06, 0.11), R(0.08, 0.3), R(0.82, 0.96)));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
@@ -618,15 +675,22 @@ class CrabClump extends Cluster {
       const sx = Math.sin(this.YAW[i]), sz = Math.cos(this.YAW[i]);
       this.P[j] += sx * spd * dt; this.P[j + 2] += sz * spd * dt;
       const s = this.SZ[i], k = s * 0.35;
-      const hf = field.heightAt(this.P[j] + sx * k, this.P[j + 2] + sz * k), hb = field.heightAt(this.P[j] - sx * k, this.P[j + 2] - sz * k);
-      const hl = field.heightAt(this.P[j] - sz * k, this.P[j + 2] + sx * k), hr = field.heightAt(this.P[j] + sz * k, this.P[j + 2] - sx * k);
+      // the four points the body lies on: re-probed every 6 frames (staggered), at once after 0.15 m of travel or a turn of 0.2 rad
+      const ch = i * 4, px = this.P[j] - this.FX[i], pz = this.P[j + 2] - this.FZ[i];
+      if ((i + frame) % 6 === 0 || !(px * px + pz * pz <= 0.0225) || Math.abs(this.YAW[i] - this.FY[i]) > 0.2) {
+        const X = this.P[j], Z = this.P[j + 2];
+        this.CH[ch] = field.heightAt(X + sx * k, Z + sz * k); this.CH[ch + 1] = field.heightAt(X - sx * k, Z - sz * k);
+        this.CH[ch + 2] = field.heightAt(X - sz * k, Z + sx * k); this.CH[ch + 3] = field.heightAt(X + sz * k, Z - sx * k);
+        this.FX[i] = X; this.FZ[i] = Z; this.FY[i] = this.YAW[i];
+      }
+      const hf = this.CH[ch], hb = this.CH[ch + 1], hl = this.CH[ch + 2], hr = this.CH[ch + 3];
       this.P[j + 1] = this.frozen && this.holdY !== undefined ? this.holdY : Math.max(hf, hb, hl, hr) + s * 0.04 + 0.07;
       this.PIT[i] += (Math.atan2(hf - hb, 2 * k) - this.PIT[i]) * Math.min(1, dt * 4);
       setInst(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], Math.atan2(hr - hl, 2 * k), s);
     }
     this.fear = f; this.mat.userData.u.uFreq.value = 2.4 + f * 5;
     this.mesh.instanceMatrix.needsUpdate = true;
-    void ctx; void frame; void field;
+    void ctx;
   }
 }
 
@@ -733,4 +797,4 @@ const feature = {
   init(game) { game.deep = game.fauna.addGroup(new DeepGroup(game)); },
 };
 export default feature;
-export { DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial, Cluster, setInst, current, findSpot, accept, profMul };
+export { clipTravel, DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial, Cluster, setInst, current, findSpot, accept, profMul };

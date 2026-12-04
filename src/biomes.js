@@ -91,7 +91,11 @@ function lineDist(L, x, z) {
 export function createBiomes(seed, base) {
   const N = base.n;
   let P = PROFILES.lemon;
-  const cells = new Map(), nearCache = new Map();
+  const cells = new Map();
+  // near() lists: two generations of NEAR_GEN cells (the current one, the previous one), so up to 2 * NEAR_GEN cells stay cached and a spread-out
+  // set of callers (animals all over the map) does not thrash a single small cache
+  const NEAR_GEN = 512;
+  let nearA = new Map(), nearB = new Map();
   let mKey = NaN, mList = EMPTY;
   const ckey = (ix, iz) => (ix + 32768) * 65536 + (iz + 32768);
 
@@ -419,7 +423,7 @@ export function createBiomes(seed, base) {
       if (!isLine[type]) { let clash = false; for (const g of list) if (!isLine[g.type] && Math.hypot(g.x - f.x, g.z - f.z) < (g.r + f.r) * 0.9 + 8) { clash = true; break; } if (clash) continue; }
       list.push(f);
     }
-    if (rawCells.size > 500) rawCells.clear();
+    if (rawCells.size > 2000) rawCells.clear();
     rawCells.set(key, list);
     return list;
   }
@@ -492,24 +496,38 @@ export function createBiomes(seed, base) {
       if (f.type === 'meadow' && meadowGivesWay(f, ix, iz)) continue;
       list.push(f);
     }
-    if (cells.size > 400) cells.clear();
+    if (cells.size > 1500) cells.clear();
     cells.set(key, list);
+    return list;
+  }
+  /** the features of the 5x5 cells around (ix, iz) that can reach that cell; `list.shape` is the order height() applies them in, `list.runs` the run canyons */
+  function buildNear(ix, iz) {
+    const list = [];
+    const x0 = ix * CELL, z0 = iz * CELL;
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const f of cellFeatures(ix + dx, iz + dz)) {
+      if ((dx === -2 || dx === 2 || dz === -2 || dz === 2) && f.R <= CELL) continue;   // the outer ring only matters for very long features (run canyons)
+      const ox = Math.max(x0 - f.x, 0, f.x - (x0 + CELL)), oz = Math.max(z0 - f.z, 0, f.z - (z0 + CELL));
+      if (ox * ox + oz * oz < f.R * f.R) list.push(f);
+    }
+    // wreck pads are applied last so a neighbouring trench / drop-off cannot carve the seabed out from under the hull; the shoal is laid first: every
+    // other place shapes the ground on top of it
+    const shape = [], runs = [];
+    for (let i = 0; i < list.length; i++) if (list[i].type === 'meadow') shape.push(list[i]);
+    for (let i = 0; i < list.length; i++) if (list[i].type !== 'wreck' && list[i].type !== 'meadow') shape.push(list[i]);
+    for (let i = 0; i < list.length; i++) if (list[i].type === 'wreck') shape.push(list[i]);
+    for (let i = 0; i < list.length; i++) if (list[i].run) runs.push(list[i]);
+    list.shape = shape; list.runs = runs;
     return list;
   }
   function near(x, z) {
     const ix = Math.floor(x * INV), iz = Math.floor(z * INV), key = ckey(ix, iz);
     if (key === mKey) return mList;
-    let list = nearCache.get(key);
-    if (!list) {
-      list = [];
-      const x0 = ix * CELL, z0 = iz * CELL;
-      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const f of cellFeatures(ix + dx, iz + dz)) {
-        if ((dx === -2 || dx === 2 || dz === -2 || dz === 2) && f.R <= CELL) continue;   // the outer ring only matters for very long features (run canyons)
-        const ox = Math.max(x0 - f.x, 0, f.x - (x0 + CELL)), oz = Math.max(z0 - f.z, 0, f.z - (z0 + CELL));
-        if (ox * ox + oz * oz < f.R * f.R) list.push(f);
-      }
-      if (nearCache.size > 300) nearCache.clear();
-      nearCache.set(key, list);
+    let list = nearA.get(key);
+    if (list === undefined) {
+      list = nearB.get(key);
+      if (list === undefined) list = buildNear(ix, iz);
+      if (nearA.size >= NEAR_GEN) { nearB = nearA; nearA = new Map(); }
+      nearA.set(key, list);
     }
     mKey = key; mList = list;
     return list;
@@ -762,30 +780,56 @@ export function createBiomes(seed, base) {
     return p;
   };
 
+  // The *L variants take a near() list so a composite query (biomeAt, terrain vertices, ...) looks it up once for all of its parts.
+  function heightL(L, x, z, h) {
+    const S = L.shape;
+    for (let i = 0; i < S.length; i++) h = shapeH(S[i], x, z, h);
+    const R = L.runs;
+    for (let i = 0; i < R.length; i++) h = runCarve(R[i], x, z, h);   // run canyons win over pads, seamounts, ... that would fill them
+    return h;
+  }
+  function rockL(L, x, z, r) {
+    for (let i = 0; i < L.length; i++) {
+      const f = L[i];
+      if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else if (f.type === 'meadow') { r *= 1 - meadowShape(f, x, z) * 0.95; } else { const k = rockK(f, x, z); if (k > r) r = k; }
+    }
+    return r;
+  }
+  function reefL(L, x, z, r) { for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { const k = reefW(f, x, z); if (k > r) r = k; } } return r; }
+  function weightsL(L, x, z, w) { for (let i = 0; i < L.length; i++) biomeK(L[i], x, z, w); return w; }
+  function surfaceL(L, x, z, o) { o.k = 0; o.glow = 0; for (let i = 0; i < L.length; i++) shapeSurface(L[i], x, z, o); return o; }
+
+  // featuresNear scans a (2 span + 1)^2 block of cells: the concatenated feature lists of that block are kept per block
+  const blocks = new Map();
+  function blockFeatures(cx, cz, span) {
+    const key = ckey(cx, cz) * 64 + span;
+    let fl = blocks.get(key);
+    if (fl === undefined) {
+      fl = [];
+      for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) for (const f of cellFeatures(cx + dx, cz + dz)) fl.push(f);
+      if (blocks.size >= 64) blocks.clear();
+      blocks.set(key, fl);
+    }
+    return fl;
+  }
+
   return {
     get profile() { return P; },
     setProfile(kind) {
       const np = PROFILES[kind] || PROFILES.lemon;
       if (np === P) return false;
-      P = np; cells.clear(); rawCells.clear(); nearCache.clear(); mKey = NaN; mList = EMPTY;
+      P = np; cells.clear(); rawCells.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY;
       return true;
     },
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
-    resetCells() { cells.clear(); rawCells.clear(); nearCache.clear(); mKey = NaN; mList = EMPTY; },
+    resetCells() { cells.clear(); rawCells.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; },
     near, cellFeatures,
-    // wreck pads are applied last so a neighbouring trench / drop-off cannot carve the seabed out from under the hull
-    height(x, z, h) {
-      const L = near(x, z);
-      for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') h = shapeH(L[i], x, z, h);   // the shoal is laid first: every other place shapes the ground on top of it
-      for (let i = 0; i < L.length; i++) if (L[i].type !== 'wreck' && L[i].type !== 'meadow') h = shapeH(L[i], x, z, h);
-      for (let i = 0; i < L.length; i++) if (L[i].type === 'wreck') h = shapeH(L[i], x, z, h);
-      for (let i = 0; i < L.length; i++) if (L[i].run) h = runCarve(L[i], x, z, h);   // run canyons win over pads, seamounts, ... that would fill them
-      return h;
-    },
-    rock(x, z, r) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else if (f.type === 'meadow') { r *= 1 - meadowShape(f, x, z) * 0.95; } else { const k = rockK(f, x, z); if (k > r) r = k; } } return r; },
-    reef(x, z, r) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { const k = reefW(f, x, z); if (k > r) r = k; } } return r; },
-    weights(x, z, w) { const L = near(x, z); for (let i = 0; i < L.length; i++) biomeK(L[i], x, z, w); return w; },
-    surface(x, z, o) { o.k = 0; o.glow = 0; const L = near(x, z); for (let i = 0; i < L.length; i++) shapeSurface(L[i], x, z, o); return o; },
+    heightL, rockL, reefL, weightsL, surfaceL,
+    height(x, z, h) { return heightL(near(x, z), x, z, h); },
+    rock(x, z, r) { return rockL(near(x, z), x, z, r); },
+    reef(x, z, r) { return reefL(near(x, z), x, z, r); },
+    weights(x, z, w) { return weightsL(near(x, z), x, z, w); },
+    surface(x, z, o) { return surfaceL(near(x, z), x, z, o); },
     pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity,
     /** seagrass density 0..1 at (x, z): the ragged meadow outline times its sand clearings; 0 outside every meadow */
     meadowAt(x, z) { const L = near(x, z); let d = 0; for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') { const k = meadowDensity(L[i], x, z); if (k > d) d = k; } return d; },
@@ -795,9 +839,13 @@ export function createBiomes(seed, base) {
     reefInfo(f, x, z, o) { reefW(f, x, z); o.w = RW; o.u = RU; o.lag = RLAG; return o; },
     /** features whose disc intersects the query disc */
     featuresNear(x, z, radius, field) {
-      const out = [], span = Math.ceil((radius + 260) * INV), cx = Math.floor(x * INV), cz = Math.floor(z * INV);
-      for (let dz = -span; dz <= span; dz++) for (let dx = -span; dx <= span; dx++) for (const f of cellFeatures(cx + dx, cz + dz)) {
-        if (Math.hypot(f.x - x, f.z - z) < radius + f.r) out.push(pubOf(f, field));
+      const out = [], fl = blockFeatures(Math.floor(x * INV), Math.floor(z * INV), Math.ceil((radius + 260) * INV));
+      for (let i = 0; i < fl.length; i++) {
+        const f = fl[i], dx = f.x - x, dz = f.z - z, R = radius + f.r;
+        if (!(R > 0)) continue;
+        // squared distances; within a hair of the rim the exact Math.hypot test decides so the result set is unchanged
+        const d2 = dx * dx + dz * dz, R2 = R * R;
+        if (d2 < R2 * (1 - 1e-9) || (d2 <= R2 * (1 + 1e-9) && Math.hypot(dx, dz) < R)) out.push(pubOf(f, field));
       }
       return out;
     },

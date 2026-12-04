@@ -23,6 +23,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 
 // ───────────────────────────── species ─────────────────────────────
 export const CUTTLEFISH = [
@@ -173,6 +175,7 @@ class Cuttle {
     this.pos = new THREE.Vector3(); this.active = false; this.len = 0.35; this.size = this.len / MANTLE;
     this.force = null;   // test helper: { cam?, zeb?, start? } pins skin values
     this.bgTarget = new THREE.Color();
+    this.fc = 0; this.cG = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cW = { ok: false, f: 0, x: 0, z: 0, hdg: 0, bad: false };   // cached seabed probes (groundY, heading window check)
   }
   /** (re)start as a fresh animal at (x, z) */
   reset(x, z, g, yaw) {
@@ -183,7 +186,7 @@ class Cuttle {
     this.hdg = yaw; this.hdgT = R(6, 16); this.fs = 0; this.faceCool = R(0, 20); this.inkCool = 0; this.jetT = 0; this.pulse2 = false;
     this.cam = 0.6; this.zeb = 0; this.zebT = R(10, 40); this.zebDur = 0; this.zebAmt = 0.8; this.zebSpd = 3; this.zph = R(0, TAU); this.start = 0;
     this.arm = 0; this.spread = 0; this.armPh = R(0, TAU); this.finPh = R(0, TAU); this.finDir = 1; this.br = 0; this.tone = 0; this.wp = null; this.safe = { x, z };
-    this.force = null; this.off = [R(0.8, 1.6) * (Math.random() < 0.5 ? -1 : 1), -R(0.5, 1.4)];
+    this.cG.ok = this.cW.ok = false; this.force = null; this.off = [R(0.8, 1.6) * (Math.random() < 0.5 ? -1 : 1), -R(0.5, 1.4)];
     u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60));
     this.mat.color.setRGB(GAIN * R(0.92, 1.08), GAIN * R(0.92, 1.05), GAIN * R(0.88, 1.05));
     this.pushUniforms(0);
@@ -192,11 +195,17 @@ class Cuttle {
   deactivate() { this.active = false; this.mesh.visible = false; }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
   distTo(sub) { return Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); }
-  /** seabed height under and around the body, in the direction of travel */
+  /**
+   * seabed height under and around the body, in the direction of travel. Cached: re-probed every 8 frames when it drifts (every 4 above 0.8 m/s, every frame in a jet), at once when
+   * the animal travelled far enough to eat its clearance over the seabed (at most 0.25 m, see clipTravel) or turned by more than 0.3 rad since.
+   */
   groundY(f) {
-    const L = this.size, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z, e = 0.45 * L + 0.3 + Math.abs(this.v) * 0.8, s = Math.sign(this.v) || 1;
+    const c = this.cG, dx = this.pos.x - c.x, dz = this.pos.z - c.z, av = Math.abs(this.v);
+    if (c.ok && this.fc < c.f && dx * dx + dz * dz < Math.min(0.0625, clipTravel(this.pos.y - c.v - 0.3)) && Math.abs(this.yaw - c.yaw) < 0.3) return c.v;
+    const L = this.size, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z, e = 0.45 * L + 0.3 + av * 0.8, s = Math.sign(this.v) || 1;
     let g = f.heightAt(x, z);
     g = Math.max(g, f.heightAt(x + ax * e, z + az * e), f.heightAt(x - ax * e, z - az * e), f.heightAt(x + ax * e * 3 * s, z + az * e * 3 * s), f.heightAt(x + az * 0.3 * L, z - ax * 0.3 * L), f.heightAt(x - az * 0.3 * L, z + ax * 0.3 * L));
+    c.ok = true; c.x = x; c.z = z; c.v = g; c.yaw = this.yaw; c.f = this.fc + (av > 2 ? 1 : av > 0.8 ? 4 : 8);
     return g;
   }
   inWindow(f, x, z) { const d = -f.heightAt(x, z); return d >= SP.min + 0.5 && d <= SP.max; }
@@ -210,7 +219,7 @@ class Cuttle {
   }
   /** one step of behaviour; `lead` is the first animal of the party (this animal itself if it leads) */
   update(dt, sub, f, lead, group) {
-    this.t += dt; this.st -= dt; this.hdgT -= dt; this.zebT -= dt; this.faceCool -= dt; this.inkCool -= dt;
+    this.fc++; this.t += dt; this.st -= dt; this.hdgT -= dt; this.zebT -= dt; this.faceCool -= dt; this.inkCool -= dt;
     const e1 = (k) => 1 - Math.exp(-dt * k);
     const fr = alarm(sub, this.pos.x, this.pos.y, this.pos.z, SP.sens);
     this.fs += (fr - this.fs) * e1(fr > this.fs ? 3 : 0.4);
@@ -242,7 +251,9 @@ class Cuttle {
     } else {
       if (this.hdgT <= 0) { this.hdgT = R(9, 24); this.hdg = this.yaw + R(-1.3, 1.3); }
       const fx = Math.sin(this.hdg), fz = Math.cos(this.hdg);
-      if (!this.inWindow(f, this.pos.x + fx * 5, this.pos.z + fz * 5) || !this.inWindow(f, this.pos.x - fx * 5, this.pos.z - fz * 5)) { this.hdg = Math.atan2(this.safe.x - this.pos.x, this.safe.z - this.pos.z) + R(-0.3, 0.3); this.hdgT = R(6, 12); }
+      const cw = this.cW;   // does the heading keep to the depth window? re-checked every 10 frames, when the heading changes or after 1 m of travel
+      if (!cw.ok || this.fc >= cw.f || cw.hdg !== this.hdg || (this.pos.x - cw.x) ** 2 + (this.pos.z - cw.z) ** 2 > 1) { cw.ok = true; cw.f = this.fc + 10; cw.x = this.pos.x; cw.z = this.pos.z; cw.hdg = this.hdg; cw.bad = !this.inWindow(f, this.pos.x + fx * 5, this.pos.z + fz * 5) || !this.inWindow(f, this.pos.x - fx * 5, this.pos.z - fz * 5); }
+      if (cw.bad) { this.hdg = Math.atan2(this.safe.x - this.pos.x, this.safe.z - this.pos.z) + R(-0.3, 0.3); this.hdgT = R(6, 12); }
       wantYaw = this.hdg; wantV = 0.17 * Math.sin(this.t * 0.11 + this.phi) + 0.07 * Math.sin(this.t * 0.37 + this.phi * 2);
       if (st === 'swim') {
         wantYaw = Math.atan2(this.wp.x - this.pos.x, this.wp.z - this.pos.z); wantV = 0.45; turn = 0.9; acc = 1.1;
@@ -290,7 +301,7 @@ class Cuttle {
     // camouflage: only when still, calm and not displaying
     const camTarget = still && !jet && !face && this.fs < 0.08 && this.start < 0.12 && this.zeb < 0.15 ? 1 : 0;
     this.cam += (camTarget - this.cam) * e1(camTarget > this.cam ? 0.45 : 1.6);
-    if (Math.floor(this.t * 2.5) !== Math.floor((this.t - dt) * 2.5)) seabedTone(f, this.pos.x, this.pos.z, this.bgTarget);
+    if (Math.floor((this.t + this.phi) * 2) !== Math.floor((this.t + this.phi - dt) * 2)) seabedTone(f, this.pos.x, this.pos.z, this.bgTarget);   // every 0.5 s (partners out of step)
     _bg.copy(this.bgTarget); u.uBg.value.lerp(_bg, e1(1.2));
     // fins: a wave along the skirt, toward the tail when moving ahead and toward the head when backing; arms: wave when facing the sub, otherwise held together
     const sp = Math.min(1, Math.abs(this.v) / 0.6);

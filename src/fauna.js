@@ -589,6 +589,9 @@ export class Fauna {
      * emit.occluded(x, y, z) tells whether the seabed blocks the line of sight (call once per school instead of per fish).
      */
     this.groups = []; this.profile = 'lemon';
+    this._ph = 'day'; this._rate = (k) => ACTIVITY[k][this._ph] ?? 1; this._cp = [];
+    this._ctx = { field, phase: 'day', profile: this.profile, biome: (x, z) => this.biome(x, z), threats: this.threats, frame: 0, sub: null };
+    this._push = (t) => this.threats.push(t);
   }
   addGroup(g) { this.groups.push(g); return g; }
   biome(x, z) { return this.field.biomeAt ? this.field.biomeAt(x, z) : DEFAULT_BIOME; }
@@ -605,7 +608,7 @@ export class Fauna {
   }
   update(dt, sub, phase = 'day') {
     this.frame++; this.phase = phase;
-    const rate = (k) => ACTIVITY[k][phase] ?? 1;
+    const rate = this._rate; this._ph = phase;
     const th = this.threats; th.length = 0;
     th.push({ x: sub.pos.x, y: sub.pos.y, z: sub.pos.z, r: 2 + Math.pow(sub.speed, 1.5) * 2.2 });
     for (const s of this.sharks) if (s.active) th.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z, r: 16 });
@@ -624,12 +627,17 @@ export class Fauna {
       if (s.active) s.update(dt, this.field, sub);
       else { s.timer -= dt * rate('shark'); if (s.timer <= 0) s.spawn(this.field, sub); }
     }
-    for (const c of [...this.cruisers, ...this.pods]) {
+    const cp = this._cp; cp.length = 0;
+    for (let i = 0; i < this.cruisers.length; i++) cp.push(this.cruisers[i]);
+    for (let i = 0; i < this.pods.length; i++) cp.push(this.pods[i]);
+    for (let i = 0; i < cp.length; i++) {
+      const c = cp[i];
       if (c.active) c.update(dt, this.field, sub);
       else { c.timer -= dt * rate(c.o.kind); if (c.timer <= 0) c.spawn(this.field, sub); }
     }
-    const ctx = { field: this.field, phase, profile: this.profile, biome: (x, z) => this.biome(x, z), threats: th, frame: this.frame, sub };
-    for (const g of this.groups) { g.update(dt, sub, ctx); if (g.threats) g.threats((t) => th.push(t)); }
+    const ctx = this._ctx; ctx.phase = phase; ctx.profile = this.profile; ctx.frame = this.frame; ctx.sub = sub;
+    const push = this._push;
+    for (const g of this.groups) { g.update(dt, sub, ctx); if (g.threats) g.threats(push); }
     const w = this.whale;
     if (w.active) w.update(dt, this.field, sub);
     else { w.timer -= dt * rate('whale'); if (w.timer <= 0) w.spawn(this.field, sub); }

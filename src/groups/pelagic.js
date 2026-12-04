@@ -21,6 +21,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 
 // ───────────────────────────── species ─────────────────────────────
 // hab: 'open' (barracuda's places) | 'cave' (manta's places). aff: biome weights the species is drawn to (rock = field.rockAt).
@@ -109,6 +111,7 @@ function findSpot(f, sub, sp, minD = 92, maxD = 150) {
 const BAND = (sp, y, g, m) => bandY(sp, y, g, m);
 
 // ───────────────────────────── instanced schools ─────────────────────────────
+let SID = 0;
 class School {
   constructor(scene, sp, geo, slot) {
     this.sp = sp; this.slot = slot; this.cap = sp.count[1];
@@ -117,7 +120,9 @@ class School {
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);
     const n = this.cap;
     this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.D = new Float32Array(n * 3); this.O = new Float32Array(n * 3);
-    this.W = new Float32Array(n); this.PH = new Float32Array(n); this.SZ = new Float32Array(n); this.FL = new Float32Array(n);
+    this.W = new Float32Array(n); this.PH = new Float32Array(n); this.SZ = new Float32Array(n);
+    this.GH = new Float32Array(n); this.GX = new Float32Array(n); this.GZ = new Float32Array(n);   // per member: cached seabed height under it and where that was probed (see update)
+    this.sid = SID++ % 4; this.cC = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probe for the school's centre
     this.c = new THREE.Vector3(); this.vc = new THREE.Vector3(); this.home = new THREE.Vector3();
     this.active = false; this.timer = R(1, 12); this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1;
   }
@@ -143,16 +148,29 @@ class School {
     for (let i = 0; i < n; i++) {   // members start inside the school's blob, inside the depth band and above the seabed
       const j = i * 3, ox = this.O[j] * sx * this.radius, oy = this.O[j + 1] * sy * this.radius, oz = this.O[j + 2] * sz * this.radius;
       const px = this.c.x + ox * ca + oz * sa, pz = this.c.z - ox * sa + oz * ca;
-      this.P[j] = px; this.P[j + 2] = pz; this.P[j + 1] = Math.max(clamp(this.c.y + oy, bot, top), ctx.field.heightAt(px, pz) + clr);
-      this.V[j] = 0; this.V[j + 1] = 0; this.V[j + 2] = 0; this.D[j] = sa; this.D[j + 1] = 0; this.D[j + 2] = ca; this.FL[i] = -1e9;
+      const g0 = ctx.field.heightAt(px, pz);
+      this.P[j] = px; this.P[j + 2] = pz; this.P[j + 1] = Math.max(clamp(this.c.y + oy, bot, top), g0 + clr);
+      this.V[j] = 0; this.V[j + 1] = 0; this.V[j + 2] = 0; this.D[j] = sa; this.D[j + 1] = 0; this.D[j + 2] = ca; this.GH[i] = g0; this.GX[i] = px; this.GZ[i] = pz;
     }
-    this.mesh.count = n; this.active = true;
+    this.mesh.count = n; this.active = true; this.cC.ok = false;
   }
   /** preferred centre height: a depth below the surface (open water) or an altitude above the seabed (reef schools), never inside the seabed */
   wantY(g, t) {
     const sp = this.sp, clr = this.size * 0.5 + 2.5;
     const y = sp.mode === 'mill' ? g + this.depth + Math.sin(t * 0.09 + this.seedP[2]) * 0.7 : -(this.depth + Math.sin(t * 0.05 + this.seedP[2]) * 3);
     return BAND(sp, Math.max(y, g + clr), g, clr);
+  }
+  /**
+   * seabed under the school's centre (mill: at the wander target (x, z) = (a, b); otherwise the higher of two points 12 and 26 m ahead along (a, b) = heading), cached:
+   * re-probed every 3 frames (staggered), at once when the probe point moved far enough to eat the centre's clearance (see clipTravel) or the heading turned by more than 0.12 rad
+   */
+  centreGround(field, a, b, frame, ahead) {
+    const c = this.cC, px = ahead ? this.c.x : a, pz = ahead ? this.c.z : b, dx = px - c.x, dz = pz - c.z;
+    if (!c.ok || (frame + this.sid) % 3 === 0 || dx * dx + dz * dz > clipTravel(this.c.y - c.v) || (ahead && Math.abs(Math.atan2(a, b) - c.yaw) > 0.12)) {
+      c.ok = true; c.x = px; c.z = pz;
+      if (ahead) { c.yaw = Math.atan2(a, b); c.v = Math.max(field.heightAt(px + a * 12, pz + b * 12), field.heightAt(px + a * 26, pz + b * 26)); } else c.v = field.heightAt(a, b);
+    }
+    return c.v;
   }
   update(dt, frame, sub, ctx) {
     const sp = this.sp, field = ctx.field, th = ctx.threats; this.t += dt; const t = this.t, S = this.seedP;
@@ -169,7 +187,7 @@ class School {
     // --- centre motion ---
     if (sp.mode === 'mill') {
       const tx = this.home.x + Math.sin(t * 0.06 + S[0]) * 6 + fx * 7 * this.fs, tz = this.home.z + Math.cos(t * 0.05 + S[1]) * 6 + fz * 7 * this.fs;
-      const gT = field.heightAt(tx, tz), ty = this.wantY(gT, t), k = 1 - Math.exp(-dt * 0.6);
+      const gT = this.centreGround(field, tx, tz, frame, 0), ty = this.wantY(gT, t), k = 1 - Math.exp(-dt * 0.6);
       this.vc.set((tx - this.c.x) * 0.5, (ty - this.c.y) * 0.5, (tz - this.c.z) * 0.5);
       this.c.x += (tx - this.c.x) * k * (1 + this.fs * 3); this.c.y += (ty - this.c.y) * k; this.c.z += (tz - this.c.z) * k * (1 + this.fs * 3);
       this.yaw = Math.atan2(this.vc.x, this.vc.z) || this.yaw;
@@ -177,7 +195,7 @@ class School {
       let yr = (sp.mode === 'hover' ? 0.05 : 0.13) * Math.sin(t * 0.13 + S[0]) + 0.08 * Math.sin(t * 0.31 + S[1]);
       if (this.fs > 0.05) yr += clamp(angDiff(this.yaw, away), -1, 1) * 1.6 * this.fs;
       const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-      const gA = Math.max(field.heightAt(this.c.x + ax * 12, this.c.z + az * 12), field.heightAt(this.c.x + ax * 26, this.c.z + az * 26));
+      const gA = this.centreGround(field, ax, az, frame, 1);
       if (gA + this.size * 0.5 + 3 > this.c.y) {   // terrain rising into the school's path: veer toward the lower side
         const gl = field.heightAt(this.c.x + Math.sin(this.yaw + 0.7) * 25, this.c.z + Math.cos(this.yaw + 0.7) * 25), gr = field.heightAt(this.c.x + Math.sin(this.yaw - 0.7) * 25, this.c.z + Math.cos(this.yaw - 0.7) * 25);
         yr += (gl < gr ? 1 : -1) * 0.5;
@@ -194,7 +212,7 @@ class School {
     const maxSp = spd * 1.35 + 1.0 + (sp.mode === 'hover' ? 1.5 : 0), arr = this.mesh.instanceMatrix.array;
     const dartR = (1.2 + Math.pow(sub.speed, 1.3) * 1.4) * (0.7 + this.size * 0.3), dartK = 1.5 + sub.speed * 2.2;
     const kd = 1 - Math.exp(-dt * (3 + this.fs * 4)), kdir = 1 - Math.exp(-dt * 6), clr = this.size * 0.3 + 0.4;
-    const top = -Math.max(2, sp.min), bot = -sp.max, bk = sp.bend;
+    const top = -Math.max(2, sp.min), bot = -sp.max, bk = sp.bend, per = maxSp > 6 ? 3 : 4;
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, a = t * this.W[i] + this.PH[i];
       let ox = (this.O[j] + 0.3 * Math.sin(a)) * sx, oy = (this.O[j + 1] + 0.25 * Math.sin(a * 1.3 + 1)) * sy, oz = (this.O[j + 2] + 0.3 * Math.cos(a * 0.9)) * sz;
@@ -208,9 +226,12 @@ class School {
       const vm = Math.hypot(vx, vy, vz); if (vm > lim) { const s = lim / vm; vx *= s; vy *= s; vz *= s; }
       this.V[j] += (vx - this.V[j]) * kd; this.V[j + 1] += (vy - this.V[j + 1]) * kd; this.V[j + 2] += (vz - this.V[j + 2]) * kd;
       this.P[j] += this.V[j] * dt; this.P[j + 1] += this.V[j + 1] * dt; this.P[j + 2] += this.V[j + 2] * dt;
-      const gh = field.heightAt(this.P[j], this.P[j + 2]);
-      if ((i + frame) % 3 === 0) this.FL[i] = field.heightAt(this.P[j] + this.V[j] * 0.4, this.P[j + 2] + this.V[j + 2] * 0.4);   // look-ahead: a fast fish must not outrun the cached floor
-      const fl = Math.max(gh, this.FL[i]) + clr;
+      // seabed under the member and 0.4 s ahead (a fast fish must not outrun the cached floor): re-probed every 3-4 frames (staggered), at once after the travel that could eat the fish's clearance (see clipTravel)
+      const gx = this.P[j] - this.GX[i], gz = this.P[j + 2] - this.GZ[i], mv = gx * gx + gz * gz;
+      if ((i + frame) % per === 0 || mv > clipTravel(this.P[j + 1] - this.GH[i] - clr)) {
+        this.GH[i] = Math.max(field.heightAt(this.P[j], this.P[j + 2]), field.heightAt(this.P[j] + this.V[j] * 0.4, this.P[j + 2] + this.V[j + 2] * 0.4)); this.GX[i] = this.P[j]; this.GZ[i] = this.P[j + 2];
+      }
+      const fl = this.GH[i] + clr;
       if (this.P[j + 1] > top) { this.P[j + 1] = top; if (this.V[j + 1] > 0) this.V[j + 1] = 0; }
       if (this.P[j + 1] < bot) { this.P[j + 1] = bot; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }
       if (this.P[j + 1] < fl) { this.P[j + 1] = fl; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }   // the seabed wins over the depth band
@@ -264,6 +285,7 @@ class Animal {
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fear = 0; this.fs = 0; this.len = 1; this.t = 0; this.active = false;
     this.timer = R(2, 14);
+    this.sid = SID++ % 4; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cH = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probes (see stale())
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
   /** smoothed fear of the sub (0..1) from the point (x, y, z); returns the bearing pointing away from the sub */
@@ -273,10 +295,28 @@ class Animal {
     this.fear = this.fs;
     return Math.atan2(x - sub.pos.x, z - sub.pos.z);
   }
-  /** highest seabed under the next few lookahead points */
-  ahead(field, ax, az, dists) { let m = field.heightAt(this.pos.x, this.pos.z); for (const d of dists) m = Math.max(m, field.heightAt(this.pos.x + ax * d, this.pos.z + az * d)); return m; }
-  ground(field, clear) { const g = field.heightAt(this.pos.x, this.pos.z) + clear; if (this.pos.y < g) this.pos.y = g; }
-  despawn() { this.active = false; this.mesh.visible = false; this.timer = R(40, 110); this.v = undefined; this.fs = 0; this.fear = 0; this.mat.userData.u.uBend.value.set(0, 0); }
+  /**
+   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; animals are staggered by sid), at once after
+   * the travel that could eat the animal's clearance above the cached value (see clipTravel), and when the heading turned by more than 0.12 rad since.
+   */
+  stale(c, yaw = c.yaw) {
+    if (!c.ok || this.group.frame >= c.f || Math.abs(yaw - c.yaw) > 0.12) return true;
+    const dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    return mv > clipTravel(this.pos.y - c.v);
+  }
+  /** stamp a fresh probe c: valid for 3 frames when fast, 4 when cruising, 6 when slow (+ the animal's stagger on the first one) */
+  probed(c, v, yaw = 0) { const w = this.v ?? 0; c.f = this.group.frame + (w > 4 ? 3 : w > 1.5 ? 4 : 6) + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; return v; }
+  /** highest seabed under the animal and the next few lookahead points (cached, see stale()) */
+  ahead(field, ax, az, dists) {
+    const c = this.cA, yaw = Math.atan2(ax, az);
+    if (!this.stale(c, yaw)) return c.v;
+    let m = field.heightAt(this.pos.x, this.pos.z); for (const d of dists) m = Math.max(m, field.heightAt(this.pos.x + ax * d, this.pos.z + az * d));
+    return this.probed(c, m, yaw);
+  }
+  /** seabed height under the animal (cached, see stale()) */
+  groundAt(field) { const c = this.cH; return this.stale(c) ? this.probed(c, field.heightAt(this.pos.x, this.pos.z)) : c.v; }
+  ground(field, clear) { const g = this.groundAt(field) + clear; if (this.pos.y < g) this.pos.y = g; }
+  despawn() { this.active = false; this.mesh.visible = false; this.cA.ok = this.cH.ok = false; this.timer = R(40, 110); this.v = undefined; this.fs = 0; this.fear = 0; this.mat.userData.u.uBend.value.set(0, 0); }
   /**
    * Body curve of a long animal (see Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate (`yr`, default this.yawRate), up / down with the pitch rate
    * (this.pitch against `pitch0`, the pitch before this frame's change). Uses the species' sp.bend = { k, cap }.
@@ -357,8 +397,9 @@ class Sailfish extends Animal {
   }
   startHunt(ctx) {
     let best = null, bd = 120;
-    const cands = [...this.group.schools.filter((s) => s.active && s.sp.id !== 'hammerhead' && s.sp.id !== 'gbarracuda'), ...(this.group.fauna ? this.group.fauna.swarms.filter((s) => s.active) : [])];
-    for (const s of cands) { const d = Math.hypot(s.c.x - this.pos.x, s.c.z - this.pos.z); if (d < bd && d > 12) { bd = d; best = s; } }
+    const near = (s) => { const d = Math.hypot(s.c.x - this.pos.x, s.c.z - this.pos.z); if (d < bd && d > 12) { bd = d; best = s; } };
+    for (const s of this.group.schools) if (s.active && s.sp.id !== 'hammerhead' && s.sp.id !== 'gbarracuda') near(s);
+    if (this.group.fauna) for (const s of this.group.fauna.swarms) if (s.active) near(s);
     if (best) { this.prey = best; this.hunt = R(4, 8); } else this.rest = R(10, 25);
   }
   threat(push) { if (this.active) push({ x: this.pos.x, y: this.pos.y, z: this.pos.z, r: this.hunt > 0 ? 22 : 9 }); }
@@ -522,7 +563,7 @@ class Moray extends Animal {
       this.den(); u.uAmp.value = 0.012 + 0.012 * Math.sin(t * 2.2); this.bendBody(dt, 0, this.pitch, 0);   // in the hole the body is straight (no turn)
     } else {
       // free swimming along the seabed: 'out' wanders to a waypoint, 'back' returns to the hole
-      const gHere = field.heightAt(this.pos.x, this.pos.z);
+      const gHere = this.groundAt(field);
       if (this.state === 'out' && (this.fs > 0.4 || -gHere > sp.max - 1 || -gHere < sp.min + 0.8)) this.state = 'back';   // startled, or the ground leaves its depth band
       let want;
       if (this.state === 'out') {
@@ -544,7 +585,7 @@ class Moray extends Animal {
       this.yawRate += (clamp(angDiff(this.yaw, want), -1, 1) * 1.6 - this.yawRate) * (1 - Math.exp(-dt * 2.5));
       this.yaw += this.yawRate * dt;
       this.pos.x += Math.sin(this.yaw) * spd * dt; this.pos.z += Math.cos(this.yaw) * spd * dt;
-      const g = field.heightAt(this.pos.x, this.pos.z), ty = this.state === 'back' ? this.hole.y : g + 0.18 * L * 0.5 + 0.12;
+      const g = this.groundAt(field), ty = this.state === 'back' ? this.hole.y : g + 0.18 * L * 0.5 + 0.12;
       this.pos.y += (ty - this.pos.y) * Math.min(1, dt * 2); this.pos.y = Math.max(this.pos.y, g + L * 0.06 + 0.04);
       u.uAmp.value = 0.1 + 0.03 * spd; u.uFreq.value = 3.5 + spd * 2;
       this.bendBody(dt, spd, this.pitch);
@@ -584,6 +625,7 @@ class Octopus extends Animal {
     super(scene, sp, geo, slot);
     this.ink = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0x2a2038, transparent: true, opacity: 0, depthWrite: false }));
     this.ink.frustumCulled = false; this.ink.visible = false; scene.add(this.ink); this.inkT = 9; this.tint = new THREE.Color(1, 1, 1);
+    this.cO = { ok: false, f: 0, x: 0, z: 0, g: 0, sf: 0, sr: 0, yaw: 0 };   // cached seabed height and slope under it
   }
   spawn(spot, sub, ctx) {
     const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
@@ -624,14 +666,20 @@ class Octopus extends Animal {
     this.yaw += this.yawRate * dt;
     const ox = this.pos.x, oz = this.pos.z;
     this.pos.x += Math.sin(this.yaw) * this.v * dt; this.pos.z += Math.cos(this.yaw) * this.v * dt;
-    let g = field.heightAt(this.pos.x, this.pos.z);
-    if (-g > this.sp.max || -g < this.sp.min) { this.pos.x = ox; this.pos.z = oz; g = field.heightAt(ox, oz); this.v = 0; if (this.state !== 'rest') { this.state = 'rest'; this.stateT = R(6, 14); } }   // the ground leaves its depth band: stop
+    // the seabed under it and the slope it lies on: re-probed every 8 frames (every 3 in a jet), at once after 0.3 m of travel or a turn of 0.2 rad
+    const co = this.cO, odx = this.pos.x - co.x, odz = this.pos.z - co.z;
+    if (!co.ok || this.group.frame >= co.f || odx * odx + odz * odz > 0.09 || Math.abs(this.yaw - co.yaw) > 0.2) {
+      const e = 0.5 * L, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z;
+      co.f = this.group.frame + (this.v > 1.5 ? 3 : 8) + (co.ok ? 0 : this.sid); co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = field.heightAt(x, z);
+      co.sf = field.heightAt(x + ax * e, z + az * e) - field.heightAt(x - ax * e, z - az * e); co.sr = field.heightAt(x + az * e, z - ax * e) - field.heightAt(x - az * e, z + ax * e);
+    }
+    let g = co.g;
+    if (-g > this.sp.max || -g < this.sp.min) { this.pos.x = ox; this.pos.z = oz; g = field.heightAt(ox, oz); co.ok = false; this.v = 0; if (this.state !== 'rest') { this.state = 'rest'; this.stateT = R(6, 14); } }   // the ground leaves its depth band: stop
     const lift = this.state === 'flee' ? (0.25 + 0.3 * smooth(0.5, 2.5, this.v)) * L : 0.012 * L;
     this.pos.y += (g + lift - this.pos.y) * Math.min(1, dt * (this.state === 'flee' ? 3 : 8));
     if (this.pos.y < g + 0.005 * L) this.pos.y = g + 0.005 * L;
     // lie on the slope
-    const e = 0.5 * L, ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-    const sf = field.heightAt(this.pos.x + ax * e, this.pos.z + az * e) - field.heightAt(this.pos.x - ax * e, this.pos.z - az * e), sr = field.heightAt(this.pos.x + az * e, this.pos.z - ax * e) - field.heightAt(this.pos.x - az * e, this.pos.z + ax * e);
+    const e = 0.5 * L, sf = co.sf, sr = co.sr;
     this.pitch += (clamp(Math.atan2(sf, 2 * e), -0.5, 0.5) - this.pitch) * Math.min(1, dt * 4); this.roll += (clamp(-Math.atan2(sr, 2 * e), -0.5, 0.5) - this.roll) * Math.min(1, dt * 4);
     u.uAmp.value = this.state === 'rest' ? 0.025 + 0.01 * Math.sin(t * 1.3) : 0.06; u.uFreq.value = this.state === 'flee' ? 6 : 2 + this.v * 3;
     this.place();
@@ -646,7 +694,7 @@ class Octopus extends Animal {
     this.state = 'flee'; this.stateT = 3.2; this.v = 2.8; this.fleeYaw = away + R(-0.5, 0.5); this.yawRate = 0;
     this.ink.position.copy(this.pos); this.ink.position.y += 0.2 * this.len; this.ink.visible = true; this.inkT = 0;
   }
-  despawn() { super.despawn(); this.ink.visible = false; this.inkT = 9; this.mat.color.setRGB(1, 1, 1); }
+  despawn() { super.despawn(); this.cO.ok = false; this.ink.visible = false; this.inkT = 9; this.mat.color.setRGB(1, 1, 1); }
   sights(emit) { emit(this.sp, 'big', this.len * 0.9, this.pos.x, this.pos.y + 0.12 * this.len, this.pos.z, { maxDist: 32, minFrac: 0.012 }); }   // camouflaged: only seen close up
   collide(pos, vel, r) { return this.hit([[0, 0.09]], 0, pos, vel, r); }
 }

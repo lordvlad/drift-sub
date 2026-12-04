@@ -21,6 +21,8 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
+/** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
+const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 
 // ───────────────────────────── species ─────────────────────────────
 // sMin / sMax: seabed depth window for spawning and waypoints; shy: alarm sensitivity (1 = reefs' fish); cruise [m/s]; burst, acc, dec [m/s, m/s^2]; turn: max yaw rate (rad/s);
@@ -108,15 +110,17 @@ function findSpot(f, sub, sp, minD = 85, maxD = 140) {
 }
 
 // ───────────────────────────── one animal ─────────────────────────────
+let SID = 0;
 export class Member {
   constructor(scene, sp, geo) {
     this.sp = sp; this.mat = pinnipedMaterial(sp);
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.fs = 0; this.len = 1; this.active = false;
     this.trick = null; this.off = [0, 0, 0]; this.phi = 0; this.air = 60; this.breath = 0; this.dR = 0; this.tT = 5; this.buzz = 0; this.bz = 10;
+    this.sid = SID++ % 4; this.fc = 0; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0, m: 0 }; this.cG = { ok: false, f: 0, x: 0, z: 0, v: 0 };   // cached seabed probes (see due())
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
-  activate() { this.active = true; this.mesh.visible = true; this.place(); }
+  activate() { this.active = true; this.mesh.visible = true; this.cF.ok = this.cG.ok = false; this.place(); }
   deactivate() { this.active = false; this.mesh.visible = false; this.trick = null; this.fs = 0; const u = this.mat.userData.u; u.uBend.value.set(0, 0); u.uFl.value = 0; }
   /** smoothed fear of the sub (0..1): rises fast, fades slowly */
   scare(sub, dt, sens) {
@@ -124,22 +128,43 @@ export class Member {
     this.fs += (f - this.fs) * (1 - Math.exp(-dt * (f > this.fs ? 3 : 0.4)));
   }
   distTo(sub) { return Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); }
-  /** lowest centre height at which no underside probe point is below the seabed (+ margin), for the current pose */
+  /**
+   * Is the cached probe `c` (value c.v at c.x, c.z) out of date? Probes are refreshed every few frames (faster movers more often; members are staggered by sid),
+   * and at once after the travel that could eat the animal's clearance above the cached value (see clipTravel), so nothing clips the seabed.
+   */
+  due(c) {
+    if (!c.ok || this.fc >= c.f) return true;
+    const dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
+    return mv > clipTravel(this.pos.y - c.v);
+  }
+  period() { return this.v > 3 ? 3 : this.v > 1.2 ? 4 : 6; }
+  /** seabed height under the animal (cached, see due()) */
+  groundY(f) {
+    const c = this.cG;
+    if (this.due(c)) { c.f = this.fc + this.period() + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = f.heightAt(c.x, c.z); }
+    return c.v;
+  }
+  /** lowest centre height at which no underside probe point is below the seabed (+ margin), for the current pose (cached, see due(); also refreshed when the pose turns by more than 0.15 rad) */
   floorY(f, margin) {
-    const L = this.len, cp = Math.cos(this.pitch), sp_ = Math.sin(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
-    let need = -1e9;
-    for (const [z, y, mg] of this.sp.probes) {
-      const h = (z * cp - y * sp_) * L, v = (z * sp_ + y * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + (mg ?? margin);
-      if (g - v > need) need = g - v;
+    const c = this.cF;
+    if (this.due(c) || c.m !== margin || Math.abs(this.yaw - c.yaw) > 0.15 || Math.abs(this.pitch - c.pit) > 0.15) {
+      const L = this.len, cp = Math.cos(this.pitch), sp_ = Math.sin(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
+      let need = -1e9;
+      for (const [z, y, mg] of this.sp.probes) {
+        const h = (z * cp - y * sp_) * L, v = (z * sp_ + y * cp) * L, g = f.heightAt(this.pos.x + ax * h, this.pos.z + az * h) + (mg ?? margin);
+        if (g - v > need) need = g - v;
+      }
+      const ah = 0.5 * L * cp + 3, g2 = f.heightAt(this.pos.x + ax * ah, this.pos.z + az * ah) + margin + 0.25 - 0.5 * L * sp_;   // a few metres ahead: rising ground lifts the body early
+      c.f = this.fc + this.period() + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = g2 > need ? g2 : need; c.yaw = this.yaw; c.pit = this.pitch; c.m = margin;
     }
-    const ah = 0.5 * L * cp + 3, g2 = f.heightAt(this.pos.x + ax * ah, this.pos.z + az * ah) + margin + 0.25 - 0.5 * L * sp_;   // a few metres ahead: rising ground lifts the body early
-    return g2 > need ? g2 : need;
+    return c.v;
   }
   /**
    * One step of swimming. w = { yaw, speed, y | pitch, turn?, agile?, pitchMax?, pk?, pRate?, ease? }: head for `yaw` at `speed`, rise / sink to `y` (or hold an explicit `pitch`);
    * `ease` additionally drags the centre height toward `y` (for animals that hover). A running trick (loop / corkscrew) overrides heading, pitch or roll.
    */
   drive(dt, f, w) {
+    this.fc++;
     const sp = this.sp, L = this.len, u = this.mat.userData.u, tr = this.trick, pitch0 = this.pitch, loop = tr && tr.kind === 'loop', roll = tr && tr.kind === 'roll';
     const wantV = tr ? tr.v : w.speed, dv = wantV - this.v;
     this.v += clamp(dv, -sp.dec * dt, sp.acc * dt);
@@ -273,7 +298,7 @@ class SwimParty extends Party {
   }
   /** the heading / speed / height this animal wants right now */
   want(m, i, lead, sub, f, dt) {
-    const sp = this.sp, st = this.state, t = this.t, top = -(sp.ceil + 0.12 * m.len + 1), g = f.heightAt(m.pos.x, m.pos.z), w = {};
+    const sp = this.sp, st = this.state, t = this.t, top = -(sp.ceil + 0.12 * m.len + 1), g = m.groundY(f), w = {};
     if (st === 'flee') {
       w.yaw = this.away(m, sub) + 0.4 * Math.sin(m.phi + t * 0.7); w.speed = sp.burst * clamp(this.st / 2.5, 0.4, 1); w.turn = sp.turn * 2; w.agile = 3;
       w.y = Math.max(g + 2.2, Math.min(m.pos.y, top)); return w;
@@ -362,7 +387,7 @@ class WalrusParty extends Party {
     if (ds > 195) this.despawn();
   }
   want(m, i, lead, sub, f) {
-    const sp = this.sp, t = this.t, st = this.state, ph = m.phi, g = f.heightAt(m.pos.x, m.pos.z), floor = m.floorY(f, sp.clear), w = {};
+    const sp = this.sp, t = this.t, st = this.state, ph = m.phi, floor = m.floorY(f, sp.clear), w = {};
     const cx = this.centre.x + m.off[0], cz = this.centre.z + m.off[1], dc = Math.hypot(cx - m.pos.x, cz - m.pos.z), toC = Math.atan2(cx - m.pos.x, cz - m.pos.z);
     if (st === 'flee') {
       w.yaw = this.fleeYaw + 0.25 * Math.sin(ph + t * 0.5); w.speed = sp.burst * clamp(this.st / 3, 0.35, 1); w.turn = sp.turn * 2; w.agile = 3; w.pitch = 0.05; w.y = floor + 1.8; w.ease = 1.5; w.fl = 1.3;
@@ -383,7 +408,6 @@ class WalrusParty extends Party {
     w.yaw = dc > 6 ? toC : m.yaw + 0.5 * Math.sin(t * 0.37 + ph) + 0.15 * Math.sin(t * 0.91 + ph * 3);
     w.speed = (0.16 + 0.12 * Math.sin(t * 0.5 + ph)) * (1 - 0.8 * chew) + (dc > 6 ? 0.3 : 0); w.turn = 0.4; w.agile = 1.0;
     w.pitch = -0.5 + 0.38 * chew; w.pRate = 1.1; w.y = floor + 0.08; w.ease = 2.2; w.fl = 0.18;
-    void g;
     return w;
   }
 }

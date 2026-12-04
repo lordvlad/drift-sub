@@ -4,7 +4,7 @@ import { registerSheets } from '../bestiary-data.js';
 import { JELLY_SHEETS } from '../data/jelly-sheets.js';
 import * as M from '../models/jellies.js';
 import { registerModel } from '../models/registry.js';
-import { Cluster, setInst, current, findSpot, accept, profMul } from './deep.js';
+import { Cluster, setInst, current, findSpot, accept, profMul, clipTravel } from './deep.js';
 
 /**
  * Shallow-water jellyfish: blooms of 5-25 moon jellies / compass jellies drifting with the current between 6 and 42 m.
@@ -43,7 +43,9 @@ export class JellyBloom extends Cluster {
     super(scene, def, geo(def.id), CAP, { mode: 'pulse', freq: 1.3, amp: 0.22, wave: 4, axis: [0, 1, 0], pulse: 0.3 });
     this.mat.transparent = true; this.mat.opacity = 0.72; this.mat.depthWrite = false;
     this.sink = new Float32Array(CAP); this.y0 = 0;
+    this.cG = { ok: false, f: 0, x: 0, z: 0, g: 0, gx: 0, gz: 0, m: 1 };   // cached seabed probe under the centre (and the slope there while it is shallow)
   }
+  // members keep their cached floor in this.FL (probed at this.FX / this.FZ, see Cluster)
   /** lowest y a member may take at (x, z): the tentacles hang below the bell and must stay above the seabed */
   floor(field, x, z, size) { return field.heightAt(x, z) + this.def.hang * size + 0.6; }
   spawn(field, sub, ctx, at) {
@@ -56,14 +58,15 @@ export class JellyBloom extends Cluster {
       const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.5, 0.5); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]); this.YAW[i] = R(0, 6.28);
       this.sink[i] = R(-0.05, 0.05);
       this.P[j] = this.c.x + this.O[j] * this.radius; this.P[j + 2] = this.c.z + this.O[j + 2] * this.radius;
-      this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius * 0.5, this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]));
+      this.FL[i] = this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]); this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2];
+      this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius * 0.5, this.FL[i]);
       this.tint(i, tint(_col));
     }
-    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
+    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cG.ok = false;
     return true;
   }
   update(dt, frame, field, sub, ctx) {
-    this.t += dt; const t = this.t, def = this.def; void frame; void ctx;
+    this.t += dt; const t = this.t, def = this.def; void ctx;
     // shy only of speed: a slow sub is ignored, a fast one pushes the bloom away
     const dx = this.c.x - sub.pos.x, dz = this.c.z - sub.pos.z, d = Math.hypot(dx, dz) + 0.1, reach = this.radius + 14;
     const target = clamp((sub.speed - 2) / 3, 0, 1) * clamp(1 - Math.hypot(dx, this.c.y - sub.pos.y, dz) / reach, 0, 1);
@@ -74,11 +77,14 @@ export class JellyBloom extends Cluster {
       this.c.x += _cur.x * dt; this.c.z += _cur.z * dt;
       if (f > 0.02) { this.c.x += dx / d * f * 1.4 * dt; this.c.z += dz / d * f * 1.4 * dt; }
       // drifting into shallows: steer toward deeper water
-      const gC = field.heightAt(this.c.x, this.c.z);
-      if (-gC < def.min + 9) {
-        const e = 8, gx = field.heightAt(this.c.x + e, this.c.z) - field.heightAt(this.c.x - e, this.c.z), gz = field.heightAt(this.c.x, this.c.z + e) - field.heightAt(this.c.x, this.c.z - e), m = Math.hypot(gx, gz) + 1e-3;
-        this.c.x -= gx / m * 0.8 * dt; this.c.z -= gz / m * 0.8 * dt;
+      // the centre's seabed (and, in the shallows, the slope) is probed every 6 frames, at once after the drift that could eat its clearance
+      const cg = this.cG, cx = this.c.x - cg.x, cz = this.c.z - cg.z;
+      if (!cg.ok || (frame + this.sid) % 6 === 0 || cx * cx + cz * cz > clipTravel(this.c.y - cg.g)) {
+        cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.g = field.heightAt(cg.x, cg.z); cg.gx = cg.gz = 0; cg.m = 1;
+        if (-cg.g < def.min + 9) { const e = 8; cg.gx = field.heightAt(cg.x + e, cg.z) - field.heightAt(cg.x - e, cg.z); cg.gz = field.heightAt(cg.x, cg.z + e) - field.heightAt(cg.x, cg.z - e); cg.m = Math.hypot(cg.gx, cg.gz) + 1e-3; }
       }
+      const gC = cg.g;
+      if (-gC < def.min + 9) { this.c.x -= cg.gx / cg.m * 0.8 * dt; this.c.z -= cg.gz / cg.m * 0.8 * dt; }
       const wantY = Math.max(clamp(this.y0 + 4 * Math.sin(t * 0.03), -def.max, -def.min), gC + def.hang * def.len[1] + 1.5);
       this.c.y += (wantY - this.c.y) * (1 - Math.exp(-dt * 0.4));
     }
@@ -89,7 +95,10 @@ export class JellyBloom extends Cluster {
       const tx = this.c.x + this.O[j] * this.radius + Math.sin(a) * 1.2, tz = this.c.z + this.O[j + 2] * this.radius + Math.cos(a * 0.8) * 1.2;
       const ty = this.c.y + this.O[j + 1] * this.radius * 0.5 + Math.sin(t * 0.21 + this.PH[i]) * 0.7 + this.sink[i] * Math.sin(t * 0.07) * 20;
       this.P[j] += (tx - this.P[j]) * kf; this.P[j + 1] += (ty - this.P[j + 1]) * kf; this.P[j + 2] += (tz - this.P[j + 2]) * kf;
-      this.P[j + 1] = Math.max(this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]), Math.min(this.P[j + 1], -def.min));   // inside the depth band, the seabed wins
+      // the member's floor is re-probed every 6 frames (staggered), at once after the travel that could eat its clearance (see clipTravel)
+      const fx = this.P[j] - this.FX[i], fz = this.P[j + 2] - this.FZ[i], mv = fx * fx + fz * fz;
+      if ((i + frame) % 6 === 0 || mv > clipTravel(this.P[j + 1] - this.FL[i])) { this.FL[i] = this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]); this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; }
+      this.P[j + 1] = Math.max(this.FL[i], Math.min(this.P[j + 1], -def.min));   // inside the depth band, the seabed wins
       this.YAW[i] += dt * 0.08 * Math.sin(this.PH[i]);
       setInst(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], 0.05 * Math.sin(t * 0.3 + this.PH[i]), 0.05 * Math.cos(t * 0.27 + this.PH[i]), this.SZ[i]);
     }
@@ -132,7 +141,8 @@ class JellyGroup {
     g.radius = g.n > 1 ? 2.2 : 0.5; g.frozen = true;
     for (let i = 0; i < g.n; i++) {   // a tight group: re-seat the members inside the smaller radius
       const j = i * 3; g.P[j] = g.c.x + g.O[j] * g.radius; g.P[j + 2] = g.c.z + g.O[j + 2] * g.radius;
-      g.P[j + 1] = Math.max(g.c.y + g.O[j + 1] * g.radius * 0.5, g.floor(field, g.P[j], g.P[j + 2], g.SZ[i]));
+      g.FL[i] = g.floor(field, g.P[j], g.P[j + 2], g.SZ[i]); g.FX[i] = g.P[j]; g.FZ[i] = g.P[j + 2];
+      g.P[j + 1] = Math.max(g.c.y + g.O[j + 1] * g.radius * 0.5, g.FL[i]);
     }
     return g;
   }

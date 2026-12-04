@@ -18,8 +18,12 @@ export function createField(seed) {
     return s / m;
   };
   let P = PROFILES.lemon;
-  const reefBase = (x, z) => sstep(0.3 - P.reef, 0.6 - P.reef, n4(x * 0.003 + 700, z * 0.003 - 200));
-  const rockBase = (x, z) => sstep(0.3 - P.rock, 0.7 - P.rock, n3(x * 0.0045 - 300, z * 0.0045 + 120));
+  const reefRaw = (x, z) => sstep(0.3 - P.reef, 0.6 - P.reef, n4(x * 0.003 + 700, z * 0.003 - 200));
+  const rockRaw = (x, z) => sstep(0.3 - P.rock, 0.7 - P.rock, n3(x * 0.0045 - 300, z * 0.0045 + 120));
+  // heightAt / rockAt / reefAt / biomeAt at the same point (terrain vertices, biomeAt) share one noise evaluation each: one-entry memos, dropped on a profile change
+  let rkX = NaN, rkZ = NaN, rkV = 0, rfX = NaN, rfZ = NaN, rfV = 0;
+  const rockBase = (x, z) => { if (x === rkX && z === rkZ) return rkV; const v = rockRaw(x, z); rkX = x; rkZ = z; rkV = v; return v; };
+  const reefBase = (x, z) => { if (x === rfX && z === rfZ) return rfV; const v = reefRaw(x, z); rfX = x; rfZ = z; rfV = v; return v; };
   const weedAt = (x, z) => sstep(0.1, 0.5, n2(x * 0.0065 + 31, z * 0.0065 + 8));
   /** seabed without any landmark shaping */
   function heightBase(x, z) {
@@ -27,10 +31,12 @@ export function createField(seed) {
     if (P.shelf) h += P.shelf * 11 * Math.tanh(n5(x * 0.0017 + 40, z * 0.0017 - 90) * 3);   // long gentle shelves
     h += fbm(n2, x * 0.011, z * 0.011, 3) * 5 * P.detail;
     const rm = rockBase(x, z);
-    const ridge = 1 - Math.abs(n3(x * 0.0105 + 9, z * 0.0105 - 4));
-    h += rm * (ridge * ridge * ridge * 18 * (0.4 + 0.6 * P.detail) - 3);
+    if (rm !== 0) {   // (a zero factor adds exactly 0: the ridge noise is not needed)
+      const ridge = 1 - Math.abs(n3(x * 0.0105 + 9, z * 0.0105 - 4));
+      h += rm * (ridge * ridge * ridge * 18 * (0.4 + 0.6 * P.detail) - 3);
+    }
     const reef = reefBase(x, z);
-    h += reef * 0.7 * (-23 + fbm(n4, x * 0.03, z * 0.03, 2) * 3 - h);
+    if (reef !== 0) h += reef * 0.7 * (-23 + fbm(n4, x * 0.03, z * 0.03, 2) * 3 - h);
     h += n1(x * 0.09, z * 0.07) * 0.22 * (1 - rm * 0.7);
     return Math.min(h, -6);
   }
@@ -52,11 +58,12 @@ export function createField(seed) {
   function biomeAt(x, z, out) {
     const w = out || {};
     w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0; w.meadow = 0;
-    B.weights(x, z, w);
-    const h = heightAt(x, z);
-    w.reef = reefAt(x, z);
+    const L = B.near(x, z);   // one lookup for weights, height, reef and rock
+    B.weightsL(L, x, z, w);
+    const h = Math.min(B.heightL(L, x, z, heightBase(x, z)), -6);
+    w.reef = B.reefL(L, x, z, reefBase(x, z));
     w.deep = smoothstep(52, 95, -h);
-    w.open = Math.max(0, 1 - Math.max(w.reef * 0.9, w.bigreef, w.vent, w.magma, w.cave, w.trench, w.wreck, rockAt(x, z) * 0.6));
+    w.open = Math.max(0, 1 - Math.max(w.reef * 0.9, w.bigreef, w.vent, w.magma, w.cave, w.trench, w.wreck, B.rockL(L, x, z, rockBase(x, z)) * 0.6));
     return w;
   }
 
@@ -66,7 +73,7 @@ export function createField(seed) {
     meadowAt: (x, z) => B.meadowAt(x, z),
     get profile() { return P.name; },
     /** switch to a submarine kind's world; returns true if it changed (callers rebuild nearby terrain) */
-    setProfile(kind) { const ch = B.setProfile(kind); P = B.profile; return ch; },
+    setProfile(kind) { const ch = B.setProfile(kind); P = B.profile; rkX = rkZ = rfX = rfZ = NaN; return ch; },
     profiles: PROFILE_IDS,
     /** deterministic landmarks whose disc (radius r) intersects the disc around (x,z): [{ type, id, x, y, z, r, f }] */
     featuresNear(x, z, radius) { return B.featuresNear(x, z, radius, field); },
