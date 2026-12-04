@@ -4,7 +4,7 @@ globalThis.window = globalThis; globalThis.document = { createElement: () => ({ 
 const R = new URL('../src/', import.meta.url).href;
 const reg = await import(R + 'models/registry.js');
 await import(R + 'models/registry-core.js');
-for (const f of ['deep', 'jellies', 'pelagic']) await import(R + `groups/${f}.js`);
+for (const f of ['deep', 'jellies', 'pelagic', 'pinnipeds']) await import(R + `groups/${f}.js`);
 const { fishGeometry } = await import(R + 'models/fish.js');
 const { FISH } = await import(R + 'species.js');
 const THREE = await import('three');   // same instance as the models

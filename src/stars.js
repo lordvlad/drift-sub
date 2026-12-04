@@ -1,4 +1,4 @@
-import { FISH, SQUID, SHARKS, MANTAS, DOLPHINS, ORCAS, GIANT_SQUID, WHALES } from './species.js';
+import { FISH, SQUID, SHARKS, MANTAS, DOLPHINS, ORCAS, NARWHALS, GIANT_SQUID, WHALES } from './species.js';
 import { t } from './i18n.js';
 
 /**
@@ -14,7 +14,7 @@ export const grantFor = (sp, star) => Math.round(Math.max(sp.value || 0, 40 / 1.
 
 const ids = (l) => new Set(l.map((s) => s.id));
 const CLASS_OF = new Map();
-for (const [cls, list] of [['fish', FISH], ['squid', SQUID], ['shark', SHARKS], ['ray', MANTAS], ['dolphin', DOLPHINS], ['orca', ORCAS], ['giantsquid', GIANT_SQUID], ['whale', WHALES]])
+for (const [cls, list] of [['fish', FISH], ['squid', SQUID], ['shark', SHARKS], ['ray', MANTAS], ['dolphin', DOLPHINS], ['orca', ORCAS], ['narwhal', NARWHALS], ['giantsquid', GIANT_SQUID], ['whale', WHALES]])
   for (const id of ids(list)) CLASS_OF.set(id, cls);
 const PREDATOR = new Set(['shark', 'orca', 'giantsquid']);
 const PREY = new Set(['fish', 'squid']);
@@ -50,8 +50,12 @@ const RULES = {
   giantsquid: { test: ({ s, sh }) => (s.frac || 0) >= 0.05 && (sh.blur ?? 0) <= 0.6, hint: 'it is rarely seen at all' },
   humpback: { test: ({ s, sh }) => !!sh.calf && decent(s, sh, 0.05), hint: 'it is not always alone' },
   orca: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.06), hint: 'a family affair' },
+  narwhal: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.06), hint: 'a family affair' },
   dolphin: { test: ({ s, sh }) => count(s) >= 5 && decent(s, sh, 0.05), hint: 'the more the merrier' },
   manta: { test: ({ s, sh }) => (hasLM(sh, ['arch', 'bigreef']) || count(s) >= 2) && decent(s, sh, 0.1), hint: 'it loves the big architecture of the sea' },
+  seal: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'it is curious, and rarely alone' },
+  sealion: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.05), hint: 'playtime is better with friends' },
+  walrus: { test: ({ s, sh }) => decent(s, sh, count(s) >= 2 ? 0.07 : 0.22), hint: 'keep very still, and get close' },
 };
 const CLASS_RULES = {
   shark: { test: ({ s, sh, others }) => hunt(s, sh, others) || (decent(s, sh, 0.1) && count(s) >= 3), hint: 'dinner is served?' },

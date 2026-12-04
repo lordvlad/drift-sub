@@ -181,6 +181,15 @@ registerContent('de', 'fauna', {
     ],
     fun: 'Manche Orca-Populationen haben eigene Rufdialekte, die von der Mutter an das Kalb weitergegeben werden.',
   },
+  narwhal: {
+    name: 'Narwal', gender: 'm',
+    text: [
+      'Der Narwal ist ein mittelgroßer arktischer Wal, ohne Stoßzahn etwa 4 bis 5,5\u00a0Meter lang und ein enger Verwandter des Belugas. Sein Rücken ist grau und schwarz gefleckt, der Bauch hell, und ältere Tiere werden nach und nach fast weiß. Er hat keine Rückenflosse, nur einen niedrigen Kamm auf dem Rücken, der ihm hilft, unter das Meereis zu schlüpfen.',
+      'Der berühmte Stoßzahn ist in Wahrheit ein Zahn: Der linke obere Eckzahn wächst geradewegs durch die Lippe, windet sich linksdrehend und kann drei Meter lang werden. Die meisten Stoßzähne tragen Männchen, doch auch manche Weibchen bilden einen aus. Er ist von Millionen Nervenenden durchzogen und scheint als Sinnesorgan für das umgebende Wasser zu dienen; manchmal kreuzen Männchen ihre Stoßzähne, was wie Spiel oder Kräftemessen aussieht.',
+      'Narwale leben in kleinen Gruppen in den arktischen Meeren rund um Grönland, Kanada und Russland. Sie sind hervorragende Taucher, die tiefer als einen Kilometer hinabgehen, um Schwarzen Heilbutt, Polardorsch und Kalmare zu jagen, die sie im Ganzen einsaugen. Männchen ziehen oft in Junggesellengruppen umher, während die Weibchen in der Nähe ihrer Kälber bleiben.',
+    ],
+    fun: 'Jahrhundertelang wurden Narwal-Stoßzähne in Europa als Hörner von Einhörnern verkauft, und reiche Sammler zahlten dafür kleine Vermögen.',
+  },
   giantsquid: {
     name: 'Riesenkalmar', gender: 'm',
     text: [

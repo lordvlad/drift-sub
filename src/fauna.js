@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { mantaGeometry, orcaGeometry, dolphinGeometry } from './creatures.js';
+import { narwhalGeometry } from './models/narwhal.js';
 import { fishGeometry } from './models/fish.js';
 import { sharkGeometry } from './models/shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
 import { enableBend, bendInstance, resetBend } from './bend.js';
-import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
+import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -56,6 +57,7 @@ const ACTIVITY = {
   giantsquid: { night: 2.5, dawn: 1.2, morning: 0.5, day: 0.4, evening: 1.3 },
   dolphin:    { night: 0.3, dawn: 0.9, morning: 1.5, day: 1.3, evening: 1 },
   orca:       { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.2 },
+  narwhal:    { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.1 },
 };
 // share of the fish-school pool that is out and about (reef fish hide in the coral at night); squid come up at night
 const FISH_OUT = { night: 0.5, dawn: 0.8, morning: 1, day: 1, evening: 0.85 };
@@ -453,7 +455,7 @@ class Pod {
     const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
     const sp = pick(this.list, -g - 3);
     if (-g < sp.min + 3) { this.timer = R(6, 14); return; }
-    this.sp = sp; this.len = R(sp.len[0], sp.len[1]); this.n = Math.min(this.max, Math.floor(R(sp.pod[0], sp.pod[1] + 1)));
+    this.sp = sp; this.len = R(sp.len[0], sp.len[1]); const pod = o.pod || sp.pod; this.n = Math.min(this.max, Math.floor(R(pod[0], pod[1] + 1)));
     this.speed = R(o.speed[0], o.speed[1]); this.t = Math.random() * 50;
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g), pz);
     // head across the sub's path, passing at 20-50 m
@@ -542,6 +544,9 @@ export class Fauna {
     this.pods = [
       new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', bend: 1.3, shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
       new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: 1.6, shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
+      // narwhals: the males (with the tusk) travel in their own bachelor pods, females with calves and juveniles have none, so the two groups are two pods
+      new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', pod: [2, 5], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(150, 300), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
     ];
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));

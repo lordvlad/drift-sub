@@ -172,6 +172,15 @@ export const SHEETS = {
     ],
     fun: 'Some orca populations have their own dialects of calls that are passed from mother to calf.',
   },
+  narwhal: {
+    sci: 'Monodon monoceros', wiki: 'Narwhal',
+    text: [
+      'The narwhal is a medium-sized Arctic whale, about 4 to 5.5 metres long without its tusk, and a close relative of the beluga. Its back is mottled grey and black, its belly pale, and older animals slowly turn almost white. It has no dorsal fin, only a low ridge along the back, which helps it slip under sea ice.',
+      'The famous tusk is really a tooth: the upper left canine grows straight through the lip in a left-handed spiral and can reach three metres. Most tusks belong to males, though some females grow one too. It is packed with millions of nerve endings and seems to work as a sensor for the water around it, and males sometimes cross tusks in what looks like play or sparring.',
+      'Narwhals live in small pods in the Arctic seas around Greenland, Canada and Russia. They are superb divers, going deeper than a kilometre to hunt Greenland halibut, Arctic cod and squid, which they suck in whole. Males often travel together in bachelor groups, while females stay close to their calves.',
+    ],
+    fun: 'For centuries narwhal tusks were sold in Europe as the horns of unicorns, and wealthy collectors paid small fortunes for them.',
+  },
   giantsquid: {
     sci: 'Architeuthis dux', wiki: 'Giant squid',
     text: [

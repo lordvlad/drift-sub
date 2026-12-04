@@ -8,3 +8,4 @@ import './pursuit.js';
 import './jellies.js';
 import './dance.js';
 import './canyon.js';
+import './pinnipeds.js';
