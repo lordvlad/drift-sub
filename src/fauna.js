@@ -241,11 +241,20 @@ class Big {
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.speed = 0; this.active = false;
     this.timer = opts.firstDelay(); this.t = 0;
   }
+  /**
+   * A long body does not turn like a plank: the tail trails along the arc (sideways with the yaw rate, up / down with the pitch rate), lagging a
+   * little behind the head (creature shader uBend, enabled with mat.bend). `k` scales it, `cap` = [max sideways, max vertical] in body lengths.
+   */
+  bendBody(dt, spd, pitch0, k, cap) {
+    const sw = Math.max(1.2, spd) * 2, bu = this.mat.userData.u.uBend.value, e = 1 - Math.exp(-dt * 1.3), L = this.len || 1;
+    bu.x += (clamp(-this.yawRate * L / sw * k, -cap[0], cap[0]) - bu.x) * e;
+    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * k, -cap[1], cap[1]) - bu.y) * e;
+  }
   place() {
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.set(-this.pitch, this.yaw, this.roll);
   }
-  despawn() { this.active = false; this.mesh.visible = false; this.timer = this.opts.nextDelay(); this.fear = 0; this.v = undefined; }
+  despawn() { this.active = false; this.mesh.visible = false; this.timer = this.opts.nextDelay(); this.fear = 0; this.v = undefined; const u = this.mat.userData.u; if (u && u.uBend) u.uBend.value.set(0, 0); }
   bandY(y, ground, margin) { return bandY(this.sp, y, ground, margin); }
   /** smoothed fear of the sub; returns the bearing pointing away from it */
   scare(sub, dt, sens) {
@@ -269,7 +278,7 @@ class Big {
 class Shark extends Big {
   /** geos: { [species id]: geometry } — each species has its own markings */
   constructor(scene, geos) {
-    super(scene, Object.values(geos)[0], { mat: { amp: 0.075, freq: 5, wave: 5 }, firstDelay: () => R(6, 50), nextDelay: () => R(20, 80) });
+    super(scene, Object.values(geos)[0], { mat: { amp: 0.075, freq: 5, wave: 5, bend: true }, firstDelay: () => R(6, 50), nextDelay: () => R(20, 80) });
     this.geos = geos;
   }
   spawn(field, sub) {
@@ -303,7 +312,9 @@ class Shark extends Big {
     const wantY = this.bandY(Math.max(gA + 8 + Math.sin(t * 0.05) * 6, gA + 4), gA, 4);
     const dy = clamp((wantY - this.pos.y) * 0.2, -1.2, 2.5);
     const spd = swim(this, dt, this.speed, 9, 2.8, 3.2);   // reef sharks sprint to ~9 m/s over ~2-3 s, easing in
+    const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.4, 0.7) - this.pitch) * (1 - Math.exp(-dt * 1.6));
+    this.bendBody(dt, spd, pitch0, 1.4, [0.3, 0.2]);
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.groundGuard(field, this.len * 0.2 + 0.6);
@@ -318,7 +329,7 @@ class Shark extends Big {
 class Whale extends Big {
   constructor(scene, geos) {
     const geo = Object.values(geos)[0];
-    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 3, axis: [0, 1, 0] }, firstDelay: () => R(70, 140), nextDelay: () => R(200, 420) });
+    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 3, axis: [0, 1, 0], bend: true }, firstDelay: () => R(70, 140), nextDelay: () => R(200, 420) });
     this.geos = geos;
     this.calfMesh = new THREE.Mesh(geo, makeCreatureMaterial({ amp: 0.08, freq: 2.2, wave: 3, axis: [0, 1, 0] }));
     this.calfMesh.frustumCulled = false; this.calfMesh.visible = false; this.calfMesh.rotation.order = 'YXZ';
@@ -356,7 +367,9 @@ class Whale extends Big {
     const wantY = this.bandY(Math.max(gA + 14, this.pos.y + Math.sin(t * 0.08) * 2), gA, 12);
     const dy = clamp((wantY - this.pos.y) * 0.12, -0.8, 1.4);
     const spd = swim(this, dt, this.speed, this.speed * 1.4, 0.3, 0.2);   // whales cannot outrun the sub, they just lumber away
+    const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.2, 0.35) + Math.sin(t * 0.25) * 0.04 - this.pitch) * (1 - Math.exp(-dt * 0.9));
+    this.bendBody(dt, spd, pitch0, 2.4, [0.22, 0.14]);   // flukes swing wide of a slow turn
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.groundGuard(field, this.len * 0.18 + 1);
@@ -415,11 +428,7 @@ class Cruiser extends Big {
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
     this.groundGuard(field, L * o.clear + 0.6);
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
-    if (o.bend) {   // a long soft body does not turn like a plank: the tail and arms trail along the arc (sideways with the yaw rate, up / down with the pitch rate), lagging a little behind the head
-      const sw = Math.max(1.2, sp) * 2, bu = this.mat.userData.u.uBend.value, k = 1 - Math.exp(-dt * 1.3);
-      bu.x += (clamp(-this.yawRate * L / sw * o.bend, -0.45, 0.45) - bu.x) * k;
-      bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * o.bend, -0.28, 0.28) - bu.y) * k;
-    }
+    if (o.bend) this.bendBody(dt, sp, pitch0, o.bend, [0.45, 0.28]);   // soft body: the arms trail along turns and climbs
     this.place();
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 200) this.despawn();
   }
