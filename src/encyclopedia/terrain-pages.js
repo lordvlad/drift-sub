@@ -64,9 +64,9 @@ export const RULES = {
   maze: (s, b, c) => { const f = reefAround(c.game); return f && f.f.maze ? WHOLE : null; },
   // areas
   open: (s, b, c) => (b.open >= 0.55 && c.up >= 14 && c.depth > 12 ? WHOLE : null),
-  sandplain: (s, b, c) => (b.open >= 0.45 && c.up <= 9 && c.depth > 10 && (s.coral || 0) < 6 ? WHOLE : null),
+  sandplain: (s, b, c) => (b.open >= 0.45 && b.meadow < 0.3 && c.up <= 9 && c.depth > 10 && (s.coral || 0) < 6 ? WHOLE : null),
   reefflat: (s, b) => (b.reef >= 0.45 && b.bigreef < 0.3 && (s.coral || 0) >= 6 ? WHOLE : null),
-  meadow: (s, b, c) => ((s.weed || 0) >= 20 && c.game.field.weedAt(c.game.sub.pos.x, c.game.sub.pos.z) >= 0.55 ? WHOLE : null),
+  meadow: (s, b, c) => (c.up <= 15 && c.game.field.meadowAt(c.game.sub.pos.x, c.game.sub.pos.z) >= 0.3 ? WHOLE : lm(s, 'meadow', 70, 0.25) && WHOLE),
   deepdark: (s, b) => (b.deep >= 0.6 && s.depth >= 40 ? WHOLE : null),
   trenchfloor: (s, b) => (b.trench >= 0.5 && s.depth >= 40 ? lm(s, 'trench', 60) && WHOLE : null),
 };

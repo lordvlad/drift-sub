@@ -181,6 +181,15 @@ export const SHEETS = {
     ],
     fun: 'For centuries narwhal tusks were sold in Europe as the horns of unicorns, and wealthy collectors paid small fortunes for them.',
   },
+  beluga: {
+    sci: 'Delphinapterus leucas', wiki: 'Beluga whale',
+    text: [
+      'The beluga is a stocky Arctic whale, about 3.5 to 5 metres long, and the only whale that is white from head to tail. Calves are born dark grey and turn paler year after year, reaching their full white at around six to eight years old. It has no dorsal fin, only a tough ridge along the back, a small head with a big rounded forehead called the melon, a short beak and broad, paddle-shaped flippers.',
+      'Unlike most whales and dolphins, its neck vertebrae are not fused together, so a beluga can nod and turn its head freely, and it often does when something catches its interest. The melon is a pad of fatty tissue that focuses the clicks it uses for echolocation, and the whale can reshape it while it clicks. Belugas are among the most talkative of all whales, with whistles, chirps and squeals that earned them the nickname "canaries of the sea".',
+      'Belugas live in pods that range from a handful of animals to hundreds when they gather in river estuaries in summer, around the Arctic and sub-Arctic seas of Canada, Alaska, Greenland and Russia. They hunt fish, squid and crustaceans near the bottom, are slow, easygoing swimmers, and are famously curious about boats and divers.',
+    ],
+    fun: 'A beluga can mimic sounds: one captive whale learned to imitate human speech well enough that a diver thought someone had told him to get out of the water.',
+  },
   giantsquid: {
     sci: 'Architeuthis dux', wiki: 'Giant squid',
     text: [

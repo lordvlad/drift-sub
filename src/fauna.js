@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { mantaGeometry, orcaGeometry, dolphinGeometry } from './creatures.js';
 import { narwhalGeometry } from './models/narwhal.js';
+import { belugaGeometry, HEAD_PIVOT as BELUGA_NECK } from './models/beluga.js';
 import { fishGeometry } from './models/fish.js';
 import { sharkGeometry } from './models/shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
-import { enableBend, bendInstance, resetBend } from './bend.js';
-import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
+import { enableBend, enableHead, bendInstance, resetBend } from './bend.js';
+import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -58,6 +59,7 @@ const ACTIVITY = {
   dolphin:    { night: 0.3, dawn: 0.9, morning: 1.5, day: 1.3, evening: 1 },
   orca:       { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.2 },
   narwhal:    { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.1 },
+  beluga:     { night: 0.7, dawn: 1.1, morning: 1.1, day: 1, evening: 1.1 },
 };
 // share of the fish-school pool that is out and about (reef fish hide in the coral at night); squid come up at night
 const FISH_OUT = { night: 0.5, dawn: 0.8, morning: 1, day: 1, evening: 0.85 };
@@ -442,13 +444,14 @@ const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.E
 class Pod {
   constructor(scene, geo, list, max, o) {
     this.list = list; this.o = o; this.max = max;
-    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 3, axis: [0, 1, 0], bend: true });
+    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 3, axis: [0, 1, 0], bend: true, head: o.head ? { pivot: o.head.pivot, from: o.head.from, to: o.head.to } : null });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, max); this.mesh.frustumCulled = false; this.mesh.count = 0; enableBend(this.mesh, max);
+    if (o.head) { enableHead(this.mesh, max); this.HD = new Float32Array(max * 2); }   // curious pods: per-member head yaw / pitch toward the sub
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);
     this.P = new Float32Array(max * 3); this.OFF = new Float32Array(max * 3); this.PH = new Float32Array(max); this.SC = new Float32Array(max);
     this.YAW = new Float32Array(max); this.PIT = new Float32Array(max);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.yawRate = 0; this.t = 0; this.n = 0;
-    this.active = false; this.timer = o.first(); this.fear = 0;
+    this.active = false; this.timer = o.first(); this.fear = 0; this.cur = 0; this.orb = 1;
   }
   spawn(field, sub) {
     const o = this.o, a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.8, 1.8), d = R(110, 140);
@@ -469,9 +472,10 @@ class Pod {
       this.P[i * 3] = this.pos.x; this.P[i * 3 + 1] = this.pos.y; this.P[i * 3 + 2] = this.pos.z;
       this.YAW[i] = this.yaw; this.PIT[i] = 0;
       c.setHSL(o.hue + R(-0.03, 0.03), o.sat, 0.5).lerp(new THREE.Color(1, 1, 1), 1 - o.sat).multiplyScalar(R(0.9, 1.06));
+      if (o.calf && this.SC[i] < this.len * 0.7) c.multiplyScalar(o.calf);   // calves are darker (belugas are born grey)
       this.mesh.setColorAt(i, c);
     }
-    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
+    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cur = 0; this.orb = Math.random() < 0.5 ? 1 : -1; if (this.HD) this.HD.fill(0);
     this.fq = o.beat[0] + this.speed * o.beat[1]; this.mat.userData.u.uFreq.value = this.fq;
   }
   bandY(y, ground) { return bandY(this.sp, y, ground, this.len * 0.5 + 1.5); }
@@ -481,7 +485,17 @@ class Pod {
     this.fear += (f - this.fear) * (1 - Math.exp(-dt * (f > this.fear ? 3 : 0.4)));
     const away = Math.atan2(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
     // the pod swings away in a wide arc: turn rate capped (o.turn rad/s) and eased in with a limited turn acceleration
-    const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2, -o.turn, o.turn);
+    // curious pods (o.curious): when the sub is slow and near they turn toward it, slow down and circle it at o.curious.hold metres instead of keeping their course
+    const cu = o.curious; let steer = 0, cruise = this.speed;
+    if (cu) {
+      const dx = sub.pos.x - this.pos.x, dz = sub.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
+      const want = this.fear < 0.15 ? clamp((cu.speed - sub.speed) / (cu.speed * 0.5), 0, 1) * clamp((cu.range - dist) / 25, 0, 1) : 0;
+      this.cur += (want - this.cur) * (1 - Math.exp(-dt * (want > this.cur ? 0.35 : 1.2)));
+      const aim = Math.atan2(dx, dz) + (dist < cu.hold ? this.orb * 1.75 : 0);
+      steer = clamp(angDiff(this.yaw, aim), -1, 1) * this.cur * 1.1;
+      cruise = this.speed * (1 - 0.5 * this.cur * (1 - clamp((dist - cu.hold) / 40, 0, 1)));
+    }
+    const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2 + steer, -o.turn, o.turn);
     this.yawRate += clamp((target - this.yawRate) * (1 - Math.exp(-dt * (0.5 + this.fear * 0.8))), -o.yawAcc * dt, o.yawAcc * dt);
     const lx = this.pos.x, ly = this.pos.y, lz = this.pos.z;
     this.yaw += this.yawRate * dt;
@@ -490,7 +504,7 @@ class Pod {
     for (const k of [1, 2, 4, 6]) gA = Math.max(gA, field.heightAt(this.pos.x + ax * L * k, this.pos.z + az * L * k));
     const wantY = this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06)), gA + L * 0.8), gA);
     const dy = clamp((wantY - this.pos.y) * 0.2, -1.2, 2.2);
-    const spd = swim(this, dt, this.speed, o.burst, o.acc, o.jerk);
+    const spd = swim(this, dt, cruise, o.burst, o.acc, o.jerk);
     this.fq = easeTo(this.fq, Math.min(o.beat[2], o.beat[0] + spd * o.beat[1]), dt, 1.2);   // tail beat eased: no sudden changes in rhythm
     this.mat.userData.u.uFreq.value = this.fq;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.35, 0.55) - this.pitch) * (1 - Math.exp(-dt * 1.0));
@@ -520,9 +534,20 @@ class Pod {
       bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend, [0.28, 0.18]);   // members arc through turns like the leader
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.HD) {   // heads turn toward the sub (not past the shoulder: a sub behind the member leaves the head straight) and ease back when the curiosity fades
+      const hd = o.head, hdA = this.mesh.geometry.attributes.aHead, kk = 1 - Math.exp(-dt * 2.5);
+      for (let i = 0; i < this.n; i++) {
+        const j = i * 3, dx = sub.pos.x - this.P[j], dy = sub.pos.y - this.P[j + 1], dz = sub.pos.z - this.P[j + 2], hz = Math.hypot(dx, dz), d = Math.hypot(hz, dy);
+        const rel = angDiff(this.YAW[i], Math.atan2(dx, dz)), reach = this.cur * clamp((hd.range - d) / 15, 0, 1) * (1 - clamp((Math.abs(rel) - 1.5) / 0.9, 0, 1));
+        const wy = clamp(rel, -hd.yaw, hd.yaw) * reach, wp = clamp(Math.atan2(dy, hz) - this.PIT[i], -hd.pitch, hd.pitch) * reach;
+        this.HD[i * 2] += (wy - this.HD[i * 2]) * kk; this.HD[i * 2 + 1] += (wp - this.HD[i * 2 + 1]) * kk;
+        hdA.array[i * 2] = this.HD[i * 2]; hdA.array[i * 2 + 1] = this.HD[i * 2 + 1];
+      }
+      hdA.needsUpdate = true;
+    }
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 220) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.v = undefined; resetBend(this.mesh); }
+  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; resetBend(this.mesh); if (this.HD) this.HD.fill(0); }
 }
 
 export class Fauna {
@@ -547,6 +572,9 @@ export class Fauna {
       // narwhals: the males (with the tusk) travel in their own bachelor pods, females with calves and juveniles have none, so the two groups are two pods
       new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
       new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', pod: [2, 5], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(150, 300), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      // belugas: curious and gregarious: a slow sub draws the pod in, they circle it and turn their heads (flexible neck) toward it
+      new Pod(scene, belugaGeometry(), BELUGAS, 8, { kind: 'beluga', pod: [3, 8], bend: 1.3, shy: 0.35, burst: 8.5, acc: 1.8, jerk: 1.5, turn: 0.55, yawAcc: 0.34, beat: [1.2, 0.28, 3.8], first: () => R(80, 200), next: () => R(220, 480), speed: [2, 3], alt: [4, 24], bob: 0.6, hue: 0.6, sat: 0.04, calf: 0.72,
+        curious: { speed: 2.2, range: 90, hold: 14 }, head: { pivot: BELUGA_NECK, from: 0.29, to: 0.37, yaw: 1.0, pitch: 0.45, range: 60 } }),
     ];
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));

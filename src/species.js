@@ -78,12 +78,15 @@ export const ORCAS = [
 export const NARWHALS = [
   { id: 'narwhal', name: 'Narwhal', min: 5, max: 60, value: 320, len: [4, 5.5], pod: [2, 5], weight: 1, rare: true },
 ];
+export const BELUGAS = [
+  { id: 'beluga', name: 'Beluga', min: 2, max: 40, value: 300, len: [3.5, 5], pod: [3, 8], weight: 1, rare: true },
+];
 export const DOLPHINS = [
   { id: 'dolphin', name: 'Bottlenose dolphin', min: 1, max: 25, value: 120, len: [2.2, 3], pod: [3, 9], weight: 1 },
 ];
 
 /** Bestiary page order (page number = index + 1). */
-export const BESTIARY = [...FISH, ...SQUID, ...SHARKS, ...MANTAS, ...DOLPHINS, ...ORCAS, ...NARWHALS, ...GIANT_SQUID, ...WHALES];
+export const BESTIARY = [...FISH, ...SQUID, ...SHARKS, ...MANTAS, ...DOLPHINS, ...ORCAS, ...NARWHALS, ...BELUGAS, ...GIANT_SQUID, ...WHALES];
 
 /** Plug-in species (places, deep sea, ...): appended to the bestiary at import time, so import the registering module before the Bestiary is constructed. */
 export function registerSpecies(list) { for (const sp of list) if (!BESTIARY.some((b) => b.id === sp.id)) BESTIARY.push(sp); }

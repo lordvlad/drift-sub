@@ -362,6 +362,32 @@ function eelgrass(rng) {
   return b.finish();
 }
 
+/** Lawn tufts of the seagrass meadows (T.meadow): n, blade length range, spread of the blade roots, half-width of a blade, all in metres at unit scale */
+const MEADOW_TUFTS = [
+  { n: 13, l0: 0.30, l1: 0.50, spread: 0.30, w: 0.060 },   // short and dense (Zostera noltii)
+  { n: 11, l0: 0.45, l1: 0.80, spread: 0.34, w: 0.066 },   // tall (Posidonia)
+  { n: 12, l0: 0.35, l1: 0.65, spread: 0.32, w: 0.062 },
+  { n: 10, l0: 0.30, l1: 0.60, spread: 0.28, w: 0.078 },   // broad straps
+  { n: 13, l0: 0.40, l1: 0.70, spread: 0.36, w: 0.060 },
+];
+/**
+ * Posidonia / Zostera lawn tuft: n strap blades 0.3-0.8 m long that lean outward and curve over, each a bent quad plus a pointed tip (3 triangles, so a tuft is 27-39).
+ * Dark base to bright tip; the sway grows towards the tip. Meant to be placed by the thousand: terrain decor tiles a meadow with them (landmarks.js).
+ */
+function meadowTuft(rng, cfg) {
+  const b = new Builder(), vs = [], tris = [];
+  for (let i = 0; i < cfg.n; i++) {
+    const a = rng() * 6.28, d = Math.sqrt(rng()) * cfg.spread, p0 = gl(rng, 0.2, 0.55);
+    const F = path({ x: Math.cos(a) * d, z: Math.sin(a) * d, az: a + gl(rng, -0.7, 0.7), L: gl(rng, cfg.l0, cfg.l1), segs: 2, p0, p1: p0 + gl(rng, 0.3, 0.9), pw: 1.2, tw: gl(rng, -0.5, 0.5) });
+    const w = cfg.w * gl(rng, 0.8, 1.2), bright = gl(rng, -0.06, 0.06), o = vs.length;
+    const edge = (p, k, l, s) => [V(p.x - p.wx * w * k, p.y - p.wy * w * k, p.z - p.wz * w * k, l, s), V(p.x + p.wx * w * k, p.y + p.wy * w * k, p.z + p.wz * w * k, l, s)];
+    vs.push(...edge(F[0], 0.8, 0.5 + bright, 0), ...edge(F[1], 1, 0.74 + bright + (rng() < 0.3 ? 0.12 : 0), 0.05), V(F[2].x, F[2].y, F[2].z, 1.0 + bright, 0.15));
+    tris.push([o, o + 1, o + 3], [o, o + 3, o + 2], [o + 2, o + 3, o + 4]);
+  }
+  emit(b, vs, tris, false);
+  return b.finish();
+}
+
 /** Macrocystis: 3-5 stipes from a holdfast, each carrying alternating wrinkled blades on tiny gas bladders, blades splayed flat at the surface canopy */
 function kelp(rng, ns) {
   const b = new Builder(), vs = [], tris = [], nodes = ns === 5 ? 5 : ns === 4 ? 7 : 9, H = 8.6, cur = rng() * 6.28;
@@ -421,6 +447,9 @@ export function buildTemplates(seed = 4242) {
   T.flora[FK.seagrass] = [0, 1, 2, 3, 4, 5].map(() => fit(seagrass(rng), sz('seagrass'), rng));
   T.flora[FK.eelgrass] = [0, 1, 2, 3, 4].map(() => fit(eelgrass(rng), sz('eelgrass'), rng));
   T.flora[FK['giant-kelp']] = [3, 4, 5, 4].map((ns) => fit(kelp(rng, ns), sz('giant-kelp'), rng));
+  const mrng = mulberry32(seed + 77);   // its own stream: the other templates stay exactly as they were
+  T.meadow = MEADOW_TUFTS.map((cfg) => meadowTuft(mrng, cfg));
+  for (const t of T.meadow) t.small = true;   // the lawn is left out of far chunks like every small plant (Out.place)
   return T;
 }
 /** template variant from an already drawn random number u in [0, 1) (lets callers draw it where the rng sequence expects it) */

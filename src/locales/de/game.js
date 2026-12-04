@@ -124,6 +124,7 @@ registerStrings('de', {
   'magma rift': 'Magmaspalte',
   'volcano': 'Vulkan',
   'big reef': 'Großriff',
+  'seagrass meadow': 'Seegraswiese',
   'wreck': 'Wrack',
   'rock arch': 'Felsbogen',
   'cave': 'Höhle',

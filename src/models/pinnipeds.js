@@ -198,3 +198,5 @@ export function walrusGeometry({ rings = 52, sides = 26 } = {}) {
   parts.push(...mirrored([hind]));
   return merged(parts);
 }
+
+export { surfaceTools, pfin, merged, mirrored, blotch, eyes };   // shared with the dugong model (src/models/dugong.js)

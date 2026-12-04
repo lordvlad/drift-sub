@@ -411,4 +411,41 @@ function canyon(f, c, rng) {
   }
 }
 
-const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, ...rockDecor(LT) };
+// ------------------------------------------------------------------------------------------------------------ seagrass meadow
+const MEADOW_G = 64 / 44;                  // lawn grid: one jittered tuft per cell (the chunk is 64 m, so the grid tiles chunks without a seam)
+const MEADOW_TINTS = [0x4fb04e, 0x68bd47, 0x3fa066, 0x82c44a];   // Posidonia dark, Zostera bright
+let _mt = null;
+const meadowTints = () => _mt || (_mt = MEADOW_TINTS.map((hex) => [-0.14, -0.05, 0.04, 0.13].map((j) => new THREE.Color(hex).multiplyScalar(1 + j))));
+const UPN = [0, 1, 0];
+/**
+ * Lawn of dense short seagrass tufts (T.meadow, 27-39 triangles each) on a jittered grid, thinned by the meadow's density (outline x sand clearings). Every cell draws its own
+ * random numbers (hash of the global cell), so a chunk's lawn never depends on which chunk is built first and far chunks (no `small` templates) keep identical flora records:
+ * one tuft in ten is recorded as seagrass for the encyclopedia and the weed count. The ground comes from a 3.2 m height grid (bilinear) and the tufts stand upright, which keeps
+ * the build cheap: a chunk full of lawn is about 2000 tufts.
+ */
+const MEADOW_GN = 21;                      // height samples per chunk side (3.2 m apart)
+function meadow(f, c) {
+  const { field, T, out, weeds, x0, z0 } = c, places = field.places, tints = meadowTints(), n = Math.round(c.CS / MEADOW_G), reach = f.r * 1.35, gs = c.CS / (MEADOW_GN - 1);
+  let hg = null, st = 0;
+  const rnd = () => { st = (st + 0x6d2b79f5) | 0; let t = Math.imul(st ^ (st >>> 15), 1 | st); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };   // mulberry32 re-seeded per cell without allocating
+  const groundAt = (x, z) => {
+    if (!hg) { hg = new Float32Array(MEADOW_GN * MEADOW_GN); for (let a = 0; a < MEADOW_GN; a++) for (let b = 0; b < MEADOW_GN; b++) hg[a * MEADOW_GN + b] = field.heightAt(x0 + b * gs, z0 + a * gs); }
+    const fx = (x - x0) / gs, fz = (z - z0) / gs, i = Math.min(MEADOW_GN - 2, fx | 0), j = Math.min(MEADOW_GN - 2, fz | 0), u = fx - i, v = fz - j, o = j * MEADOW_GN + i;
+    return (hg[o] * (1 - u) + hg[o + 1] * u) * (1 - v) + (hg[o + MEADOW_GN] * (1 - u) + hg[o + MEADOW_GN + 1] * u) * v;
+  };
+  const gx = Math.round(x0 / MEADOW_G), gz = Math.round(z0 / MEADOW_G);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const rec = (i * 7 + j) % 10 === 0;
+    if (out.far && !rec) continue;
+    st = hash2(gx + i, gz + j, f.id);
+    const x = x0 + (i + rnd()) * MEADOW_G, z = z0 + (j + rnd()) * MEADOW_G, u = rnd();
+    if ((x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > reach * reach) continue;
+    const dens = places.meadowDensity(f, x, z);
+    if (u > dens * 1.5) continue;
+    const y = groundAt(x, z), s = 1.2 + rnd() * 0.4, sy = 0.9 + rnd() * 0.2, patch = nz(x * 0.045, z * 0.045) * 0.5 + 0.5;
+    out.place(variant(T.meadow, rnd()), x, y - 0.03, z, rnd() * 6.283, s, sy, s, UPN, 0.05, tints[Math.min(3, Math.floor(patch * 4))][Math.floor(rnd() * 4)]);
+    if (rec) { weeds.push(x, y, z, 0.5 * sy); c.addFlora(FK.seagrass, x, y, z, 0.4 * sy); }
+  }
+}
+
+const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, meadow, ...rockDecor(LT) };

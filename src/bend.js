@@ -20,6 +20,12 @@ export function enableBend(mesh, cap) {
   mesh.userData.bend = { prev: new Float32Array(cap * 5), have: new Uint8Array(cap), t: new Float32Array(cap), cap };
 }
 
+/** Per-instance head turn for materials built with makeCreatureMaterial({ head }): vec2 attribute `aHead` (yaw, pitch in radians, 0 = looking straight ahead). Call after enableBend (which gives the mesh its own geometry copy); write mesh.geometry.attributes.aHead.array[i * 2 ...] and set needsUpdate. */
+export function enableHead(mesh, cap) {
+  const attr = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); attr.setUsage(THREE.DynamicDrawUsage);
+  mesh.geometry.setAttribute('aHead', attr);
+}
+
 export function bendInstance(mesh, i, x, y, z, yaw, pitch, len, k, cap = [0.3, 0.2]) {
   const st = mesh.userData.bend; if (!st) return;
   const a = mesh.geometry.attributes.aBend, p = st.prev, o = i * 5, now = shared.uTime.value, dt = now - st.t[i];
@@ -38,4 +44,5 @@ export function bendInstance(mesh, i, x, y, z, yaw, pitch, len, k, cap = [0.3, 0
 export function resetBend(mesh) {
   const st = mesh.userData.bend; if (!st) return;
   st.have.fill(0); mesh.geometry.attributes.aBend.array.fill(0); mesh.geometry.attributes.aBend.needsUpdate = true;
+  const h = mesh.geometry.attributes.aHead; if (h) { h.array.fill(0); h.needsUpdate = true; }
 }

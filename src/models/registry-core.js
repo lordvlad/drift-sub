@@ -7,6 +7,7 @@ import { fishGeometry } from './fish.js';
 import { sharkGeometry } from './shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './whale.js';
 import { narwhalGeometry } from './narwhal.js';
+import { belugaGeometry } from './beluga.js';
 import { squidGeometry, giantSquidGeometry } from './squid.js';
 import { FISH, SQUID, SHARKS, MANTAS, WHALES, GIANT_SQUID } from '../species.js';
 
@@ -35,4 +36,5 @@ for (const sp of GIANT_SQUID) registerModel(sp.id, { tint: body(sp), geometry: g
 registerModel('dolphin', { kind: 'school-member', tint: new THREE.Color().setHSL(0.58, 0.12, 0.5).lerp(new THREE.Color(1, 1, 1), 0.88), geometry: dolphinGeometry });
 registerModel('orca', { tint: new THREE.Color().setHSL(0.6, 0.04, 0.5).lerp(new THREE.Color(1, 1, 1), 0.96), geometry: orcaGeometry });
 registerModel('narwhal', { tint: new THREE.Color().setHSL(0.6, 0.04, 0.5).lerp(new THREE.Color(1, 1, 1), 0.96), geometry: () => narwhalGeometry({ tusk: true }) });
+registerModel('beluga', { tint: new THREE.Color().setHSL(0.6, 0.04, 0.5).lerp(new THREE.Color(1, 1, 1), 0.96), geometry: belugaGeometry });
 for (const sp of WHALES) registerModel(sp.id, { tint: body(sp), geometry: sp.id === 'blue' ? blueWhaleGeometry : humpbackGeometry });

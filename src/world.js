@@ -51,7 +51,7 @@ export function createField(seed) {
   /** biome weights 0..1: { reef, bigreef, open, deep, vent, magma, cave, trench, wreck } */
   function biomeAt(x, z, out) {
     const w = out || {};
-    w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0;
+    w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0; w.meadow = 0;
     B.weights(x, z, w);
     const h = heightAt(x, z);
     w.reef = reefAt(x, z);
@@ -62,6 +62,8 @@ export function createField(seed) {
 
   const field = {
     heightAt, normalAt, reefAt, rockAt, weedAt, reefBase, clearAt: (x, z) => B.clear(x, z), noise: n1, biomeAt, seed,
+    /** seagrass meadow density 0..1 at (x, z) (0 outside every 'meadow' place; patchy inside) */
+    meadowAt: (x, z) => B.meadowAt(x, z),
     get profile() { return P.name; },
     /** switch to a submarine kind's world; returns true if it changed (callers rebuild nearby terrain) */
     setProfile(kind) { const ch = B.setProfile(kind); P = B.profile; return ch; },

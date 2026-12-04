@@ -358,7 +358,7 @@ export const TERRAIN_ENTRIES = [
   { id: 'sandplain', group: 'Areas', name: 'Sandy Plains',
     hint: 'Low swells of pale sand and very little life. Quiet and open.', depth: [10, 60],
     facts: [['Depth', '10–60 m'], ['Found by', 'Any sub'], ['Hazard', 'none']],
-    criterion: 'open biome ≥ 0.45, camera ≤ 9 m above the seabed, deeper than 10 m, fewer than 6 corals in frame',
+    criterion: 'open biome ≥ 0.45, seagrass meadow < 0.3, camera ≤ 9 m above the seabed, deeper than 10 m, fewer than 6 corals in frame',
     sheet: {
       text: [
         'Much of the sea floor is not reef or rock but plain sand and mud. These broad plains can look empty at first, yet they are full of life that has learned to hide. Many animals bury themselves, and the surface is shaped into ripples by currents and waves.',
@@ -386,14 +386,14 @@ export const TERRAIN_ENTRIES = [
     } },
 
   { id: 'meadow', group: 'Areas', name: 'Seagrass Meadow',
-    hint: 'A thick green lawn swaying under the water. Soft, grassy and busy.', depth: [8, 40],
-    facts: [['Depth', '8–40 m'], ['Found by', 'Lemon or Manta sub'], ['Hazard', 'none']],
-    criterion: '≥ 20 seaweed plants in frame, over a thick weed bed (weed density ≥ 0.55 at the camera)',
+    hint: 'A thick green lawn swaying under the water. Soft, grassy and busy.', depth: [8, 20],
+    facts: [['Depth', '8–20 m'], ['Found by', 'Lemon or Manta sub'], ['Hazard', 'none']],
+    criterion: 'inside a seagrass meadow place (seagrass density ≥ 0.3 at the camera, within 15 m of the seabed), or a meadow landmark within 70 m filling ≥ 25 % of the frame',
     sheet: {
       text: [
         'Seagrasses are flowering plants that have returned to the sea. They have roots, leaves, flowers and seeds, and they grow in shallow, sunlit water in great meadows, mostly on sand or mud. They are not the same as seaweeds, which are algae.',
         'Meadows are some of the most useful habitats in the ocean. They are thought to be important nurseries for young fish, and they feed turtles, manatees and dugongs. The roots hold the sand in place and the leaves slow the water, which keeps it clearer. Seagrass beds also store carbon in the mud below them.',
-        'In Drift a seagrass meadow is a thick lawn of seagrass and weed. The Lemon and Manta subs find them often. Move slowly over the meadow, and watch for small fish that hide among the blades.',
+        'In Drift a seagrass meadow is a ragged lawn of short green blades on a shallow sandy shoal, 8–20 m deep, with bare sand clearings in between. The Lemon and Manta subs find them most often. Move slowly over the meadow, and watch for small fish that hide among the blades.',
       ],
       fun: 'Some seagrass meadows are thought to be thousands of years old, because a single plant can spread slowly into a huge colony.',
       wiki: 'Seagrass',

@@ -43,6 +43,9 @@ const RATES = {
   seamount:[0.3, 0.25, 1.7, 0.7],
 };
 Object.assign(RATES, ROCK_RATES);   // rare rock formations (stacks, blue holes, bridges, basalt, mushroom rocks, terraces)
+// Seagrass meadows: appended after every other type so each older type keeps its own per-type rng stream (see rawFeatures) and every other place stays bit-identical.
+// Sites need shallow, gentle, sandy seabed (about 4 % of the world is shallower than 22 m), so the roll is high; the shallow-site search filters it down.
+RATES.meadow = [2.2, 3.0, 5.5, 7.0];
 
 // ---- polylines --------------------------------------------------------------------------------------------------
 function makeLine(pts) {
@@ -342,6 +345,21 @@ export function createBiomes(seed, base) {
       }
       return { x: s[0], z: s[1], r, R: r * 1.25 + 8, sp };
     },
+    // seagrass meadow: a ragged lawn on a shallow sandy shoal (shape / density: meadowShape, decor: landmarks.js). The ordinary seabed is almost never shallower than 23 m, so the
+    // meadow raises its own gently undulating shoal to dm (9-19 m deep) from the shallowest, gentlest, sandiest ground around, over a skirt S metres wide (slopes stay near 1:4).
+    meadow(rng, ix, iz) {
+      const r = 25 + rng() * 35, o = rng() * 90;
+      const s = site(rng, ix, iz, (x, z) => {
+        const c = depthAt(x, z), rk = base.rock(x, z);
+        if (c < 11 || c > 46 || rk > 0.45) return -1;
+        let lo = c, hi = c;
+        for (let k = 0; k < 8; k++) { const d = depthAt(x + Math.cos(k * 0.7854) * r * 0.9, z + Math.sin(k * 0.7854) * r * 0.9); if (d < lo) lo = d; if (d > hi) hi = d; }
+        return lo < 8 || hi - lo > 14 ? -1 : 4 - c / 15 - (hi - lo) * 0.1 - rk;
+      }, 24);
+      if (!s) return null;
+      const c0 = avgDepth(s[0], s[1], r * 0.6), dm = Math.max(9 + rng() * 10, c0 - 28), S = Math.max(20, (c0 - dm) * 4.5);
+      return { x: s[0], z: s[1], r, R: r * 1.25 + S + 4, o, dm, S };
+    },
   };
 
   /** cave / arch / wreck: structures with a local frame (assembly), standing on a flat pad */
@@ -424,6 +442,22 @@ export function createBiomes(seed, base) {
     }
     return best;
   }
+  /**
+   * A meadow never overlaps another place: it gives way to any non-line place whose disc comes within 0.9 * (r + r) + 8 (the same test rawFeatures applies inside one cell, here
+   * across cell borders), to a line place (canyon, trench, drop-off, seamount) whose carve / shelf comes within its rim (so the ground it eases is never a canyon bank), and to an
+   * overlapping meadow with a smaller id. Built from raw lists only, like the run canyon test below.
+   */
+  function meadowGivesWay(f, ix, iz) {
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const g of rawFeatures(ix + dx, iz + dz)) {
+      if (g === f) continue;
+      if (g.type === 'meadow') { if (g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < (f.r + g.r) + 16) return true; continue; }
+      if (isLine[g.type]) {
+        const reach = (g.hw ? g.hw * 3 + 12 : g.lat || 24) + f.R;
+        if (Math.hypot(f.x - g.x, f.z - g.z) < g.r + reach && distToLine(g.line.pts, f.x, f.z) < reach) return true;
+      } else if (Math.hypot(f.x - g.x, f.z - g.z) < (g.r + f.r) * 0.9 + 8 + f.S * 0.5) return true;   // half the skirt counts: the shoal rises under it
+    }
+    return false;
+  }
   function cellFeatures(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
@@ -455,6 +489,7 @@ export function createBiomes(seed, base) {
         }
         if (drop) continue;
       }
+      if (f.type === 'meadow' && meadowGivesWay(f, ix, iz)) continue;
       list.push(f);
     }
     if (cells.size > 400) cells.clear();
@@ -506,6 +541,24 @@ export function createBiomes(seed, base) {
     RU = d / rho; RW = 1 - sstep(0.8, 1.16, RU);
     RLAG = f.lagoon ? 1 - sstep(0.22, 0.42, RU) : 0;
     return RW;
+  }
+  let MR = 0;  // meadow scratch: radius of the ragged rim in the direction of the last query
+  /** metres from the meadow's ragged rim at (x, z): negative inside, positive outside. Writes MR. */
+  function meadowEdge(f, x, z) {
+    const dx = x - f.x, dz = z - f.z, th = Math.atan2(dz, dx);
+    MR = f.r * (1 + 0.22 * N.n2(Math.cos(th) * 1.3 + f.o, Math.sin(th) * 1.3 - f.o));
+    return Math.sqrt(dx * dx + dz * dz) - MR;
+  }
+  /** soft outline of a meadow's lawn: 1 inside, falling to 0 across the rim */
+  function meadowShape(f, x, z) {
+    if (Math.hypot(x - f.x, z - f.z) >= f.R) return 0;
+    const e = meadowEdge(f, x, z);
+    return 1 - sstep(-0.25 * MR, 0.1 * MR, e);
+  }
+  /** blade density 0..1 of one meadow: the outline times sand clearings (never fully bare: 0.4 at the thinnest) */
+  function meadowDensity(f, x, z) {
+    const w = meadowShape(f, x, z);
+    return w <= 0 ? 0 : w * (0.4 + 0.6 * sstep(-0.6, 0.05, N.n3(x * 0.07 + f.o, z * 0.07 - f.o)));
   }
   function volcanoD(f, x, z) { // elliptical radial distance
     const dx = x - f.x, dz = z - f.z, c = Math.cos(f.ea), s = Math.sin(f.ea), a = dx * c + dz * s, b = -dx * s + dz * c;
@@ -589,6 +642,13 @@ export function createBiomes(seed, base) {
         const d = Math.hypot(x - f.x, z - f.z);
         return d >= f.R ? h : h + 1.2 * (1 - sstep(0, f.r * 1.1, d)) * (0.5 + N.n1(x * 0.05, z * 0.05));
       }
+      case 'meadow': {   // the shoal: sand at depth dm with a few metres of gentle undulation, eased into the ordinary seabed over the skirt S beyond the ragged rim
+        if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
+        const w = 1 - sstep(0, f.S, meadowEdge(f, x, z));
+        if (w <= 0) return h;
+        const ht = -f.dm + 1.3 * N.n2(x * 0.03 + f.o, z * 0.03 - f.o) + 0.45 * N.n1(x * 0.09 + f.o, z * 0.09) + 0.12 * N.n3(x * 0.25 + f.o, z * 0.25 - f.o);   // swell, dune and ripple
+        return h + (ht - h) * w;
+      }
     }
     return RK.types.has(f.type) ? RK.shapeH(f, x, z, h) : h;
   }
@@ -640,6 +700,7 @@ export function createBiomes(seed, base) {
       case 'wreck': { const k = 1 - sstep(8, 30, Math.hypot(x - f.x, z - f.z)); if (k > w.wreck) w.wreck = k; break; }
       case 'trench': { if (Math.hypot(x - f.x, z - f.z) >= f.R) break; lineDist(f.line, x, z); const k = (1 - sstep(f.hw * 0.7, f.hw * 1.4, LD)) * taper(LT, 0.2); if (k > w.trench) w.trench = k; break; }
       case 'dropoff': { if (Math.hypot(x - f.x, z - f.z) >= f.R) break; lineDist(f.line, x, z); const k = (1 - sstep(f.wd * 0.8, f.wd * 3, LD)) * taper(LT, 0.14); if (k > w.trench) w.trench = k; break; }
+      case 'meadow': { const k = meadowDensity(f, x, z); if (k > w.meadow) w.meadow = k; break; }
     }
     if (RK.types.has(f.type)) RK.biomeK(f, x, z, w);
   }
@@ -684,6 +745,7 @@ export function createBiomes(seed, base) {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return;
         lineDist(f.line, x, z); mixTint(o, 0.45 * taper(LT, 0.2) * (1 - sstep(f.hw * 0.7, f.hw * 1.1, LD)), 0.3, 0.32, 0.36); break;
       }
+      case 'meadow': mixTint(o, 0.55 * meadowDensity(f, x, z), 0.46, 0.5, 0.3); break;   // sand darkened and greened under the blades
     }
     if (RK.types.has(f.type)) RK.shapeSurface(f, x, z, o);
   }
@@ -714,16 +776,19 @@ export function createBiomes(seed, base) {
     // wreck pads are applied last so a neighbouring trench / drop-off cannot carve the seabed out from under the hull
     height(x, z, h) {
       const L = near(x, z);
-      for (let i = 0; i < L.length; i++) if (L[i].type !== 'wreck') h = shapeH(L[i], x, z, h);
+      for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') h = shapeH(L[i], x, z, h);   // the shoal is laid first: every other place shapes the ground on top of it
+      for (let i = 0; i < L.length; i++) if (L[i].type !== 'wreck' && L[i].type !== 'meadow') h = shapeH(L[i], x, z, h);
       for (let i = 0; i < L.length; i++) if (L[i].type === 'wreck') h = shapeH(L[i], x, z, h);
       for (let i = 0; i < L.length; i++) if (L[i].run) h = runCarve(L[i], x, z, h);   // run canyons win over pads, seamounts, ... that would fill them
       return h;
     },
-    rock(x, z, r) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else { const k = rockK(f, x, z); if (k > r) r = k; } } return r; },
+    rock(x, z, r) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else if (f.type === 'meadow') { r *= 1 - meadowShape(f, x, z) * 0.95; } else { const k = rockK(f, x, z); if (k > r) r = k; } } return r; },
     reef(x, z, r) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { const k = reefW(f, x, z); if (k > r) r = k; } } return r; },
     weights(x, z, w) { const L = near(x, z); for (let i = 0; i < L.length; i++) biomeK(L[i], x, z, w); return w; },
     surface(x, z, o) { o.k = 0; o.glow = 0; const L = near(x, z); for (let i = 0; i < L.length; i++) shapeSurface(L[i], x, z, o); return o; },
-    pubOf, toLocal, orientedW, volcanoD, rocks: RK,
+    pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity,
+    /** seagrass density 0..1 at (x, z): the ragged meadow outline times its sand clearings; 0 outside every meadow */
+    meadowAt(x, z) { const L = near(x, z); let d = 0; for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') { const k = meadowDensity(L[i], x, z); if (k > d) d = k; } return d; },
     /** big reef footprint at (x,z): o = { w (0..1 inside the reef), u (distance / local radius), lag (lagoon 0..1) } */
     /** true inside the pad of a cave / arch / wreck: generic rocks, coral and weed keep out */
     clear(x, z) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const t = L[i].type; if ((t === 'cave' || t === 'arch' || t === 'wreck') && orientedW(L[i], x, z) > 0.12) return true; if (RK.types.has(t) && RK.clear(L[i], x, z)) return true; } return false; },

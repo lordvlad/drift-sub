@@ -190,6 +190,15 @@ registerContent('de', 'fauna', {
     ],
     fun: 'Jahrhundertelang wurden Narwal-Stoßzähne in Europa als Hörner von Einhörnern verkauft, und reiche Sammler zahlten dafür kleine Vermögen.',
   },
+  beluga: {
+    name: 'Beluga', gender: 'm',
+    text: [
+      'Der Beluga ist ein gedrungener arktischer Wal von etwa 3,5 bis 5\u00a0Metern Länge und der einzige Wal, der vom Kopf bis zur Schwanzflosse weiß ist. Kälber kommen dunkelgrau zur Welt und werden mit jedem Jahr heller; ihr volles Weiß erreichen sie mit etwa sechs bis acht Jahren. Er hat keine Rückenflosse, nur einen zähen Kamm auf dem Rücken, einen kleinen Kopf mit einer großen runden Stirn, der Melone, einen kurzen Schnabel und breite, paddelförmige Brustflossen.',
+      'Anders als bei den meisten Walen und Delfinen sind seine Halswirbel nicht miteinander verwachsen, deshalb kann ein Beluga den Kopf frei nicken und drehen – und tut das oft, wenn etwas sein Interesse weckt. Die Melone ist ein Fettpolster, das die Klicklaute für die Echoortung bündelt, und der Wal kann sie beim Klicken verformen. Belugas gehören zu den gesprächigsten Walen überhaupt, mit Pfiffen, Zwitschern und Quietschen, die ihnen den Spitznamen „Kanarienvögel des Meeres“ eingebracht haben.',
+      'Belugas leben in Gruppen von einer Handvoll bis zu Hunderten Tieren, wenn sie sich im Sommer in Flussmündungen versammeln, rund um die arktischen und subarktischen Meere von Kanada, Alaska, Grönland und Russland. Sie jagen Fische, Kalmare und Krebstiere in Bodennähe, schwimmen langsam und gemächlich und sind berühmt dafür, dass sie Boote und Taucher neugierig begutachten.',
+    ],
+    fun: 'Ein Beluga kann Geräusche nachahmen: Ein Wal in Menschenobhut lernte, menschliche Sprache so gut zu imitieren, dass ein Taucher glaubte, jemand habe ihm zugerufen, er solle aus dem Wasser kommen.',
+  },
   giantsquid: {
     name: 'Riesenkalmar', gender: 'm',
     text: [

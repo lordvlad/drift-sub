@@ -108,7 +108,7 @@ function findSpot(f, sub, sp, minD = 85, maxD = 140) {
 }
 
 // ───────────────────────────── one animal ─────────────────────────────
-class Member {
+export class Member {
   constructor(scene, sp, geo) {
     this.sp = sp; this.mat = pinnipedMaterial(sp);
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
@@ -164,7 +164,7 @@ class Member {
     if (!loop) {
       const need = this.floorY(f, sp.clear), d = need - this.pos.y;
       if (d > 0) this.pos.y += d > 0.5 ? d : d * Math.min(1, dt * 8);
-      const top = -(sp.ceil + 0.12 * L); if (this.pos.y > top) this.pos.y = top;
+      const top = -((w.ceil ?? sp.ceil) + 0.12 * L); if (this.pos.y > top) this.pos.y = top;   // w.ceil: a different surface margin for this step (breathing)
     }
     // body curve and beat
     const bd = sp.bend, bu = u.uBend.value, sw = Math.max(1.2, this.v) * 2, e = 1 - Math.exp(-dt * 1.3);

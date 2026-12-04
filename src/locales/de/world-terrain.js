@@ -290,7 +290,7 @@ export const TERRAIN_DE = {
     text: [
       'Seegräser sind Blütenpflanzen, die ins Meer zurückgekehrt sind. Sie haben Wurzeln, Blätter, Blüten und Samen und wachsen in flachem, sonnigem Wasser in großen Wiesen, meist auf Sand oder Schlick. Sie sind nicht dasselbe wie Seetang, der zu den Algen gehört.',
       'Wiesen gehören zu den nützlichsten Lebensräumen des Ozeans. Sie sind vermutlich wichtige Kinderstuben für junge Fische und ernähren Schildkröten, Seekühe und Dugongs. Die Wurzeln halten den Sand fest und die Blätter bremsen das Wasser, wodurch es klarer bleibt. Seegrasbetten speichern außerdem Kohlenstoff im Schlamm darunter.',
-      'In Drift ist eine Seegraswiese ein dichter Rasen aus Seegras und Tang. Das Lemon- und das Manta-U-Boot finden sie oft. Bewege dich langsam über die Wiese und achte auf kleine Fische, die sich zwischen den Halmen verstecken.',
+      'In Drift ist eine Seegraswiese ein zerfranster Rasen aus kurzen grünen Halmen auf einer flachen Sandbank in 8 bis 20\u00a0m Tiefe, mit kahlen Sandlichtungen dazwischen. Das Lemon- und das Manta-U-Boot finden sie am häufigsten. Bewege dich langsam über die Wiese und achte auf kleine Fische, die sich zwischen den Halmen verstecken.',
     ],
     fun: 'Manche Seegraswiesen sind vermutlich Tausende von Jahren alt, denn eine einzelne Pflanze kann sich langsam zu einer riesigen Kolonie ausbreiten.',
   },

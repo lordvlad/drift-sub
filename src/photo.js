@@ -23,7 +23,7 @@ function inView(camera, x, y, z, out) {
 
 const PRICE = 3.4;
 /** base value of a landmark that fills the frame (rare named wrecks: 12; unlisted rock formations: 4) */
-const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
+const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */

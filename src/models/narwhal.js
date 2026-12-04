@@ -12,7 +12,7 @@ const K = (hex) => new THREE.Color(hex);
 const sm = smooth;
 
 /** Smooth 3D value noise (0..1) */
-const vn = (x, y, z) => {
+export const vn = (x, y, z) => {
   const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z), fx = x - xi, fy = y - yi, fz = z - zi;
   const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz);
   const h = (i, j, k) => hash(xi + i + (zi + k) * 57, yi + j + (zi + k) * 113);
@@ -21,7 +21,7 @@ const vn = (x, y, z) => {
 };
 
 /** surf(z, a, grow): point on the loft surface at body station z and ring angle a (0 = +x, pi/2 = top), pushed out by grow */
-function surface(sections, n = 400) {
+export function surface(sections, n = 400) {
   const rows = resample(sections.map((s) => [s[0], s[1], s[2], s[3], s[4] ?? 0, s[5] ?? 2]), n);
   return (z, a, grow = 0) => {
     let lo = 0, hi = rows.length - 1;

@@ -77,14 +77,27 @@ export function lockPhase(u) {
 /** Creature material: tail sway along z. axis (1,0,0) = side-to-side, (0,1,0) = up-down. */
 /** mode 'tail' (default): travelling body wave toward the tail; 'flap': wings beat up/down, growing toward the tips (manta). */
 /** bend: true adds uBend (x, y): the body curves sideways / up-down towards the tail, growing with the square of the distance behind the nose (set by the animal's turn rate) */
-export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false }) {
+/** head: { pivot, from, to } (instanced meshes with a per-instance vec2 attribute `aHead` = head yaw, pitch in radians, see enableHead in bend.js): the front of the body turns about z = pivot,
+ *  with the turn fading in between z = from and z = to (the neck), so the head can look toward something while the body keeps its course. Normals turn with it. */
+export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false, head = null }) {
   const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uAxis: { value: new THREE.Vector3(...axis) }, uWave: { value: wave }, uBend: { value: new THREE.Vector2() } });
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.u = u;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, { uTime: shared.uTime });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;\nuniform vec2 uBend;\n#if defined(BEND) && defined(USE_INSTANCING)\nattribute vec2 aBend;\n#endif')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;\nuniform vec2 uBend;\n#if defined(BEND) && defined(USE_INSTANCING)\nattribute vec2 aBend;\n#endif' + (head ? `
+#if defined(HEAD) && defined(USE_INSTANCING)
+attribute vec2 aHead;
+vec3 headRot(vec3 v, float z) {
+  vec2 hd = aHead * smoothstep(HEAD_FROM, HEAD_TO, z);
+  float cy = cos(hd.x), sy = sin(hd.x);
+  v = vec3(v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy);
+  float cp = cos(hd.y), sp = sin(hd.y);
+  return vec3(v.x, v.y * cp + v.z * sp, -v.y * sp + v.z * cp);
+}
+#endif` : ''))
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n#if defined(HEAD) && defined(USE_INSTANCING)\nobjectNormal = headRot(objectNormal, position.z);\n#endif')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   #ifdef USE_INSTANCING
@@ -108,9 +121,13 @@ export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mo
   #endif
   transformed.x += bd.x * bt; transformed.y += bd.y * bt;
   #endif
+  #if defined(HEAD) && defined(USE_INSTANCING)
+  transformed = vec3(0.0, 0.0, HEAD_PIVOT) + headRot(transformed - vec3(0.0, 0.0, HEAD_PIVOT), position.z);
+  #endif
 }`);
   };
   mat.defines = {}; if (mode === 'flap') mat.defines.FLAP = ''; if (bend) mat.defines.BEND = '';
-  mat.customProgramCacheKey = () => 'creature-' + mode + (bend ? '-bend' : '');
+  if (head) { const f = (x) => x.toFixed(4); Object.assign(mat.defines, { HEAD: '', HEAD_PIVOT: f(head.pivot), HEAD_FROM: f(head.from), HEAD_TO: f(head.to) }); }
+  mat.customProgramCacheKey = () => 'creature-' + mode + (bend ? '-bend' : '') + (head ? `-head${head.pivot}-${head.from}-${head.to}` : '');
   return mat;
 }

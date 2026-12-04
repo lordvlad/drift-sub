@@ -9,3 +9,7 @@ import './jellies.js';
 import './dance.js';
 import './canyon.js';
 import './pinnipeds.js';
+import './dugong.js';
+import './cuttlefish.js';
+import './whaleshark.js';
+import './sunfish.js';

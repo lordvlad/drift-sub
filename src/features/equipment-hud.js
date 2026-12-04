@@ -5,7 +5,7 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const dpr = () => Math.min(devicePixelRatio || 1, 2);
 const KIND_COLOR = { whale: '#8fd8ff', pod: '#9dffd0', giantsquid: '#ff9fc4' };
 const KIND_PITCH = { whale: 98, pod: 196, giantsquid: 73 };
-const LANDMARK = { vent: 'hydrothermal vent', magma: 'magma rift', volcano: 'volcano', bigreef: 'big reef', wreck: 'wreck', arch: 'rock arch', cave: 'cave', trench: 'trench' };
+const LANDMARK = { vent: 'hydrothermal vent', magma: 'magma rift', volcano: 'volcano', bigreef: 'big reef', wreck: 'wreck', arch: 'rock arch', cave: 'cave', trench: 'trench', meadow: 'seagrass meadow' };
 
 function makeCanvas(id, w, h) {
   const cv = document.createElement('canvas'), k = dpr();

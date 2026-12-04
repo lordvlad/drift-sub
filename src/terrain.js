@@ -114,7 +114,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   for (let k = 0; k < 6; k++) {
     const px = x0 + rng() * CS, pz = z0 + rng() * CS;
     const reef = field.reefBase(px, pz);   // big reefs bring their own, denser coral (landmarks.js)
-    if (reef < 0.2 || rng() > reef + 0.1 || field.clearAt(px, pz)) continue;
+    if (reef < 0.2 || rng() > reef + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2) continue;   // a seagrass meadow is sand and blades: no coral
     const pr = R(3, 8), n = Math.min(Math.floor(R(8, 22) * pr / 6), Math.max(0, 70 - coralCount)); coralCount += n;
     const pal = [pick(CORAL_TINTS), pick(CORAL_TINTS)];
     const weights = [R(0, 3), R(0, 2), R(0, 1.2), R(0, 1.5), R(0, 2), R(0, 1.2)];
@@ -137,7 +137,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   for (let k = 0; k < 5; k++) {
     const px = x0 + rng() * CS, pz = z0 + rng() * CS;
     const weed = field.weedAt(px, pz);
-    if (weed < 0.2 || rng() > weed + 0.1 || field.clearAt(px, pz)) continue;
+    if (weed < 0.2 || rng() > weed + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2) continue;   // a meadow grows its own lawn (landmarks.js meadow)
     const gy = field.heightAt(px, pz);
     const kind = gy < -38 && rng() < 0.55 ? 'kelp' : (rng() < 0.65 ? 'grass' : 'tall');
     const pr = R(2.5, 5.5), n = Math.min(Math.floor(R(10, 30) * pr / 4), Math.max(0, 110 - weedCount)); weedCount += n;
