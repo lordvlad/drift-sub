@@ -110,6 +110,7 @@ export function createBiomes(seed, base) {
    * BASE depth (no places, so no recursion) stays closest to the start depth. A side stops when nothing stays within 10 m of the start depth, inside the
    * canyon depth window or clear of the walk so far (or when every candidate would put the line on a ridge, see ridgeExcess); it also stops at `half` metres. Returns null when the total is under 300 m. line.ref holds the base
    * seabed height at every vertex (what runCarve measures the floor from), line.cum the distance along the line.
+   * A run canyon steers around wrecks (they are never dropped for it): steps whose segment comes within (wreck R + 3 hw) of a wreck candidate are rejected (wreckCands).
    */
   const CT_OFFS = [-0.5, -0.32, -0.15, 0, 0.15, 0.32, 0.5];
   // A run canyon floor (base depth + canyon depth) may reach P.reach + CT_FLOOR metres; sites tried per cell. The shallow profiles (manta, barracuda:
@@ -131,7 +132,38 @@ export function createBiomes(seed, base) {
     }
     return worst;
   }
-  function contourSide(rng, x0, z0, ang0, d0, half) {
+  const CT_HW = () => P.id === 1 ? 8.5 : 11;           // largest carve half-width a run canyon of this profile can get (hw is drawn after the walk)
+  // Wreck candidates of a cell, reproduced independently of rawFeatures (same per-type rng and oriented() call) so the walk, which runs while a
+  // cell's raw features are built, never needs another cell's raw list. Conservative: a candidate that the clash filter later drops still counts.
+  const wreckCache = new Map();
+  function wreckCands(ix, iz) {
+    const key = ckey(ix, iz);
+    let l = wreckCache.get(key);
+    if (l) return l;
+    l = [];
+    const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2);
+    const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
+    if (rng() < p) { const f = oriented(rng, ix, iz, 'wreck'); if (f) l.push(f.x, f.z, f.R); }
+    if (wreckCache.size > 2000) wreckCache.clear();
+    wreckCache.set(key, l);
+    return l;
+  }
+  /** wreck candidates (x, z, R triples) that can matter to a run canyon grown from (cx, cz) */
+  function wrecksAround(cx, cz) {
+    const ix = Math.floor(cx * INV), iz = Math.floor(cz * INV), out = [];
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (const v of wreckCands(ix + dx, iz + dz)) out.push(v);
+    return out;
+  }
+  /** true when the segment (ax, az)-(bx, bz) comes within (R + 3 hw) of any wreck in the flat list w */
+  function segNearWreck(w, ax, az, bx, bz) {
+    const ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez, hw3 = CT_HW() * 3;
+    for (let i = 0; i < w.length; i += 3) {
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((w[i] - ax) * ex + (w[i + 1] - az) * ez) / l2)) : 0, reach = w[i + 2] + hw3;
+      if (Math.hypot(w[i] - ax - ex * t, w[i + 1] - az - ez * t) < reach) return true;
+    }
+    return false;
+  }
+  function contourSide(rng, x0, z0, ang0, d0, half, wr) {
     const out = []; let x = x0, z = z0, ang = ang0, len = 0;
     while (len < half) {
       let bx = 0, bz = 0, ba = 0, bs = 1e18;
@@ -141,6 +173,7 @@ export function createBiomes(seed, base) {
         const d = depthAt(nx, nz), dd = Math.abs(d - d0);
         if (out.length === 0 && Math.abs(o) > 0.16) continue;   // the two sides meet at the start: a sharp kink there would put one bank inside the other
         if (dd > 10 || d < ctWalkMin() || d > P.reach + CT_FLOOR - ctMinDepth()) continue;
+        if (wr.length && segNearWreck(wr, x, z, nx, nz)) continue;
         let rg = Math.max(ridgeExcess(nx, nz, a, d), ridgeExcess(x, z, a, dc));   // both ends and three points between, along the segment's own heading
         for (let q = 1; q < 4; q++) { const mx = x + (nx - x) * q / 4, mz = z + (nz - z) * q / 4; rg = Math.max(rg, ridgeExcess(mx, mz, a, depthAt(mx, mz))); }
         if (rg > ctRidge()) continue;
@@ -159,6 +192,8 @@ export function createBiomes(seed, base) {
     return false;
   }
   function contourLine(rng, cx, cz, ang, half) {
+    const wr = wrecksAround(cx, cz);
+    if (wr.length && segNearWreck(wr, cx, cz, cx, cz)) return null;   // the start itself is inside a wreck's band
     const d0 = depthAt(cx, cz);
     if (d0 > P.reach + CT_FLOOR - ctMinDepth()) return null;
     // start along the contour: perpendicular to the base slope, sign from the random heading
@@ -169,7 +204,7 @@ export function createBiomes(seed, base) {
     for (let t = 0; t < 2; t++) {
       const a = t === 0 ? a0 : ang;
       if (ridgeExcess(cx, cz, a, d0) > ctRidge()) continue;   // the start vertex must not sit on a ridge either
-      const fwd = contourSide(rng, cx, cz, a, d0, half), bwd = contourSide(rng, cx, cz, a + Math.PI, d0, half);
+      const fwd = contourSide(rng, cx, cz, a, d0, half, wr), bwd = contourSide(rng, cx, cz, a + Math.PI, d0, half, wr);
       const n = fwd.length + bwd.length;
       if (!best || n > best.n) best = { fwd, bwd, n };
       if (n * 10 >= half * 1.7) break;
@@ -250,27 +285,30 @@ export function createBiomes(seed, base) {
       // canyons keep their shapes. It follows the seabed contour (so the carve keeps a constant depth below the surface it was laid out on),
       // and its carve wins over every other place (see runCarve). Run canyons reach two cells from their own; near() searches far enough for them.
       // A run canyon is laid out on its own sites (own rng, shallow enough for the whole canyon to stay diveable): up to CT_TRIES are tried; when
-      // none works out the cell keeps the ordinary canyon it would have had.
+      // none works out the cell keeps the ordinary canyon it would have had, drawn from the shared rng exactly as before run canyons existed
+      // (the run attempts only ever use their own rng, so ordinary canyons stay bit-identical).
       const run = runOnly || mulberry32(hash2(ix * 13 + 3, iz * 29 + 11, seed ^ 0xca17)) () < 0.25;
       const runRng = run ? mulberry32(hash2(ix * 13 + 5, iz * 29 + 7, seed ^ 0xca18)) : null;
       const runScore = (x, z) => { const d = depthAt(x, z); return d < ctSiteMin() || d > P.reach + CT_FLOOR - ctMinDepth() ? -1 : 0.3 + base.rock(x, z) + (d < P.reach ? 0.3 : 0); };
       let rs = run ? site(runRng, ix, iz, runScore) : null;
       if (!s && !rs) return null;
-      const u = rng(), L = run ? 380 + u * 120 : 170 + u * 90, ang = rng() * 6.283;
-      for (let att = 0; rs && att < CT_TRIES; att++, rs = site(runRng, ix, iz, runScore)) {
-        const line = contourLine(rng, rs[0], rs[1], ang + att * 1.7, L * 0.5);
-        if (line) {
-          const hw = P.id === 1 ? 5 + rng() * 3.5 : 6.5 + rng() * 4.5;
-          let rr = 0, deepest = 0;
-          for (let i = 0; i < line.pts.length; i += 2) rr = Math.max(rr, Math.hypot(line.pts[i] - rs[0], line.pts[i + 1] - rs[1]));
-          for (let i = 0; i < line.ref.length; i++) deepest = Math.max(deepest, -line.ref[i]);
-          // the floor (base depth + canyon depth) must stay inside what the submarine can dive: depth is clamped, the walk keeps >= ctMinDepth() of room
-          const depth = Math.min(13 + rng() * 14, P.reach + CT_FLOOR - deepest);
-          return { x: rs[0], z: rs[1], r: rr, R: rr + hw * 2.2 + 20, line, hw, depth, o: rng() * 90, run: true };
+      if (rs) {
+        const L = 380 + runRng() * 120, ang = runRng() * 6.283;
+        for (let att = 0; rs && att < CT_TRIES; att++, rs = site(runRng, ix, iz, runScore)) {
+          const line = contourLine(runRng, rs[0], rs[1], ang + att * 1.7, L * 0.5);
+          if (line) {
+            const hw = P.id === 1 ? 5 + runRng() * 3.5 : 6.5 + runRng() * 4.5;
+            let rr = 0, deepest = 0;
+            for (let i = 0; i < line.pts.length; i += 2) rr = Math.max(rr, Math.hypot(line.pts[i] - rs[0], line.pts[i + 1] - rs[1]));
+            for (let i = 0; i < line.ref.length; i++) deepest = Math.max(deepest, -line.ref[i]);
+            // the floor (base depth + canyon depth) must stay inside what the submarine can dive: depth is clamped, the walk keeps >= ctMinDepth() of room
+            const depth = Math.min(13 + runRng() * 14, P.reach + CT_FLOOR - deepest);
+            return { x: rs[0], z: rs[1], r: rr, R: rr + hw * 2.2 + 20, line, hw, depth, o: runRng() * 90, run: true };
+          }
         }
       }
       if (!s) return null;
-      const seg = 8, line = centredWalk(rng, s[0], s[1], ang, seg, L / seg, 0.55, 4);
+      const L = 170 + rng() * 90, line = centredWalk(rng, s[0], s[1], rng() * 6.283, 8, L / 8, 0.55, 4);
       const hw = P.id === 1 ? 5 + rng() * 3.5 : 6.5 + rng() * 4.5;
       return { x: s[0], z: s[1], r: L * 0.5, R: L * 0.5 + hw * 2.2 + 20, line, hw, depth: 13 + rng() * 14, o: rng() * 90, run: false };
     },
@@ -345,7 +383,7 @@ export function createBiomes(seed, base) {
   // is simply not generated when its footprint comes within (r + 3 hw) of a run canyon's polyline (a trench / ordinary canyon: when its line
   // comes within its own carve width + 3 hw of it). The raw per-cell lists are built without any dropping (and cached separately), so deciding
   // it never needs cellFeatures / near of a cell that is still being built.
-  const FLATTENS = { cave: 1, arch: 1, wreck: 1, bluehole: 1, bridge: 1, basalt: 1, terrace: 1, trench: 1, canyon: 1 };
+  const FLATTENS = { cave: 1, arch: 1, bluehole: 1, bridge: 1, basalt: 1, terrace: 1, trench: 1, canyon: 1 };   // wrecks are never dropped: the run canyon steers around them
   const rawCells = new Map();
   function rawFeatures(ix, iz) {
     const key = ckey(ix, iz);
