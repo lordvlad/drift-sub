@@ -232,7 +232,7 @@ function layoutZoomGauge() {
   zg.addEventListener('pointermove', (e) => { if (e.pointerId === drag) set(e); });
   const end = (e) => { if (e.pointerId === drag) drag = null; }; zg.addEventListener('pointerup', end); zg.addEventListener('pointercancel', end);
 }
-let vf = false, vfBlend = 0, wantSnap = false, rt = null, snapBusy = false;
+let vf = false, vfBlend = 0, wantSnap = false, rt = null, snapBusy = false, snapPending = 0, snapQueue = Promise.resolve();
 const vfEl = $('vf');
 const vfCross = $('vfCross');
 
@@ -295,31 +295,44 @@ function motionBlur(fovDeg) {
   const k = len > 1e-6 ? Math.min(0.08, len * 1.2 + sp * 0.02) / len : 0;
   return { amount, dx: dx * k, dy: dy * k, zoom: clamp(sub.vf * 0.012, -0.05, 0.06) * (amount > 0 ? 1 : 0) };
 }
-/** average N shifted / scaled copies of the image: a directional + radial smear on the 2D canvas */
-function smearCanvas(cv, b) {
-  const w = cv.width, h = cv.height, len = Math.hypot(b.dx * h, b.dy * h) + Math.abs(b.zoom) * w * 0.5;
-  if (len < 2.5) return;                       // sub-pixel shifts only soften the picture: leave it sharp
-  const src = document.createElement('canvas'); src.width = w; src.height = h;
-  src.getContext('2d').drawImage(cv, 0, 0);
-  const N = clamp(Math.ceil(len / 2.5), 4, 24), c = cv.getContext('2d'), tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
-  const tc = tmp.getContext('2d', { willReadFrequently: true }), acc = new Float32Array(w * h * 4);
-  // average in float: summing 8-bit alpha blends instead leaves rounding noise ("grain") in smooth gradients
-  for (let i = 0; i < N; i++) {
-    const t = i / (N - 1) - 0.5, s = 1 + b.zoom * t;
-    tc.save(); tc.clearRect(0, 0, w, h); tc.translate(w / 2 + b.dx * h * t, h / 2 + b.dy * h * t); tc.scale(s, s); tc.drawImage(src, -w / 2, -h / 2); tc.restore();
-    const d = tc.getImageData(0, 0, w, h).data;
-    for (let k = 0; k < d.length; k++) acc[k] += d[k];
-  }
-  const out = c.createImageData(w, h), o = out.data, inv = 1 / N;
-  for (let k = 0; k < o.length; k++) o[k] = acc[k] * inv + 0.5;
-  c.putImageData(out, 0, 0);
+/**
+ * One GPU pass between the snapshot render and the readback: averages N shifted / scaled copies of the frame (directional + radial motion smear,
+ * in float, so no 8-bit grain) and flips it vertically, so the read-back rows are already top-down for the 2D canvas. With no smear N = 1 (flip only).
+ */
+const smearMat = new THREE.ShaderMaterial({
+  uniforms: { tSrc: { value: null }, uN: { value: 1 }, uShift: { value: new THREE.Vector2() }, uZoom: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tSrc; uniform int uN; uniform vec2 uShift; uniform float uZoom; varying vec2 vUv;
+    void main() {
+      vec2 q = vec2(vUv.x, 1.0 - vUv.y), c = vec2(0.5);   // q: picture coordinates, y down (row 0 of the readback is the top)
+      vec4 acc = vec4(0.0);
+      for (int i = 0; i < 24; i++) {
+        if (i >= uN) break;
+        float t = uN > 1 ? float(i) / float(uN - 1) - 0.5 : 0.0, s = 1.0 + uZoom * t;
+        vec2 p = (q - c - uShift * t) / s + c;
+        acc += texture2D(tSrc, vec2(p.x, 1.0 - p.y));
+      }
+      gl_FragColor = acc / float(uN);
+    }`,
+  depthTest: false, depthWrite: false, toneMapped: false,
+});
+const smearScene = new THREE.Scene(), smearCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+smearScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smearMat));
+let rtOut = null;
+function smearPass(src, w, h, b) {
+  if (!rtOut || rtOut.width !== w || rtOut.height !== h) { if (rtOut) rtOut.dispose(); rtOut = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace, depthBuffer: false }); }
+  const len = b ? Math.hypot(b.dx * h, b.dy * h) + Math.abs(b.zoom) * w * 0.5 : 0, on = b && b.amount > 0.05 && len >= 2.5;   // sub-pixel shifts only soften: leave sharp
+  smearMat.uniforms.tSrc.value = src.texture; smearMat.uniforms.uN.value = on ? clamp(Math.ceil(len / 2.5), 4, 24) : 1;
+  smearMat.uniforms.uShift.value.set(on ? b.dx * h / w : 0, on ? b.dy : 0); smearMat.uniforms.uZoom.value = on ? b.zoom : 0;
+  renderer.setRenderTarget(rtOut); renderer.render(smearScene, smearCam); renderer.setRenderTarget(null);
+  return rtOut;
 }
-/** mean luma 0..1 around a point of the (bottom-up) GL pixel buffer, NDC coordinates */
+/** mean luma 0..1 around a point of the (top-down) snapshot pixel buffer, NDC coordinates */
 function lumaSampler(buf, w, h) {
   return (nx, ny, rad = 0.02) => {
     let s = 0, n = 0;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const px = Math.round(clamp((nx + i * rad + 1) / 2, 0, 1) * (w - 1)), py = Math.round(clamp((ny + j * rad + 1) / 2, 0, 1) * (h - 1)), o = (py * w + px) * 4;
+      const px = Math.round(clamp((nx + i * rad + 1) / 2, 0, 1) * (w - 1)), py = Math.round(clamp((1 - ny - j * rad) / 2, 0, 1) * (h - 1)), o = (py * w + px) * 4;
       s += 0.2126 * buf[o] + 0.7152 * buf[o + 1] + 0.0722 * buf[o + 2]; n++;
     }
     return s / n / 255;
@@ -346,19 +359,16 @@ function captureSnapshot() {
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;
   bubbles.uScale.value = oldB; snow.u.uScale.value = oldS;
-  const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
-  const meta = `${(-sub.pos.y).toFixed(0)} m deep · ${daylight.phase} · ${weather.state} seas`;
   const blur = motionBlur(snapCam.fov), damage = sub.damage;
+  const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(smearPass(rt, w, h, blur), 0, 0, w, h, buf);   // smeared (moving sub) and flipped on the GPU
+  const meta = `${(-sub.pos.y).toFixed(0)} m deep · ${daylight.phase} · ${weather.state} seas`;
   const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -sub.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active,
     lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe, sampleLuma: lumaSampler(buf, w, h) });
-  return { buf, w, h, meta, score, damage, blur };
+  return { buf, w, h, meta, score, damage, t: Date.now(), zoom };
 }
-async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
+async function finishSnapshot({ buf, w, h, meta, score, damage, t, zoom: shotZoom }) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const img = new ImageData(new Uint8ClampedArray(w * h * 4), w, h), row = w * 4;
-  for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y) * row, (h - y) * row), y * row); // GL rows are bottom-up
-  const cx2 = cv.getContext('2d'); cx2.putImageData(img, 0, 0);
-  if (blur && blur.amount > 0.05) smearCanvas(cv, blur);   // moving sub: smeared picture (priced via score.shot.blur)
+  const cx2 = cv.getContext('2d'); cx2.putImageData(new ImageData(new Uint8ClampedArray(buf.buffer), w, h), 0, 0);   // rows are already top-down
   drawCracks(cx2, w, h, damage);   // a damaged sub has a cracked lens
   const tw = 320, th = Math.round(320 * h / w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
   tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
@@ -373,8 +383,10 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, blur }) {
     const c = document.createElement('canvas'); c.width = 520; c.height = 390; const cc = c.getContext('2d'); cc.imageSmoothingQuality = 'high'; cc.drawImage(cv, sx, sy, cw, ch, 0, 0, 520, 390);
     return c.toDataURL('image/jpeg', 0.84);
   } })), score.shot);
-  try { const rec = { t: Date.now(), full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot };
-    await store.add(rec); bus.emit('snapshot', { rec, shot: score.shot, score, zoom: lastShot ? lastShot.zoom : 1 }); const n = (await store.list()).length; albumIcon(n);
+  try { const rec = { t, full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot };
+    await store.add(rec);
+    Object.defineProperty(rec, 'src', { value: cv, enumerable: false, configurable: true });   // decoded picture for page crops (not stored: non-enumerable)
+    bus.emit('snapshot', { rec, shot: score.shot, score, zoom: shotZoom }); const n = await store.count(); albumIcon(n);
     const ids = new Map(score.shot.spots.map((s) => [s.name, s.id])), sp = score.species.slice(0, 3).map((nm) => ids.has(nm) ? nameOf('fauna', ids.get(nm), nm) : nm);
     toast((fresh.length ? fresh.join(' · ') : sp.length ? tr('Snapshot saved · {species} · {n} / {max}', { species: sp.join(', '), n, max: MAX_SHOTS }) : tr('Snapshot saved · {n} / {max}', { n, max: MAX_SHOTS })) + (rec.commission ? ' · ' + tr('fulfils a commission') : '')); }
   catch { toast('Could not save snapshot (storage full?)'); }
@@ -591,11 +603,13 @@ function frame(now) {
   audio.update(dt, sub, fauna.whaleLevel);
   if (wantSnap) {
     { wantSnap = false;
-    if (started && vf && vfBlend > 0.95 && !snapBusy && !album.isOpen) {
+    if (started && vf && vfBlend > 0.95 && !snapBusy && snapPending < 3 && !album.isOpen) {
+      // only the render + readback block the shutter; encoding / storing / page crops run in the background, one shot after another
       snapBusy = true; const fl = $('flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
       const shot = captureSnapshot();
       snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);
-      finishSnapshot(shot).finally(() => { snapBusy = false; });
+      snapPending++; snapQueue = snapQueue.then(() => finishSnapshot(shot)).catch((e) => console.warn('snapshot failed', e)).finally(() => { snapPending--; });
+      setTimeout(() => { snapBusy = false; }, 120);   // a short shutter interval, so one key press is one picture
     } }
   }
 
@@ -635,7 +649,7 @@ const game = { THREE, scene, camera, renderer, canvas, field, terrain, fauna, su
 window.__game = game;
 for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });
-window.__sim = { smearCanvas,
+window.__sim = { smearPass, get snapPending() { return snapPending; },
   bestiary, encyclopedia, drawCracks, setViewfinder, scorePhoto, album, wallet, store, weather, sub, fauna, terrain, field, camera, scene, input, renderer, seed,
   fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur,
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },

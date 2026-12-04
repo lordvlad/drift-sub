@@ -36,6 +36,10 @@ export class Store {
     const all = this.db ? await this._req('readonly', (s) => s.getAll()) : this.mem.slice();
     return all.sort((a, b) => b.id - a.id);
   }
+  async count() {
+    await this.ready;
+    return this.db ? this._req('readonly', (s) => s.count()) : this.mem.length;
+  }
   async add(rec) {
     await this.ready;
     if (!this.db) { rec.id = this.nextId++; this.mem.push(rec); while (this.mem.length > MAX_SHOTS) this.mem.shift(); return; }

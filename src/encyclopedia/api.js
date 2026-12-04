@@ -31,9 +31,9 @@ const write = (id) => { try { localStorage.setItem(LS + id, JSON.stringify(store
 let queue = Promise.resolve();      // unlocks are serialised: each one decodes a full-size JPEG
 const NO_TOAST = { toast: null };
 
-/** crop a 4:3 window around the subject (NDC x,y; frac = its height as a fraction of the frame) out of the snapshot Blob */
-async function crop(blob, { x = 0, y = 0, frac = 0.3 } = {}) {
-  const bmp = await createImageBitmap(blob), w = bmp.width, h = bmp.height;
+/** crop a 4:3 window around the subject (NDC x,y; frac = its height as a fraction of the frame) out of the snapshot: the decoded canvas of a fresh shot (rec.src), else the stored JPEG Blob */
+async function crop(src, { x = 0, y = 0, frac = 0.3 } = {}) {
+  const own = !(src instanceof HTMLCanvasElement), bmp = own ? await createImageBitmap(src) : src, w = bmp.width, h = bmp.height;
   try {
     let ch = Math.min(h, Math.max(h * 0.3, frac * h * 1.6)), cw = ch * 4 / 3;
     if (cw > w) { cw = w; ch = cw * 3 / 4; }
@@ -43,14 +43,14 @@ async function crop(blob, { x = 0, y = 0, frac = 0.3 } = {}) {
     let url = c.toDataURL('image/jpeg', 0.8);
     if (url.length > 70000) url = c.toDataURL('image/jpeg', 0.62);   // keep a page picture under ~50 KB
     return url;
-  } finally { bmp.close && bmp.close(); }
+  } finally { if (own && bmp.close) bmp.close(); }
 }
 
 async function unlockNow(sectionId, entryId, rec, at) {
   const s = read(sectionId), old = s[entryId], frac = Math.max(0, at && at.frac || 0);
   if (old && !(frac > (old.frac || 0) * 1.05 && rec && rec.full)) return { fresh: false };
   let img = '';
-  if (rec && rec.full) { try { img = await crop(rec.full, at); } catch (e) { console.warn('encyclopedia crop failed', e); } }
+  if (rec && rec.full) { try { img = await crop(rec.src || rec.full, at); } catch (e) { console.warn('encyclopedia crop failed', e); } }
   const prev = s[entryId], entry = { t: prev ? prev.t : Date.now(), frac: img ? frac : (prev ? prev.frac : frac), img: img || (prev ? prev.img : '') };
   s[entryId] = entry;
   if (!write(sectionId)) {                       // storage full: keep the unlock, drop the picture
