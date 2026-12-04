@@ -8,7 +8,7 @@ import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
 import { bus } from '../bus.js';
 import { generate, matches, SLOTS, CLIENTS, LIFETIME, commissionText, flavorText } from './commission-gen.js';
-import { renderRecords as renderCanyon } from './canyon-records.js';
+import { renderRecords as renderCanyon, hasRecords as hasCanyon } from './canyon-records.js';
 import { renderRecords as renderPursuit, hasRecords as hasPursuit } from './pursuit-records.js';
 import { renderRecords as renderDance, hasRecords as hasDance } from './dance-records.js';
 
@@ -46,7 +46,10 @@ export default {
       }
       const content = document.createElement('div');
       panel.body.append(bar, content);
-      if (tab === 'rec') { renderCanyon(content); if (hasPursuit()) renderPursuit(content); if (hasDance()) renderDance(content); }
+      if (tab === 'rec') {   // every game stays secret until it has a record
+        if (hasCanyon()) renderCanyon(content); if (hasPursuit()) renderPursuit(content); if (hasDance()) renderDance(content);
+        if (!hasCanyon() && !hasPursuit() && !hasDance()) { const p = document.createElement('p'); p.className = 'cintro'; p.textContent = t('Nothing here yet. Some things in the sea are worth a second look.'); content.appendChild(p); }
+      }
       else renderRequests(content);
     };
     const renderRequests = (content) => {

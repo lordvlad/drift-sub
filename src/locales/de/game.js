@@ -248,6 +248,7 @@ registerStrings('de', {
 
   // ---------- commissions ----------
   'Commissions': 'Aufträge',
+  'Nothing here yet. Some things in the sea are worth a second look.': 'Noch nichts hier. Manches im Meer ist einen zweiten Blick wert.',
   'Requests': 'Aufträge',
   'Records': 'Bestenliste',
   'Coral Cove Aquarium': 'Aquarium Korallenbucht',

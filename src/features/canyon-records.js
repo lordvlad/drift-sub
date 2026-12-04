@@ -74,15 +74,12 @@ export const fmtResult = (r) => (r.done
   : t('{dist} of {total} m', { dist: Math.round(r.dist).toLocaleString(locale()), total: Math.round(r.total).toLocaleString(locale()) }));
 
 let styled = false;
-/** Appends one section to `body`: the personal best with its picture and date, the other entries smaller below; a short hint while there are no records. */
+/** Appends one section to `body`: the personal best with its picture and date, the other entries smaller below; nothing while there are no records (the game stays secret until found). */
 export function renderRecords(body) {
   if (!styled) { styled = true; addStyle(`.pr-box{margin-top:16px;display:flex;flex-direction:column;gap:6px;opacity:.85}.pr-row{display:flex;align-items:center;gap:12px}
 .pr-row img{width:96px;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#041a28;flex:none}.pr-row.sm img{width:52px;border-radius:6px}.pr-row.sm{opacity:.7;font-size:12px}`); }
+  if (!list.length) return;   // secret until the first run is recorded
   const h = document.createElement('h3'); h.textContent = t('Canyon run'); body.appendChild(h);
-  if (!list.length) {
-    const p = document.createElement('p'); p.className = 'muted'; p.textContent = t('Find the red smoke marker at a canyon entrance and race through.'); body.appendChild(p);
-    return;
-  }
   const box = document.createElement('div'); box.className = 'pr-box';
   const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
   list.forEach((r, i) => {

@@ -158,7 +158,7 @@ function clearMarkers() { for (const m of markers.values()) dropMarker(m); marke
 function scanNear(x, z) {
   const out = [];
   for (const p of G.field.featuresNear(x, z, CFG.markDrop + 140)) {
-    if (p.type !== 'canyon') continue;
+    if (p.type !== 'canyon' || !p.f.run) continue;   // only the long run canyons carry a marker
     const c = infoOf(p); c.dist = Math.hypot(c.x0 - x, c.z0 - z);
     if (c.dist < CFG.markDrop) out.push(c);
   }
