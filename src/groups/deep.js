@@ -6,6 +6,7 @@ import { shared, lockPhase } from '../materials.js';
 import { DEEP_SHEETS } from '../data/deep-sheets.js';
 import * as M from '../models/deep.js';
 import { registerModel } from '../models/registry.js';
+import { enableBend, bendInstance, resetBend } from '../bend.js';
 
 /**
  * The dark sea (squid submarine places): deep-water animals, trench-edge dwellers and the fauna of hydrothermal vents.
@@ -53,18 +54,21 @@ const geo = (id) => (GEO[id] ||= M.MODELS[id]());
  * flap:  same, but travelling outward with |x|                                     (ear fins)
  * pulse: aMove >= 0 contracts the bell (xz), aMove < 0 sways trailing tentacles    (jellyfish)
  */
-function makeDeepMaterial({ mode = 'wave', freq = 2, amp = 0.1, wave = 4, axis = [1, 0, 0], pulse = 0.25 }) {
+function makeDeepMaterial({ mode = 'wave', freq = 2, amp = 0.1, wave = 4, axis = [1, 0, 0], pulse = 0.25, bend = false }) {
   const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uWave: { value: wave }, uAxis: { value: new THREE.Vector3(...axis) }, uGlowPulse: { value: pulse },
-    uBoost: { value: 0 }, uFlash: { value: new THREE.Vector3() } });   // uBoost: extra bioluminescence (x glow); uFlash: additive emissive tint (jelly dance, see features/dance.js)
+    uBoost: { value: 0 }, uFlash: { value: new THREE.Vector3() }, uBend: { value: new THREE.Vector2() } });   // uBoost: extra bioluminescence (x glow); uFlash: additive emissive tint (jelly dance, see features/dance.js); uBend: body bend of single (non-instanced) animals
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.u = u; mat.userData.axis = axis;
-  mat.defines = { [MODES[mode]]: '' };
+  mat.defines = { [MODES[mode]]: '' }; if (bend) mat.defines.BEND = '';
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, { uTime: shared.uTime });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec3 aGlow; attribute float aMove; varying vec3 vGlow;
-uniform float uTime, uFreq, uOff, uAmp, uWave, uGlowPulse; uniform vec3 uAxis;`)
+#if defined(BEND) && defined(USE_INSTANCING)
+attribute vec2 aBend;
+#endif
+uniform float uTime, uFreq, uOff, uAmp, uWave, uGlowPulse; uniform vec3 uAxis; uniform vec2 uBend;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   #ifdef USE_INSTANCING
@@ -85,13 +89,22 @@ uniform float uTime, uFreq, uOff, uAmp, uWave, uGlowPulse; uniform vec3 uAxis;`)
   #else
   transformed += uAxis * sin(uTime * uFreq + uOff + ph - position.z * uWave) * uAmp * aMove;
   #endif
+  #if defined(BEND) && !defined(DEEP_PULSE) && !defined(DEEP_FLAP)
+  float bt = max(0.0, 0.5 - position.z); bt *= bt;   // body bend (src/bend.js): the tail trails along the arc, weighted like the wave
+  #ifdef USE_INSTANCING
+  vec2 bd = uBend + aBend;
+  #else
+  vec2 bd = uBend;
+  #endif
+  transformed.x += bd.x * bt; transformed.y += bd.y * bt;
+  #endif
   vGlow = aGlow * (1.0 + uGlowPulse * sin(uTime * 2.1 + ph * 2.3));
 }`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGlow; uniform float uBoost; uniform vec3 uFlash;')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vGlow * (1.0 + uBoost) + uFlash * (0.4 + 0.6 * length(diffuseColor.rgb));');
   };
-  mat.customProgramCacheKey = () => 'deep-' + mode;
+  mat.customProgramCacheKey = () => 'deep-' + mode + (bend ? '-bend' : '');
   return mat;
 }
 
@@ -132,6 +145,7 @@ class Halos {
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 function setInst(mesh, i, x, y, z, yaw, pitch, roll, s) {
   _q.setFromEuler(_e.set(-pitch, yaw, roll)); _m.compose(_v.set(x, y, z), _q, _s.setScalar(s)); _m.toArray(mesh.instanceMatrix.array, i * 16);
+  const b = mesh.userData.bendOpt; if (b) bendInstance(mesh, i, x, y, z, yaw, pitch, s, b.k, b.cap);   // enabled per group (Cluster): the body arcs through turns
 }
 const mkInstanced = (scene, g, mat, cap) => {
   const mesh = new THREE.InstancedMesh(g, mat, cap); mesh.frustumCulled = false; mesh.count = 0; mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(mesh); return mesh;
@@ -218,11 +232,11 @@ class Sites {
 /** Per-species behaviour. mode: 'swim' (pelagic / hovering) or 'crawl' (follows the seabed). */
 const BEH = {
   angler:      { mode: 'swim', mat: { mode: 'wave', freq: 2.2, amp: 0.1, wave: 7, axis: [1, 0, 0], pulse: 0.3 }, cruise: [0.15, 0.32], burst: 2.2, acc: 1.4, shy: 0.75, turn: 0.5, alt: [3, 14], yAmp: 4, clear: 0.3, bank: 0.5, margin: 3, first: [20, 60], next: [40, 100], kind: 'fish', fr: 0.9, maxDist: 90, freqK: 1.2 },
-  gulper:      { mode: 'swim', mat: { mode: 'wave', freq: 2.4, amp: 0.2, wave: 9, axis: [1, 0, 0], pulse: 0.35 }, cruise: [0.25, 0.5], burst: 2.8, acc: 1.5, shy: 0.85, turn: 0.7, alt: [4, 18], yAmp: 5, clear: 0.2, bank: 0.3, margin: 3, first: [40, 120], next: [80, 200], kind: 'fish', fr: 0.7, maxDist: 100, freqK: 1.0 },
+  gulper:      { mode: 'swim', mat: { mode: 'wave', freq: 2.4, amp: 0.2, wave: 9, axis: [1, 0, 0], pulse: 0.35 }, bend: { k: 1.6, cap: [0.3, 0.2] }, cruise: [0.25, 0.5], burst: 2.8, acc: 1.5, shy: 0.85, turn: 0.7, alt: [4, 18], yAmp: 5, clear: 0.2, bank: 0.3, margin: 3, first: [40, 120], next: [80, 200], kind: 'fish', fr: 0.9, maxDist: 100, freqK: 1.0 },
   vampire:     { mode: 'swim', mat: { mode: 'flap', freq: 2.6, amp: 0.1, wave: 6, axis: [0, 1, 0], pulse: 0.3 }, cruise: [0.2, 0.42], burst: 3.4, acc: 3, shy: 0.85, turn: 0.6, alt: [3, 14], yAmp: 5, clear: 0.3, bank: 0.3, margin: 3, first: [40, 120], next: [80, 200], kind: 'fish', fr: 0.9, maxDist: 80, freqK: 1.5, pulse: true },
   dumbo:       { mode: 'swim', mat: { mode: 'flap', freq: 3.2, amp: 0.1, wave: 5, axis: [0, 1, 0], pulse: 0 }, cruise: [0.25, 0.5], burst: 2.4, acc: 2, shy: 0.7, turn: 0.7, alt: [0.8, 4], yAmp: 0.8, clear: 0.2, bank: 0.2, margin: 1.4, first: [25, 80], next: [50, 130], kind: 'fish', fr: 1.0, maxDist: 80, freqK: 2.2, hover: true },
-  oarfish:     { mode: 'swim', mat: { mode: 'wave', freq: 2.0, amp: 0.05, wave: 12, axis: [1, 0, 0], pulse: 0 }, cruise: [0.5, 0.9], burst: 2.6, acc: 0.9, shy: 1.2, turn: 0.4, alt: [6, 26], yAmp: 8, clear: 0.15, bank: 0.35, margin: 4, first: [80, 200], next: [200, 420], kind: 'big', fr: 0.8, maxDist: 150, freqK: 1.4 },
-  spermwhale:  { mode: 'swim', mat: { mode: 'wave', freq: 1.0, amp: 0.05, wave: 3, axis: [0, 1, 0], pulse: 0 }, cruise: [1.6, 2.4], burst: 3.4, acc: 0.4, jerk: 0.2, maxTurn: 0.2, maxPitch: 0.08, shy: 0.8, turn: 0.3, alt: [10, 40], yAmp: 14, clear: 0.12, bank: 0.2, margin: 6, first: [90, 220], next: [260, 520], kind: 'big', fr: 1.0, maxDist: 220, freqK: 0.2 },
+  oarfish:     { mode: 'swim', mat: { mode: 'wave', freq: 2.0, amp: 0.05, wave: 12, axis: [1, 0, 0], pulse: 0 }, bend: { k: 2.4, cap: [0.4, 0.2] }, cruise: [0.5, 0.9], burst: 2.6, acc: 0.9, shy: 1.2, turn: 0.4, alt: [6, 26], yAmp: 8, clear: 0.15, bank: 0.35, margin: 4, first: [80, 200], next: [200, 420], kind: 'big', fr: 0.8, maxDist: 150, freqK: 1.4 },
+  spermwhale:  { mode: 'swim', mat: { mode: 'wave', freq: 1.0, amp: 0.05, wave: 3, axis: [0, 1, 0], pulse: 0 }, bend: { k: 2.2, cap: [0.22, 0.14] }, cruise: [1.6, 2.4], burst: 3.4, acc: 0.4, jerk: 0.2, maxTurn: 0.2, maxPitch: 0.08, shy: 0.8, turn: 0.3, alt: [10, 40], yAmp: 14, clear: 0.12, bank: 0.2, margin: 6, first: [90, 220], next: [260, 520], kind: 'big', fr: 1.0, maxDist: 220, freqK: 0.2 },
   isopod:      { mode: 'crawl', mat: { mode: 'wave', freq: 7, amp: 0.045, wave: 30, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.28], burst: 1.1, acc: 2, shy: 0.8, turn: 0.4, lift: 0.07, first: [20, 60], next: [30, 80], kind: 'fish', fr: 0.9, maxDist: 70, freqK: 6 },
   ventoctopus: { mode: 'crawl', mat: { mode: 'wave', freq: 3.2, amp: 0.06, wave: 12, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.3], burst: 2.4, acc: 3, shy: 0.9, turn: 0.5, lift: 0.1, leash: 14, jet: true, first: [20, 70], next: [60, 140], kind: 'fish', fr: 1.0, maxDist: 70, freqK: 3 },
 };
@@ -234,7 +248,7 @@ const WHALE_SPINE = [0.34, 0.13, 0.2, 0.14, 0.04, 0.12, -0.12, 0.09, -0.3, 0.05]
 class Critter {
   constructor(scene, def) {
     this.def = def; this.o = BEH[def.id]; this.id = def.id;
-    this.mat = makeDeepMaterial(this.o.mat);
+    this.mat = makeDeepMaterial({ ...this.o.mat, bend: !!this.o.bend });
     this.mesh = new THREE.Mesh(geo(def.id), this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ';
     scene.add(this.mesh);
     this.halos = new Halos(this.mesh, this.mesh.geometry.userData.lights, this.mat);
@@ -243,7 +257,13 @@ class Critter {
     this.len = 1; this.speed = 0.3; this.y0 = -60; this.home = null; this.lift = 0; this.pause = 0;
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
-  deactivate(retry) { this.active = false; this.mesh.visible = false; this.timer = retry ?? R(this.o.next[0], this.o.next[1]); this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; }
+  deactivate(retry) { this.active = false; this.mesh.visible = false; this.timer = retry ?? R(this.o.next[0], this.o.next[1]); this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; this.mat.userData.u.uBend.value.set(0, 0); }
+  /** Body curve of a long animal (as Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate, up / down with the pitch rate (this.pitch against pitch0, the pitch before this frame's change). o.bend = { k, cap } */
+  bendBody(dt, spd, pitch0) {
+    const { k, cap } = this.o.bend, sw = Math.max(1.2, spd || 0) * 2, bu = this.mat.userData.u.uBend.value, e = 1 - Math.exp(-dt * 1.3), L = this.len || 1;
+    bu.x += (clamp(-this.yawRate * L / sw * k, -cap[0], cap[0]) - bu.x) * e;
+    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * k, -cap[1], cap[1]) - bu.y) * e;
+  }
   /** smoothed fear of the sub; returns the bearing pointing away from it */
   scare(sub, dt) {
     const f = alarm(sub, this.pos.x, this.pos.y, this.pos.z, this.o.shy * (this.o.mode === 'swim' ? Math.max(0.6, this.len * 0.12) ** 0.5 : 1));
@@ -266,7 +286,7 @@ class Critter {
     }
     this.len = R(def.len[0], def.len[1]); this.mesh.scale.setScalar(this.len);
     this.mat.color.setScalar(R(...TINT[def.id]));
-    this.speed = R(o.cruise[0], o.cruise[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined; this.yawRate = 0; this.pitch = 0; this.roll = 0; this.lift = 0; this.pause = 0;
+    this.speed = R(o.cruise[0], o.cruise[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined; this.yawRate = 0; this.pitch = 0; this.roll = 0; this.lift = 0; this.pause = 0; this.mat.userData.u.uBend.value.set(0, 0);
     let y;
     if (at) y = at.y;
     else if (o.mode === 'crawl') y = g + this.len * o.lift;
@@ -317,7 +337,7 @@ class Critter {
     const v = swim(this, dt, this.speed, o.burst, o.acc, o.jerk);
     const sp = o.pulse ? v * (0.5 + 1.0 * Math.pow(Math.max(0, Math.sin(t * (1.1 + this.fear * 2.2))), 2)) : v;
     const dy = clamp((wantY - this.pos.y) * 0.25, -0.8, 1.4);
-    const dp = (clamp(dy / Math.max(0.4, sp), -0.4, 0.55) - this.pitch) * (1 - Math.exp(-dt * 1.2));
+    const pitch0 = this.pitch, dp = (clamp(dy / Math.max(0.4, sp), -0.4, 0.55) - this.pitch) * (1 - Math.exp(-dt * 1.2));
     this.pitch += o.maxPitch ? clamp(dp, -o.maxPitch * dt, o.maxPitch * dt) : dp;
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
@@ -325,6 +345,7 @@ class Critter {
     if (this.pos.y < g) this.pos.y = g;
     if (this.pos.y > -2) this.pos.y = -2;
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
+    if (o.bend) this.bendBody(dt, sp, pitch0);
   }
   /** seabed crawler: follows the ground, pitch / roll from the slope, wanders and pauses; scuttles (or jets, for the octopus) when scared */
   crawl(dt, field, sub) {
@@ -388,8 +409,9 @@ class Critter {
 // ───────────────────────────── instanced groups ─────────────────────────────
 /** Common state of an instanced cluster: per-member arrays and the fear of nearby threats. */
 class Cluster {
-  constructor(scene, def, geometry, cap, matOpts) {
-    this.def = def; this.cap = cap; this.mat = makeDeepMaterial(matOpts); this.mesh = mkInstanced(scene, geometry, this.mat, cap);
+  constructor(scene, def, geometry, cap, matOpts, bend) {   // bend: { k, cap } turns on the per-instance body bend (src/bend.js) for elongate bodies
+    this.def = def; this.cap = cap; this.mat = makeDeepMaterial({ ...matOpts, bend: !!bend }); this.mesh = mkInstanced(scene, geometry, this.mat, cap);
+    if (bend) { enableBend(this.mesh, cap); this.mesh.userData.bendOpt = bend; }
     this.P = new Float32Array(cap * 3); this.V = new Float32Array(cap * 3); this.O = new Float32Array(cap * 3);
     this.PH = new Float32Array(cap); this.SZ = new Float32Array(cap); this.YAW = new Float32Array(cap); this.PIT = new Float32Array(cap); this.FL = new Float32Array(cap);
     this.active = false; this.n = 0; this.t = 0; this.fear = 0; this.timer = R(10, 40); this.c = new THREE.Vector3(); this.radius = 3; this.site = null; this.frozen = false;
@@ -401,12 +423,12 @@ class Cluster {
     return this.fear;
   }
   tint(i, c) { this.mesh.setColorAt(i, c); }
-  hide() { this.active = false; this.mesh.count = 0; if (this.site) { this.site = null; } this.frozen = false; }
+  hide() { this.active = false; this.mesh.count = 0; if (this.site) { this.site = null; } this.frozen = false; resetBend(this.mesh); }
 }
 
 /** School of lanternfish: a loose ball of members following a wandering centre; rises toward the surface at night. */
 class School extends Cluster {
-  constructor(scene, def) { super(scene, def, geo('lantern'), 80, { mode: 'wave', freq: 9, amp: 0.1, wave: 6, axis: [1, 0, 0], pulse: 0.5 }); this.D = new Float32Array(80 * 3); this.W = new Float32Array(80); this.vc = new THREE.Vector3(); this.yaw = 0; this.speed = 1; this.spread = 1; }
+  constructor(scene, def) { super(scene, def, geo('lantern'), 80, { mode: 'wave', freq: 9, amp: 0.1, wave: 6, axis: [1, 0, 0], pulse: 0.5 }, { k: 1.2, cap: [0.28, 0.18] }); this.D = new Float32Array(80 * 3); this.W = new Float32Array(80); this.vc = new THREE.Vector3(); this.yaw = 0; this.speed = 1; this.spread = 1; }
   spawn(field, sub, ctx, at) {
     const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
     if (!accept(sp)) { this.timer = R(3, 8); return false; }

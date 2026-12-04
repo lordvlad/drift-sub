@@ -84,7 +84,7 @@ export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mo
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u, { uTime: shared.uTime });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;\nuniform vec2 uBend;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime, uFreq, uOff, uAmp, uWave;\nuniform vec3 uAxis;\nuniform vec2 uBend;\n#if defined(BEND) && defined(USE_INSTANCING)\nattribute vec2 aBend;\n#endif')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   #ifdef USE_INSTANCING
@@ -101,7 +101,12 @@ export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mo
   #endif
   #ifdef BEND
   float bt = max(0.0, 0.5 - position.z); bt *= bt;
-  transformed.x += uBend.x * bt; transformed.y += uBend.y * bt;
+  #ifdef USE_INSTANCING
+  vec2 bd = uBend + aBend;
+  #else
+  vec2 bd = uBend;
+  #endif
+  transformed.x += bd.x * bt; transformed.y += bd.y * bt;
   #endif
 }`);
   };

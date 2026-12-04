@@ -5,6 +5,7 @@ import { sharkGeometry } from './models/shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
+import { enableBend, bendInstance, resetBend } from './bend.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -439,8 +440,8 @@ const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.E
 class Pod {
   constructor(scene, geo, list, max, o) {
     this.list = list; this.o = o; this.max = max;
-    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 3, axis: [0, 1, 0] });
-    this.mesh = new THREE.InstancedMesh(geo, this.mat, max); this.mesh.frustumCulled = false; this.mesh.count = 0;
+    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 3, axis: [0, 1, 0], bend: true });
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, max); this.mesh.frustumCulled = false; this.mesh.count = 0; enableBend(this.mesh, max);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);
     this.P = new Float32Array(max * 3); this.OFF = new Float32Array(max * 3); this.PH = new Float32Array(max); this.SC = new Float32Array(max);
     this.YAW = new Float32Array(max); this.PIT = new Float32Array(max);
@@ -514,11 +515,12 @@ class Pod {
       _pq.setFromEuler(_pe.set(-this.PIT[i], this.YAW[i], -this.yawRate * 0.8));
       _pm.compose(_pv.set(this.P[j], this.P[j + 1], this.P[j + 2]), _pq, _ps.setScalar(this.SC[i]));
       _pm.toArray(arr, i * 16);
+      bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend, [0.28, 0.18]);   // members arc through turns like the leader
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 220) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.v = undefined; }
+  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.v = undefined; resetBend(this.mesh); }
 }
 
 export class Fauna {
@@ -538,8 +540,8 @@ export class Fauna {
         speed: [1.2, 2], alt: [3, 12], margin: 3, clear: 0.1, turn: 0.8, bank: 0.5, exotic: 0.05, pulse: true }),
     ];
     this.pods = [
-      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
-      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', bend: 1.3, shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
+      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: 1.6, shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
     ];
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));

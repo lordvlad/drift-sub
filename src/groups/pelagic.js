@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
+import { enableBend, bendInstance, resetBend } from '../bend.js';
 import { alarm, swim } from '../fauna.js';
 import { bandY, registerSpecies } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
@@ -29,27 +30,27 @@ export const PELAGIC = [
   { id: 'yellowfin', name: 'Yellowfin tuna', hab: 'open', cls: 'school', min: 6, max: 55, value: 26, weight: 3, len: [1.0, 1.7], count: [10, 34], second: true,
     aff: { open: 1, deep: 0.35 }, thresh: 0.5, near: ['dropoff', 'seamount'], nearChance: 0.3,
     mode: 'cruise', cruise: [3.2, 4.6], burst: 11, acc: 5, shy: 0.8, depth: [8, 36], shape: [0.5, 0.38, 1.9], r0: 2, rk: 1.15, rmax: 14,
-    mat: { amp: 0.1, freq: 10, wave: 6 }, act: { night: 0.5, dawn: 1.3, morning: 1.2, day: 1.1, evening: 1.3 } },
+    mat: { amp: 0.1, freq: 10, wave: 6 }, bend: { k: 1.3, cap: [0.28, 0.18] }, act: { night: 0.5, dawn: 1.3, morning: 1.2, day: 1.1, evening: 1.3 } },
   { id: 'mahi', name: 'Mahi-mahi', hab: 'open', cls: 'school', min: 2, max: 24, value: 22, weight: 2.5, len: [0.8, 1.3], count: [3, 10], second: true,
     aff: { open: 1 }, thresh: 0.6, near: ['seamount'], nearChance: 0.15,
     mode: 'cruise', cruise: [2.2, 3.2], burst: 9, acc: 5, shy: 0.7, depth: [3.5, 12], shape: [0.8, 0.5, 1.2], r0: 1.4, rk: 1.3, rmax: 7,
-    mat: { amp: 0.11, freq: 9, wave: 6 }, act: { night: 0.3, dawn: 1.3, morning: 1.5, day: 1.5, evening: 1.1 } },
+    mat: { amp: 0.11, freq: 9, wave: 6 }, bend: { k: 1.3, cap: [0.28, 0.18] }, act: { night: 0.3, dawn: 1.3, morning: 1.5, day: 1.5, evening: 1.1 } },
   { id: 'gbarracuda', name: 'Great barracuda', hab: 'open', cls: 'school', min: 3, max: 36, value: 34, weight: 2.5, len: [1.0, 1.7], count: [3, 14], second: true,
     aff: { open: 0.85, reef: 0.55, bigreef: 0.9, wreck: 1, cave: 0.3 }, thresh: 0.45, near: ['wreck', 'bigreef', 'seamount'], nearChance: 0.3,
     mode: 'hover', cruise: [0.2, 0.5], burst: 8.5, acc: 7, shy: 0.55, depth: [4, 16], shape: [0.55, 0.4, 1.5], r0: 2, rk: 1.2, rmax: 8,
-    mat: { amp: 0.09, freq: 6, wave: 6 }, act: { night: 0.8, dawn: 1.3, morning: 1.1, day: 1, evening: 1.3 } },
+    mat: { amp: 0.09, freq: 6, wave: 6 }, bend: { k: 1.3, cap: [0.28, 0.18] }, act: { night: 0.8, dawn: 1.3, morning: 1.1, day: 1, evening: 1.3 } },
   { id: 'sailfish', name: 'Sailfish', hab: 'open', cls: 'sailfish', min: 3, max: 40, value: 140, rare: true, weight: 1, len: [2.2, 3.1],
-    aff: { open: 1, deep: 0.3 }, thresh: 0.55, mat: { amp: 0.07, freq: 5, wave: 5 }, act: { night: 0.3, dawn: 1.7, morning: 1.3, day: 1, evening: 1.6 } },
+    aff: { open: 1, deep: 0.3 }, thresh: 0.55, mat: { amp: 0.07, freq: 5, wave: 5 }, bend: { k: 1.4, cap: [0.3, 0.2] }, act: { night: 0.3, dawn: 1.7, morning: 1.3, day: 1, evening: 1.6 } },
   { id: 'hammerhead', name: 'Scalloped hammerhead', hab: 'open', cls: 'school', min: 10, max: 58, value: 95, rare: true, weight: 0.8, len: [2.2, 3.6], count: [6, 22],
     aff: { open: 0.8, deep: 0.7 }, thresh: 0.5, near: ['seamount', 'dropoff'], nearChance: 0.5,
     mode: 'cruise', cruise: [1.5, 2.4], burst: 6.5, acc: 2.5, shy: 1.35, depth: [14, 44], shape: [1.0, 0.45, 1.3], r0: 5, rk: 2.4, rmax: 15,
-    mat: { amp: 0.09, freq: 4, wave: 5 }, act: { night: 0.8, dawn: 2.2, morning: 0.8, day: 0.45, evening: 2.4 } },
+    mat: { amp: 0.09, freq: 4, wave: 5 }, bend: { k: 1.3, cap: [0.28, 0.18] }, act: { night: 0.8, dawn: 2.2, morning: 0.8, day: 0.45, evening: 2.4 } },
   { id: 'moray', name: 'Green moray', hab: 'cave', cls: 'moray', bottom: true, min: 4, max: 45, value: 48, weight: 2, len: [1.4, 2.1], second: true,
     aff: { cave: 1, wreck: 1, bigreef: 0.9, reef: 0.55, rock: 0.5 }, thresh: 0.3,
-    mat: { amp: 0.012, freq: 4.5, wave: 9 }, act: { night: 1.8, dawn: 1.3, morning: 0.8, day: 0.7, evening: 1.5 } },
+    mat: { amp: 0.012, freq: 4.5, wave: 9 }, bend: { k: 2.2, cap: [0.4, 0.2] }, act: { night: 1.8, dawn: 1.3, morning: 0.8, day: 0.7, evening: 1.5 } },
   { id: 'goliath', name: 'Goliath grouper', hab: 'cave', cls: 'goliath', min: 8, max: 55, value: 115, rare: true, weight: 1, len: [1.7, 2.6],
     aff: { wreck: 1.3, cave: 1, bigreef: 0.8, reef: 0.35, rock: 0.4 }, thresh: 0.3, near: ['wreck', 'cave', 'arch', 'bigreef', 'garden'], nearChance: 0.7,
-    mat: { amp: 0.05, freq: 3, wave: 4 }, act: { night: 0.7, dawn: 1.3, morning: 1.1, day: 1, evening: 1.2 } },
+    mat: { amp: 0.05, freq: 3, wave: 4 }, bend: { k: 1, cap: [0.2, 0.12] }, act: { night: 0.7, dawn: 1.3, morning: 1.1, day: 1, evening: 1.2 } },
   { id: 'hawksbill', name: 'Hawksbill turtle', hab: 'cave', cls: 'hawksbill', min: 3, max: 35, value: 95, rare: true, weight: 1, len: [0.85, 1.25],
     aff: { reef: 0.8, bigreef: 1, wreck: 0.5, cave: 0.5, rock: 0.25, open: 0.08 }, thresh: 0.3, near: ['bigreef', 'arch'], nearChance: 0.3,
     mat: { mode: 'flap', amp: 0.15, freq: 3, wave: 2 }, act: { night: 0.5, dawn: 1.2, morning: 1.4, day: 1.3, evening: 1 } },
@@ -111,8 +112,8 @@ const BAND = (sp, y, g, m) => bandY(sp, y, g, m);
 class School {
   constructor(scene, sp, geo, slot) {
     this.sp = sp; this.slot = slot; this.cap = sp.count[1];
-    this.mat = makeCreatureMaterial(sp.mat);
-    this.mesh = new THREE.InstancedMesh(geo, this.mat, this.cap); this.mesh.frustumCulled = false; this.mesh.count = 0;
+    this.mat = makeCreatureMaterial({ ...sp.mat, bend: !!sp.bend });
+    this.mesh = new THREE.InstancedMesh(geo, this.mat, this.cap); this.mesh.frustumCulled = false; this.mesh.count = 0; if (sp.bend) enableBend(this.mesh, this.cap);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);
     const n = this.cap;
     this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.D = new Float32Array(n * 3); this.O = new Float32Array(n * 3);
@@ -193,7 +194,7 @@ class School {
     const maxSp = spd * 1.35 + 1.0 + (sp.mode === 'hover' ? 1.5 : 0), arr = this.mesh.instanceMatrix.array;
     const dartR = (1.2 + Math.pow(sub.speed, 1.3) * 1.4) * (0.7 + this.size * 0.3), dartK = 1.5 + sub.speed * 2.2;
     const kd = 1 - Math.exp(-dt * (3 + this.fs * 4)), kdir = 1 - Math.exp(-dt * 6), clr = this.size * 0.3 + 0.4;
-    const top = -Math.max(2, sp.min), bot = -sp.max;
+    const top = -Math.max(2, sp.min), bot = -sp.max, bk = sp.bend;
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, a = t * this.W[i] + this.PH[i];
       let ox = (this.O[j] + 0.3 * Math.sin(a)) * sx, oy = (this.O[j + 1] + 0.25 * Math.sin(a * 1.3 + 1)) * sy, oz = (this.O[j + 2] + 0.3 * Math.cos(a * 0.9)) * sz;
@@ -227,13 +228,14 @@ class School {
       arr[m + 4] = ux * s; arr[m + 5] = uy * s; arr[m + 6] = uz * s; arr[m + 7] = 0;
       arr[m + 8] = dx * s; arr[m + 9] = dy * s; arr[m + 10] = dz * s; arr[m + 11] = 0;
       arr[m + 12] = this.P[j]; arr[m + 13] = this.P[j + 1]; arr[m + 14] = this.P[j + 2]; arr[m + 15] = 1;
+      if (bk) bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], Math.atan2(dx, dz), Math.asin(clamp(dy, -1, 1)), s, bk.k, bk.cap);   // members arc through turns like the lead fish
       if (i === this.hid) { arr[m] = arr[m + 1] = arr[m + 2] = arr[m + 4] = arr[m + 5] = arr[m + 6] = arr[m + 8] = arr[m + 9] = arr[m + 10] = 0; }   // member taken out of the display (see take())
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     this.mat.userData.u.uFreq.value = Math.min(sp.mode === 'hover' ? 9 : 15, sp.mat.freq * (0.55 + spd / Math.max(0.5, this.cruise) * 0.35) / (0.6 + this.size * 0.3));
     if (Math.hypot(this.c.x - sub.pos.x, this.c.z - sub.pos.z) > 195) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = R(25, 70); }
+  despawn() { this.active = false; this.mesh.count = 0; this.timer = R(25, 70); resetBend(this.mesh); }
   threat(push) {
     const sp = this.sp; if (sp.id === 'hammerhead') push({ x: this.c.x, y: this.c.y, z: this.c.z, r: this.radius + 8 });
     else if (sp.id === 'gbarracuda') push({ x: this.c.x, y: this.c.y, z: this.c.z, r: this.radius + 5 });
@@ -258,7 +260,7 @@ class School {
 // ───────────────────────────── single animals ─────────────────────────────
 class Animal {
   constructor(scene, sp, geo, slot) {
-    this.sp = sp; this.slot = slot; this.mat = makeCreatureMaterial(sp.mat); if (GAIN[sp.id]) this.mat.color.setScalar(GAIN[sp.id]);
+    this.sp = sp; this.slot = slot; this.mat = makeCreatureMaterial({ ...sp.mat, bend: !!sp.bend }); if (GAIN[sp.id]) this.mat.color.setScalar(GAIN[sp.id]);
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fear = 0; this.fs = 0; this.len = 1; this.t = 0; this.active = false;
     this.timer = R(2, 14);
@@ -274,7 +276,16 @@ class Animal {
   /** highest seabed under the next few lookahead points */
   ahead(field, ax, az, dists) { let m = field.heightAt(this.pos.x, this.pos.z); for (const d of dists) m = Math.max(m, field.heightAt(this.pos.x + ax * d, this.pos.z + az * d)); return m; }
   ground(field, clear) { const g = field.heightAt(this.pos.x, this.pos.z) + clear; if (this.pos.y < g) this.pos.y = g; }
-  despawn() { this.active = false; this.mesh.visible = false; this.timer = R(40, 110); this.v = undefined; this.fs = 0; this.fear = 0; }
+  despawn() { this.active = false; this.mesh.visible = false; this.timer = R(40, 110); this.v = undefined; this.fs = 0; this.fear = 0; this.mat.userData.u.uBend.value.set(0, 0); }
+  /**
+   * Body curve of a long animal (see Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate (`yr`, default this.yawRate), up / down with the pitch rate
+   * (this.pitch against `pitch0`, the pitch before this frame's change). Uses the species' sp.bend = { k, cap }.
+   */
+  bendBody(dt, spd, pitch0, yr = this.yawRate) {
+    const { k, cap } = this.sp.bend, sw = Math.max(1.2, spd || 0) * 2, bu = this.mat.userData.u.uBend.value, e = 1 - Math.exp(-dt * 1.3), L = this.len || 1;
+    bu.x += (clamp(-yr * L / sw * k, -cap[0], cap[0]) - bu.x) * e;
+    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * k, -cap[1], cap[1]) - bu.y) * e;
+  }
   distTo(sub) { return Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); }
   /** sphere-chain body: [z, r] in units of body length. Pushes (pos) out and cancels the inward velocity; returns the impact speed. */
   hit(chain, speed, pos, vel, radius) {
@@ -332,12 +343,14 @@ class Sailfish extends Animal {
     const gA = this.ahead(field, ax, az, [6, 14, 26, 40]);
     const wantY = BAND(sp, Math.max(-wantDepth, gA + 4), gA, 3);
     const dy = clamp((wantY - this.pos.y) * 0.25, -2, 3);
+    const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.45, 0.6) - this.pitch) * (1 - Math.exp(-dt * 1.8));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.pos.y = Math.min(this.pos.y, -Math.max(2, sp.min));
     this.ground(field, L * 0.1 + 0.8);
     this.roll += (-this.yawRate * 1.2 - this.roll) * (1 - Math.exp(-dt * 2));
+    this.bendBody(dt, spd, pitch0);
     this.mat.userData.u.uFreq.value = Math.min(6.5, 2.2 + spd * 0.45);
     this.place();
     if (this.distTo(sub) > 200) this.despawn();
@@ -377,11 +390,13 @@ class Grouper extends Animal {
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
     const gA = this.ahead(field, ax, az, [L * 0.6, L * 1.4, L * 2.5]);
     const wantY = BAND(sp, gA + this.alt + 0.3 * Math.sin(t * 0.2) + L * 0.2, gA, L * 0.3);
+    const pitch0 = this.pitch;
     this.pitch += (clamp((wantY - this.pos.y) * 0.15 / Math.max(0.4, spd), -0.4, 0.4) - this.pitch) * (1 - Math.exp(-dt * 1.5));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt + (wantY - this.pos.y) * 0.3 * dt;
     this.ground(field, L * 0.14 + 0.5);
     this.roll += (-this.yawRate * 0.8 - this.roll) * (1 - Math.exp(-dt * 2));
+    this.bendBody(dt, spd, pitch0);
     this.mat.userData.u.uAmp.value = 0.03 + 0.03 * clamp(spd / 2, 0, 1); this.mat.userData.u.uFreq.value = 2 + spd * 1.2;
     this.place();
     if (this.distTo(sub) > 205) this.despawn();
@@ -504,7 +519,7 @@ class Moray extends Animal {
         this.cool = R(20, 60);
         if (Math.random() < (night ? 0.8 : dusk ? 0.35 : 0.05)) this.go(ctx);
       }
-      this.den(); u.uAmp.value = 0.012 + 0.012 * Math.sin(t * 2.2);
+      this.den(); u.uAmp.value = 0.012 + 0.012 * Math.sin(t * 2.2); this.bendBody(dt, 0, this.pitch, 0);   // in the hole the body is straight (no turn)
     } else {
       // free swimming along the seabed: 'out' wanders to a waypoint, 'back' returns to the hole
       const gHere = field.heightAt(this.pos.x, this.pos.z);
@@ -518,7 +533,7 @@ class Moray extends Animal {
         this.pos.x += (tk[0] - this.pos.x) * k; this.pos.y += (tk[1] - this.pos.y) * k; this.pos.z += (tk[2] - this.pos.z) * k;
         this.yaw += angDiff(this.yaw, this.denYaw) * k; this.pitch *= 1 - k; this.v = 0.2;
         if (Math.hypot(tk[0] - this.pos.x, tk[2] - this.pos.z) < 0.04) { this.state = 'den'; this.p = 0.3; this.cool = R(20, 50); }
-        u.uAmp.value = 0.05; this.place(); return;
+        u.uAmp.value = 0.05; this.bendBody(dt, 0, this.pitch, 0); this.place(); return;
       } else {
         const tx = this.hole.x + this.dir.x * (0.15 * L), tz = this.hole.z + this.dir.z * (0.15 * L), d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
         want = Math.atan2(tx - this.pos.x, tz - this.pos.z);
@@ -532,6 +547,7 @@ class Moray extends Animal {
       const g = field.heightAt(this.pos.x, this.pos.z), ty = this.state === 'back' ? this.hole.y : g + 0.18 * L * 0.5 + 0.12;
       this.pos.y += (ty - this.pos.y) * Math.min(1, dt * 2); this.pos.y = Math.max(this.pos.y, g + L * 0.06 + 0.04);
       u.uAmp.value = 0.1 + 0.03 * spd; u.uFreq.value = 3.5 + spd * 2;
+      this.bendBody(dt, spd, this.pitch);
     }
     this.place();
     if (this.distTo(sub) > 200) this.despawn();
