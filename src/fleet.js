@@ -61,6 +61,7 @@ export class Fleet {
     this.active = 'lemon'; this.owned = ['lemon']; this.items = {}; this.damage = {};
     this.shared = [];   // items that belong to the whole profile (album expansions), not to one sub
     this.sub = null; this.listeners = [];
+    this._repairLock = false;
     try {
       const j = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (j) {
@@ -79,7 +80,10 @@ export class Fleet {
     setInterval(() => this.save(), 5000);
   }
   /** The live Sub instance whose hull damage belongs to the active sub. */
-  bind(sub) { this.sub = sub; sub.damage = this.damage[this.active] || 0; }
+  bind(sub) { this.sub = sub; sub.damage = this.damage[this.active] || 0; sub.repairLock = this._repairLock; }
+  /** true while a mini game (the canyon run) forbids repairs: the repair kit cannot be bought and the sub's slow self-repair pauses */
+  get repairLock() { return this._repairLock; }
+  set repairLock(v) { this._repairLock = !!v; if (this.sub) this.sub.repairLock = this._repairLock; this._emit('repairLock'); }
   save() {
     if (this.sub) this.damage[this.active] = this.sub.damage;
     try { localStorage.setItem(KEY, JSON.stringify({ active: this.active, owned: this.owned, items: this.items, damage: this.damage, shared: this.shared })); } catch {}
@@ -129,6 +133,7 @@ export class Fleet {
     if (!this.owns(sub)) return 'not owned';
     if (!it.consumable && this.has(id, sub)) return 'owned';
     if (it.requires && !this.has(it.requires, sub)) return 'needs ' + ITEM[it.requires].name;
+    if (id === 'repair' && this._repairLock) return 'locked';
     if (id === 'repair' && this.damageOf(sub) < 0.005) return 'undamaged';
     if (wallet.n < this.priceOf(id, sub)) return 'pearls';
     return '';

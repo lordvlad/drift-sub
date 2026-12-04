@@ -1,6 +1,6 @@
 /**
  * Record list of the long chase: the five longest times with date, distance and the picture taken when the fish got away.
- * Meta data lives in localStorage 'drift-pursuit' (read synchronously by the logbook); the JPEG blobs live in IndexedDB 'drift-pursuit'
+ * Meta data lives in localStorage 'drift-pursuit' (read synchronously by the Records tab); the JPEG blobs live in IndexedDB 'drift-pursuit'
  * (falls back to memory when IndexedDB is unavailable). Only the top five images are kept.
  */
 import { t, locale } from '../i18n.js';
@@ -62,12 +62,16 @@ export async function imageUrl(id) {
 /** m:ss */
 export const fmtScore = (s) => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-/** Quiet record line for the Barracuda's logbook tab: the personal best with its date and picture, the other entries smaller below. Nothing when there are none. */
+/** True once a chase has been recorded (the Records tab keeps the section secret until then). */
+export const hasRecords = () => list.length > 0;
+
+/** Records-tab section: heading, the personal best with its date, distance and picture, the other entries smaller below. Nothing when there are none. */
 let styled = false;
-export function renderBest(body) {
+export function renderRecords(body) {
   if (!list.length) return;
-  if (!styled) { styled = true; addStyle(`.pr-box{margin-top:16px;display:flex;flex-direction:column;gap:6px;opacity:.85}.pr-row{display:flex;align-items:center;gap:12px}
+  if (!styled) { styled = true; addStyle(`.pr-box{margin-top:8px;display:flex;flex-direction:column;gap:6px;opacity:.85}.pr-row{display:flex;align-items:center;gap:12px}
 .pr-row img{width:96px;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#041a28;flex:none}.pr-row.sm img{width:52px;border-radius:6px}.pr-row.sm{opacity:.7;font-size:12px}`); }
+  const h = document.createElement('h3'); h.textContent = t('Hot pursuit'); body.appendChild(h);
   const box = document.createElement('div'); box.className = 'pr-box';
   const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
   const nbsp = '\u00a0', dist = (m) => (m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm');

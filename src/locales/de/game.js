@@ -248,6 +248,8 @@ registerStrings('de', {
 
   // ---------- commissions ----------
   'Commissions': 'Aufträge',
+  'Requests': 'Aufträge',
+  'Records': 'Bestenliste',
   'Coral Cove Aquarium': 'Aquarium Korallenbucht',
   'Tideline Quarterly': 'Tideline Quarterly',
   'Halcyon Research Station': 'Forschungsstation Halcyon',

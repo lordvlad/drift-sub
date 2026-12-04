@@ -8,4 +8,5 @@ registerStrings('de', {
   'Distance {dist}': 'Strecke {dist}',
   'New record!': 'Neuer Rekord!',
   'Personal best: {time}': 'Persönliche Bestzeit: {time}',
+  'Hot pursuit': 'Heiße Verfolgung',
 });

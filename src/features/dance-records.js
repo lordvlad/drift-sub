@@ -1,6 +1,6 @@
 /**
  * Record list of the Manta's jelly game: the five longest rounds with their date, kept in localStorage 'drift-dance'.
- * Read synchronously by the Manta's Logbook tab (renderBest).
+ * Read synchronously by the Records tab of the Commissions panel (renderRecords).
  */
 import { t, locale } from '../i18n.js';
 import { addStyle } from '../ui.js';
@@ -27,11 +27,15 @@ export function addRecord({ rounds, t: when }) {
   return { rank: list.indexOf(rec) + 1, prev };
 }
 
-/** Quiet record line for the Manta's logbook tab: the personal best with its date, the other entries smaller below. Nothing when there are none. */
+/** True once a game has been recorded (the Records tab keeps the section secret until then). */
+export const hasRecords = () => list.length > 0;
+
+/** Records-tab section: heading, the personal best with its date, the other entries smaller below. Nothing when there are none. */
 let styled = false;
-export function renderBest(body) {
+export function renderRecords(body) {
   if (!list.length) return;
-  if (!styled) { styled = true; addStyle('.dr-box{margin-top:16px;display:flex;flex-direction:column;gap:4px;opacity:.85}.dr-box .sm{opacity:.7;font-size:12px}'); }
+  if (!styled) { styled = true; addStyle('.dr-box{margin-top:8px;display:flex;flex-direction:column;gap:4px;opacity:.85}.dr-box .sm{opacity:.7;font-size:12px}'); }
+  const h = document.createElement('h3'); h.textContent = t('Dance along'); body.appendChild(h);
   const box = document.createElement('div'); box.className = 'dr-box';
   const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
   list.forEach((r, i) => {

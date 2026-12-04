@@ -8,6 +8,9 @@ import { t, locale } from '../i18n.js';
 import { addPanel, addTool, addStyle, registerIcons } from '../ui.js';
 import { bus } from '../bus.js';
 import { generate, matches, SLOTS, CLIENTS, LIFETIME, commissionText, flavorText } from './commission-gen.js';
+import { renderRecords as renderCanyon } from './canyon-records.js';
+import { renderRecords as renderPursuit, hasRecords as hasPursuit } from './pursuit-records.js';
+import { renderRecords as renderDance, hasRecords as hasDance } from './dance-records.js';
 
 const KEY = 'drift-commissions';
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -27,8 +30,26 @@ export default {
 .ccard.done{border-color:#ffd21f88;background:#ffd21f12}.ccard .cclient{font-size:12px;letter-spacing:.06em;text-transform:uppercase;opacity:.6}
 .ccard .creq{font-size:18px;margin:4px 0 2px}.ccard .cflav{font-size:13px;opacity:.7;font-style:italic}
 .ccard .cfoot{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;flex-wrap:wrap}.ccard .cfoot .sp{flex:1}
-.cintro{opacity:.7;font-size:13px;margin:4px 0 0}`);
+.cintro{opacity:.7;font-size:13px;margin:4px 0 0}
+.ctabs{display:flex;gap:8px;margin:6px 0 4px}
+.ctabs .ctab{flex:none;display:inline-flex;align-items:center;min-height:40px;padding:0 20px;font-size:15px;white-space:nowrap}
+.ctabs .ctab.on{background:#ffd21f;color:#06222f;border-color:#ffd21f}`);
+    let tab = 'req';
     const render = () => {
+      panel.body.innerHTML = '';
+      const bar = document.createElement('div'); bar.className = 'ctabs'; bar.setAttribute('role', 'tablist');
+      for (const [id, label] of [['req', 'Requests'], ['rec', 'Records']]) {
+        const b = document.createElement('button'); b.className = 'ctab' + (id === tab ? ' on' : ''); b.textContent = t(label);
+        b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', id === tab);
+        b.addEventListener('click', () => { if (tab !== id) { tab = id; render(); } });
+        bar.appendChild(b);
+      }
+      const content = document.createElement('div');
+      panel.body.append(bar, content);
+      if (tab === 'rec') { renderCanyon(content); if (hasPursuit()) renderPursuit(content); if (hasDance()) renderDance(content); }
+      else renderRequests(content);
+    };
+    const renderRequests = (content) => {
       const now = Date.now();
       const cards = st.slots.map((c, i) => {
         if (!c) return '';
@@ -38,8 +59,8 @@ export default {
           <div class="cfoot"><span class="gold">${esc(t('\u25CE {n} bonus', { n: c.reward.toLocaleString(locale()) }))}</span>
           ${done ? `<span>${esc(t('Photographed \u2013 sell that snapshot to collect it.'))}</span>` : `<span class="muted">${esc(t('about {n} h left', { n: hrs }))}</span><span class="sp"></span><button data-i="${i}" class="decline">${esc(t('Not now'))}</button>`}</div></div>`;
       }).join('');
-      panel.body.innerHTML = `<p class="cintro">${esc(t('Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive as old ones are done.'))}</p>${cards}`;
-      for (const b of panel.body.querySelectorAll('.decline')) b.addEventListener('click', () => {
+      content.innerHTML = `<p class="cintro">${esc(t('Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive as old ones are done.'))}</p>${cards}`;
+      for (const b of content.querySelectorAll('.decline')) b.addEventListener('click', () => {
         const i = +b.dataset.i, others = st.slots.filter((c, k) => c && k !== i);
         st.slots[i] = generate(game, others, { once: st.once, recent: st.recent }) || null; refill(); render();
       });
@@ -80,7 +101,7 @@ export default {
       st.recent = [...st.recent, c.kind].slice(-5); st.slots.splice(i, 1); refill(); if (panel.isOpen) render();
     };
     bus.on('snapshot', onSnapshot); bus.on('sold', onSold);
-    panel.onOpen = () => { refill(); render(); validate().then((ch) => { if (ch && panel.isOpen) render(); }); };
+    panel.onOpen = () => { tab = 'req'; refill(); render(); validate().then((ch) => { if (ch && panel.isOpen) render(); }); };
     addTool('commBtn', 'clipboard', 'Commissions', () => panel.open());
     refill(); store.ready.then(validate);
     game.album.commissionTitle = (rec) => { const c = st.slots.find((x) => x && x.id === rec.commission); return c ? commissionText(c) : ''; };

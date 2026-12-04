@@ -15,7 +15,8 @@ import pelagic from './groups/pelagic.js';
 import jellies from './groups/jellies.js';
 import pursuit from './features/pursuit.js';
 import dance from './features/dance.js';
+import canyon from './features/canyon.js';
 import flora from './encyclopedia/flora.js';   // registers the Encyclopedia Flora tab at import time
 import terrain from './encyclopedia/terrain-pages.js';   // registers the Encyclopedia Terrain tab at import time
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pursuit, dance, flora, terrain, wrecks];
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pursuit, dance, canyon, flora, terrain, wrecks];

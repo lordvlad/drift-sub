@@ -55,6 +55,7 @@ function renderEquipment(host, sub) {
       else {
         if (why.startsWith('needs')) state = t('Requires {item}', { item: t(ITEM[it.requires].name) });
         else if (why === 'undamaged') state = t('Hull is undamaged');
+        else if (why === 'locked') state = t('Locked during the canyon run');
         else if (it.id === 'repair') state = t('Hull damage {n}%', { n: Math.round(fleet.damageOf(sub) * 100) });
         b = btn(`◎ ${fmt(price)}`, 'sbtn buy', !!why, () => {
           const r = fleet.buyItem(it.id, wallet, sub), here = sub === fleet.active;

@@ -1,9 +1,10 @@
 /**
- * A memory game with jellyfish, for the Manta. Drive the Manta (with the manoeuvring kit) so that a lit jellyfish stays in the beam of the
+ * A memory game with jellyfish, for any sub. Drive the sub so that a lit jellyfish stays in the beam of the
  * lamps for a few seconds: the jellies of that bloom that are in view hover and start to play a sequence of bounces (up, down, left, right,
- * forward, back). Repeat it with the sub's movement (rise / dive, strafe, thrust) - one gesture per move - and the sequence grows by one
- * every round. Score = rounds completed, top five kept in localStorage 'drift-dance' (dance-records.js, shown on the Manta's Logbook tab).
- * While it runs the sub's vertical thrust (and a bit of strafe) is boosted so that every move visibly bumps the sub.
+ * forward, back). Repeat it with the sub's movement (rise / dive, strafe - or turning, without the manoeuvring kit - and thrust) - one gesture
+ * per move - and the sequence grows by one every round. Score = rounds completed, top five kept in localStorage 'drift-dance'
+ * (dance-records.js, shown on the Records tab of the Commissions panel).
+ * While it runs the sub's vertical thrust (and a bit of strafe, if it has the kit) is boosted so that every move visibly bumps the sub.
  * The jellies are borrowed from their bloom (Bloom / JellyBloom: `frozen`, P, SZ, mesh); their positions are written back each frame after the
  * fauna update, so photos see the dancing positions.
  */
@@ -13,7 +14,6 @@ import { addStyle } from '../ui.js';
 import { addRecord, best, fmtRounds } from './dance-records.js';
 
 export const CFG = {
-  sub: 'manta',
   lampMin: 0.3,              // lamp level that counts as lighting
   range: 12, coneDeg: 25,    // a jelly this close and this near the sub's heading is "in the beam"
   holdTime: 3, grace: 0.5,   // s of continuous lighting, and the flicker a lost criterion may have
@@ -88,7 +88,7 @@ let vfWas = false;
 const vals = [0, 0, 0];
 function readInput(g) {
   if (g.viewfinder) { vals[0] = vals[1] = vals[2] = 0; vfWas = true; return false; }
-  const i = g.input; vals[0] = i.rise; vals[1] = i.strafe; vals[2] = i.thrust;
+  const i = g.input; vals[0] = i.rise; vals[1] = g.sub.stats.lateral ? i.strafe : Math.max(-1, Math.min(1, -g.sub.yawRate / 0.55)); vals[2] = i.thrust;   // no manoeuvring kit: turning is the left / right gesture, read from the sub's turn so keys, mouse and touch drag all work
   if (vfWas) { vfWas = false; gest.reset(vals); }
   return true;
 }
@@ -278,7 +278,7 @@ function glow(dt) {
 function idle(dt, g) {
   S.cool = Math.max(0, S.cool - dt);
   const sub = g.sub;
-  const ok = S.cool <= 0 && g.fleet.active === CFG.sub && sub.stats.lateral && g.lampLevel > CFG.lampMin && !g.viewfinder && started() && !panelOpen();
+  const ok = S.cool <= 0 && g.lampLevel > CFG.lampMin && !g.viewfinder && started() && !panelOpen();
   if (ok && jellyInBeam(sub)) { S.hold += dt; S.miss = 0; }
   else if (ok && S.hold > 0 && (S.miss += dt) <= CFG.grace) { /* a short flicker: keep the timer */ }
   else { S.hold = 0; S.miss = 0; }
@@ -286,7 +286,6 @@ function idle(dt, g) {
 }
 function run(dt, g) {
   const sub = g.sub, b = S.bloom;
-  if (g.fleet.active !== CFG.sub) return cancel('sub');
   if (!b.active) return cancel('gone');
   if (panelOpen()) return cancel('panel');
   S.lampOff = g.lampLevel > CFG.lampMin ? 0 : S.lampOff + dt;

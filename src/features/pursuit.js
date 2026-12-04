@@ -1,6 +1,7 @@
 /**
- * A long chase after one Great barracuda. In the Barracuda submarine, keep up with one of the fish for a while and it bolts; the sea is
- * then yours to race across until it outpaces you. The pursuit's length (seconds) is kept in a small top-five list (pursuit-records.js).
+ * A long chase after one Great barracuda. In any submarine, keep up with one of the fish for a while and it bolts; the sea is
+ * then yours to race across until it outpaces you. The pursuit's length (seconds) is kept in a small top-five list (pursuit-records.js,
+ * shown on the Records tab of the Commissions panel).
  * The fish is a single mesh drawn like a school member (pursuit-fish.js); its school slot is hidden through School.take().
  */
 import * as THREE from 'three';
@@ -9,12 +10,12 @@ import { addStyle } from '../ui.js';
 import { PELAGIC } from '../groups/pelagic.js';
 import { Flee, FishBody, PLAN } from './pursuit-fish.js';
 import { addRecord, qualifies, best, fmtScore } from './pursuit-records.js';
+import { captureView } from './capture-view.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
 export const CFG = {
-  sub: 'barracuda',
   followTime: 5,          // seconds of genuine following before the fish bolts
   followDist: 18,         // m
   followCos: 0.85,        // velocity similarity
@@ -95,37 +96,10 @@ function env() {
   return e;
 }
 
-// ---- a small picture of the sub's forward view, rendered offscreen (JPEG ~640 px) ----
-let rt = null, snapCam = null;
-const Q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), EUL = new THREE.Euler(0, 0, 0, 'YXZ');
-function captureView() {
-  const { renderer, scene, sub, camera, bubbles, snow, shafts, surface } = G;
-  const asp = clamp(innerWidth / Math.max(1, innerHeight), 1, 2), w = 640, h = Math.round(w / asp);
-  if (!rt || rt.width !== w || rt.height !== h) { rt?.dispose(); rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace }); }
-  snapCam ||= new THREE.PerspectiveCamera(58, 1, 0.1, 320);
-  snapCam.aspect = w / h; snapCam.updateProjectionMatrix();
-  snapCam.position.copy(sub.pos).addScaledVector(sub.fwd, 1.0); snapCam.position.y += 0.12;
-  snapCam.quaternion.setFromEuler(EUL.set(-sub.pitch, sub.yaw, 0)).multiply(Q180); snapCam.updateMatrixWorld(true);
-  const hidden = []; G.subModel.group.traverse((o) => { if (o.isMesh && o.visible) { o.visible = false; hidden.push(o); } });
-  const ps = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov) / 2), oldB = bubbles.uScale.value, oldS = snow.u.uScale.value;
-  bubbles.uScale.value = ps; snow.u.uScale.value = ps;
-  snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
-  renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
-  for (const o of hidden) o.visible = true;
-  bubbles.uScale.value = oldB; snow.u.uScale.value = oldS;
-  snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);
-  const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const img = new ImageData(new Uint8ClampedArray(w * h * 4), w, h), row = w * 4;
-  for (let y = 0; y < h; y++) img.data.set(buf.subarray((h - 1 - y) * row, (h - y) * row), y * row);   // GL rows are bottom-up
-  cv.getContext('2d').putImageData(img, 0, 0);
-  return new Promise((res) => cv.toBlob(res, 'image/jpeg', 0.82));
-}
-
 // ---- timer and end card ----
 let timerEl, cardEl, cardT = 0, cardUrl = '';
 function buildUi() {
-  addStyle(`#pursuitTimer{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:4;font-size:12px;letter-spacing:.14em;opacity:.5;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s}
+  addStyle(`#pursuitTimer{position:fixed;left:max(16px,var(--sal,0px));top:calc(14px + var(--sat,0px));z-index:4;font-size:12px;letter-spacing:.14em;opacity:.5;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s}
 #pursuitTimer[hidden]{display:none}
 #pursuitCard{position:fixed;left:50%;bottom:132px;transform:translate(-50%,10px);width:min(264px,80vw);z-index:25;background:#0b2f44e6;border:1px solid #9fe3ff44;border-radius:18px;padding:10px 10px 12px;text-align:center;font-size:13px;line-height:1.5;opacity:0;pointer-events:none;transition:opacity .6s,transform .6s;color:#dff6ff;backdrop-filter:blur(6px);cursor:pointer}
 #pursuitCard.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
@@ -168,7 +142,7 @@ function cancel() {
 }
 async function finish(kind, score) {
   S.phase = 'fade'; S.fade = 0; S.cool = CFG.cooldown; timerEl.hidden = true; follower.reset(); S.result = { kind, score, dist: S.subDist };
-  const dist = S.subDist, blob = await captureView().catch(() => null);
+  const dist = S.subDist, blob = await captureView(G).catch(() => null);
   const res = await addRecord({ score, dist, t: Date.now(), blob });
   showCard({ score, dist, kind, rank: res.rank, prev: res.prev, url: blob ? URL.createObjectURL(blob) : '' });
 }
@@ -179,29 +153,26 @@ const idleFollow = (sub, f) => {   // is the sub heading for the fish at a usefu
 
 function update(dt, g) {
   dt = Math.min(dt, 0.1);
-  if (cardT > 0) { cardT -= dt; if (cardT <= 0) hideCard(); }
+  if (cardT > 0) { cardT -= dt; if (cardT <= 0 || document.querySelector('.fpanel:not([hidden]), #album:not([hidden]), #bestiary:not([hidden])')) hideCard(); }   // a panel opening clears the end card
   const sub = g.sub;
   if (S.phase === 'idle') {
     S.cool = Math.max(0, S.cool - dt);
-    if (S.cool > 0 || g.fleet.active !== CFG.sub || !started()) { follower.reset(); return; }
+    if (S.cool > 0 || !started()) { follower.reset(); return; }
     const hit = follower.update(dt, sub, g.pelagic.schools);
     if (hit) start(hit);
     return;
   }
   const fish = S.fish, e = env();
   if (S.phase === 'run') {
-    if (g.fleet.active !== CFG.sub) { cancel(); }
-    else {
-      const dx = fish.x - sub.pos.x, dy = fish.y - sub.pos.y, dz = fish.z - sub.pos.z, d = Math.hypot(dx, dy, dz);
-      e.pressure = smooth(45, 12, d);
-      S.tau += dt; S.subDist += sub.speed * dt;
-      if (d > CFG.loseDist) { if (!S.far) S.farSince = S.tau; S.far += dt; } else S.far = 0;
-      if (idleFollow(sub, fish)) S.idle = 0; else { if (!S.idle) S.idleSince = S.tau; S.idle += dt; }
-      const sec = Math.floor(S.tau);
-      if (sec !== S.shown) { S.shown = sec; timerEl.textContent = sec + ' s'; }
-      if (S.far >= CFG.loseTime) finish('lost', S.farSince);
-      else if (S.idle >= CFG.idleTime) finish('idle', S.idleSince);
-    }
+    const dx = fish.x - sub.pos.x, dy = fish.y - sub.pos.y, dz = fish.z - sub.pos.z, d = Math.hypot(dx, dy, dz);
+    e.pressure = smooth(45, 12, d);
+    S.tau += dt; S.subDist += sub.speed * dt;
+    if (d > CFG.loseDist) { if (!S.far) S.farSince = S.tau; S.far += dt; } else S.far = 0;
+    if (idleFollow(sub, fish)) S.idle = 0; else { if (!S.idle) S.idleSince = S.tau; S.idle += dt; }
+    const sec = Math.floor(S.tau);
+    if (sec !== S.shown) { S.shown = sec; timerEl.textContent = sec + ' s'; }
+    if (S.far >= CFG.loseTime) finish('lost', S.farSince);
+    else if (S.idle >= CFG.idleTime) finish('idle', S.idleSince);
   } else e.pressure = 0;
   // the fish swims on (also while fading)
   fish.step(dt, e);
@@ -226,8 +197,9 @@ export default {
       emit(sp, 'fish', 1.1 * body.size * body.fade, S.fish.x, S.fish.y, S.fish.z, { checked: true, maxDist: 120, minFrac: 0.006 });
     } };
     g.pelagic.extras.push(extra);
+    g.bus.on('swap', () => cancel());
     buildUi();
-    g.pursuit = { S, CFG, PLAN, Flee, Follower, follower, start, cancel, finish, update, captureView, qualifies, get body() { return body; } };
+    g.pursuit = { S, CFG, PLAN, Flee, Follower, follower, start, cancel, finish, update, captureView: () => captureView(G), qualifies, get body() { return body; } };
     window.__pursuit = g.pursuit;
   },
   update,

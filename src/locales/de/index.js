@@ -7,3 +7,4 @@ import './world.js';   // flora, terrain, wreck pages
 import './pursuit.js';
 import './jellies.js';
 import './dance.js';
+import './canyon.js';

@@ -20,6 +20,8 @@ export class Sub {
     this.tweaks = { turn: 1, thrust: 1, bump: 1, repair: 1 };
     /** transient handling multipliers a mini game may set while it runs (default 1): vertical thrust, vertical damping, sideways thrust */
     this.vertBoost = 1; this.vertDamp = 1; this.latBoost = 1;
+    /** repairLock: the slow self-repair pauses (fleet.repairLock, set during the canyon run). forceRise: seconds left of an involuntary ascent (a mini game refreshes it): vertical input is overridden to a full rise, thrust is limited */
+    this.repairLock = false; this.forceRise = 0;
     /** motor heat: heat 0..1 (overheated at 1, released at HEAT_RELEASE), capK thrust/speed cap multiplier (1 normal .. HEAT_CAP), gain/cool: current rates per second */
     this.motor = { heat: 0, overheated: false, capK: 1, gain: HEAT_GAIN, cool: HEAT_COOL };
   }
@@ -48,6 +50,9 @@ export class Sub {
   }
   update(dt, input, terrain, field, fauna) {
     this.t += dt;
+    const forced = this.forceRise > 0;
+    if (forced) this.forceRise = Math.max(0, this.forceRise - dt);
+    const inThrust = forced ? Math.min(input.thrust, 0.25) : input.thrust, inRise = forced ? 1 : input.rise;
     const sp = this.vel.length();
     const eff = 0.45 + 0.55 * Math.min(1, sp / 4);
     // angular inertia: key torque + mouse impulses, exponential damping
@@ -64,7 +69,7 @@ export class Sub {
     if (this.pitch < -1.2) { this.pitch = -1.2; this.pitchRate = Math.max(0, this.pitchRate); }
 
     // motor spool
-    const target = input.thrust >= 0 ? input.thrust : input.thrust * 0.45;
+    const target = inThrust >= 0 ? inThrust : inThrust * 0.45;
     this.throttle += (target - this.throttle) * (1 - Math.exp(-dt * 1.5));
     // sideways thrusters (manoeuvring kit): same spool-up as the main motor, thrust along the right vector
     const latTarget = this.stats.lateral ? clamp(input.strafe || 0, -1, 1) : 0;
@@ -89,10 +94,10 @@ export class Sub {
     const thrust = this.throttle * tt * (boost ? 1.6 : 1) * mo.capK;
     const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
     const latK = 1.5 + 0.25 * lm;
-    let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK * this.vertDamp + input.rise * 2.4 * this.vertBoost, az = f.z * along - lz * latK;
+    let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK * this.vertDamp + inRise * 2.4 * this.vertBoost * (forced ? 3.2 : 1), az = f.z * along - lz * latK;
     const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust * this.latBoost;
     ax += rx0 * lat; az += rz0 * lat;
-    ay -= v.y * 0.5 * (input.rise !== 0 ? 0 : 0.3) * this.vertDamp;   // a touch of extra vertical damping when hovering
+    ay -= v.y * 0.5 * (inRise !== 0 ? 0 : 0.3) * this.vertDamp;   // a touch of extra vertical damping when hovering
 
     // ground cushion + contact
     const gh = field.heightAt(this.pos.x, this.pos.z);
@@ -129,7 +134,7 @@ export class Sub {
     this.scrape += ((wc ? 1 : 0) - this.scrape) * (1 - Math.exp(-dt * 4));
     if (wc) this.damage = Math.min(1, this.damage + dt * 0.0028 * (0.4 + this.speed) * Math.min(wc, 4) * this.stats.fragility);
     this.hitCool = Math.max(0, this.hitCool - dt); this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.6);
-    this.damage = Math.max(0, this.damage - dt * this.tweaks.repair / 720);   // slow self-repair: a full wreck mends in about 12 minutes
+    if (!this.repairLock) this.damage = Math.max(0, this.damage - dt * this.tweaks.repair / 720);   // slow self-repair: a full wreck mends in about 12 minutes
     this.maxDepth += (this.depthCap * (1 - 0.6 * this.damage) - this.maxDepth) * (1 - Math.exp(-dt * 2));
     // depth limit: pressure wall. Soft push over the last 4 m, hard stop at the sub's depth cap.
     const deep = -this.pos.y - (this.maxDepth - 4);
