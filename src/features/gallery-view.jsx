@@ -5,6 +5,7 @@
  */
 import { useEffect } from 'preact/hooks';
 import { t, locale } from '../i18n.js';
+import { svg } from '../icons.js';
 import { metaText } from '../album.js';
 import { IconButton, useBus, useAsync } from '../ui/index.js';
 import { useBlobUrl, usePortrait } from '../album-view.jsx';
@@ -43,7 +44,7 @@ export function Gallery({ g }) {
   useBus('gallery');
   useEffect(() => () => g.setViewing(null, true), []);   // leaving the tab (or closing the album) closes the large view
   const pins = g.pins, max = g.maxPins(), empties = [];
-  for (let i = pins.length; i < max; i++) empties.push(<div key={'e' + i} class="gl-empty">{i === 0 ? t('Pin snapshots from the album (pin button in the viewer)') : ''}</div>);
+  for (let i = pins.length; i < max; i++) empties.push(<div key={'e' + i} class="gl-empty">{i === 0 ? <span class="gl-hint"><span class="gl-pin" dangerouslySetInnerHTML={{ __html: svg('pin', 18) }} />{t('Pin snapshots from the album')}</span> : ''}</div>);
   return (
     <>
       <div class="gl-box">

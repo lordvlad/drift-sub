@@ -27,14 +27,13 @@ export const CFG = {
   cooldown: 20,          // s before the same canyon can be started again
   riseMax: 15,           // s at most for the forced ascent
   riseClear: 1.8,        // m of clearance above the rim at which the sub is released
-  cardTime: 9,
   smokeH: 55, smokeN: 240,
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const started = () => document.getElementById('intro')?.classList.contains('gone');
 
-let G, timerEl, barEl, textEl, cardEl, cardT = 0, cardUrl = '';
+let G, timerEl, barEl, textEl;
 const S = { hit: false, phase: 'idle', c: null, tau: 0, far: 0, out: 0, stall: 0, dmg: 0, rise: 0, kind: '', shown: '', cool: new Map(), scan: 0, near: [], result: null };
 
 // ───────────────────────────── canyon geometry ─────────────────────────────
@@ -171,33 +170,24 @@ function syncMarkers(near) {
   for (const [id, c] of want) if (!markers.has(id)) markers.set(id, makeMarker(c));
 }
 
-// ───────────────────────────── timer and end card ─────────────────────────────
+// ───────────────────────────── timer and end messages ─────────────────────────────
 function buildUi() {
   addStyle(`#canyonTimer{position:fixed;left:max(16px,var(--sal,0px));top:calc(14px + var(--sat,0px));z-index:4;font-size:12px;letter-spacing:.14em;opacity:.6;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s;text-align:center}
 #canyonTimer[hidden]{display:none}
-#canyonTimer i{display:block;height:2px;margin-top:5px;border-radius:2px;background:#ff5a3acc;width:0}
-#canyonCard{position:fixed;left:50%;bottom:132px;transform:translate(-50%,10px);width:min(264px,80vw);z-index:25;background:#0b2f44e6;border:1px solid #9fe3ff44;border-radius:18px;padding:10px 10px 12px;text-align:center;font-size:13px;line-height:1.5;opacity:0;pointer-events:none;transition:opacity .6s,transform .6s;color:#dff6ff;backdrop-filter:blur(6px);cursor:pointer}
-#canyonCard.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-#canyonCard img{display:block;width:100%;border-radius:10px;margin-bottom:8px;background:#041a28}
-#canyonCard .l1{font-size:14px;opacity:.9;margin-bottom:2px}#canyonCard b{font-weight:500;font-size:17px}#canyonCard .l2{opacity:.75;font-size:12px}#canyonCard .rec{color:#ffd21f;margin-top:2px}`);
+#canyonTimer i{display:block;height:2px;margin-top:5px;border-radius:2px;background:#ff5a3acc;width:0}`);
   timerEl = document.createElement('div'); timerEl.id = 'canyonTimer'; timerEl.hidden = true;
   textEl = document.createElement('span'); barEl = document.createElement('i'); timerEl.append(textEl, barEl); document.body.appendChild(timerEl);
-  cardEl = document.createElement('div'); cardEl.id = 'canyonCard'; document.body.appendChild(cardEl);
-  cardEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); hideCard(); });
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && cardEl.classList.contains('show')) hideCard(); }, true);
 }
-function hideCard() { cardEl.classList.remove('show'); cardT = 0; }
-const ENDINGS = { done: 'Through the canyon!', damage: 'The hull took a knock.', left: 'You left the canyon.', stalled: 'You ran out of steam.' };
-function showCard({ kind, run, rank, url }) {
-  cardEl.textContent = '';
-  if (url) { if (cardUrl) URL.revokeObjectURL(cardUrl); cardUrl = url; const im = document.createElement('img'); im.src = url; im.alt = ''; cardEl.appendChild(im); }
-  const l1 = document.createElement('div'); l1.className = 'l1'; l1.textContent = t(ENDINGS[kind] || ENDINGS.left); cardEl.appendChild(l1);
-  const l2 = document.createElement('div'); const b = document.createElement('b'); b.textContent = fmtResult(run); l2.appendChild(b); cardEl.appendChild(l2);
-  if (!run.done) { const l3 = document.createElement('div'); l3.className = 'l2'; l3.textContent = t('Time {time}', { time: fmtTime(run.time) }); cardEl.appendChild(l3); }
-  const rec = document.createElement('div');
-  if (rank === 1) { rec.className = 'rec'; rec.textContent = t('New record!'); cardEl.appendChild(rec); }
-  else if (best()) { rec.className = 'l2'; rec.textContent = t('Best: {result}', { result: fmtResult(best()) }); cardEl.appendChild(rec); }
-  void cardEl.offsetWidth; cardEl.classList.add('show'); cardT = CFG.cardTime;
+const ENDINGS = { done: 'Through the canyon!', left: 'You left the canyon.', stalled: 'You ran out of steam.' };
+/** the end of a run goes to the normal message stack: how it ended (for damage the hull message already says it), then the result with the record */
+function announce({ kind, run, rank }) {
+  if (ENDINGS[kind]) G.say(t(ENDINGS[kind]), 5200);
+  const short = (r) => (r.done ? fmtTime(r.time) : fmtResult(r));   // 'Through the canyon!' already says it was completed: just the time
+  const parts = [short(run)];
+  if (!run.done) parts.push(t('Time {time}', { time: fmtTime(run.time) }));
+  if (rank === 1) parts.push(t('New record!'));
+  else if (best()) parts.push(t('Best: {result}', { result: short(best()) }));
+  G.say(parts.join(' · '), 7000);
 }
 function paintTimer(force) {
   const c = S.c, s = `${fmtTime(S.tau)} · ${Math.round(S.far)} / ${Math.round(c.total)} m`;
@@ -209,8 +199,8 @@ function start(c) {
   const sub = G.sub;
   S.phase = 'run'; S.c = c; S.tau = 0; S.far = project(c, sub.pos.x, sub.pos.z).s; S.out = 0; S.stall = 0; S.dmg = sub.damage; S.hit = false; S.kind = '';
   G.fleet.repairLock = true;
-  timerEl.hidden = false; paintTimer(true); hideCard();
-  G.say(t('Canyon run! Go as far as you can.'), 3200);
+  timerEl.hidden = false; paintTimer(true);
+  G.say(t('Canyon run - follow the canyon to its far end. Keep clear of the walls.'), 7000);
   G.bus.emit('canyonstart', { id: c.id });
 }
 /** unlock repairs and go back to waiting for the next entrance */
@@ -230,14 +220,13 @@ function finish(kind) {
   let pic; try { pic = captureView(G); } catch { pic = Promise.resolve(null); }
   Promise.resolve(pic).catch(() => null).then(async (blob) => {
     const res = await addRecord({ ...run, blob });
-    showCard({ kind, run, rank: res.rank, url: blob ? URL.createObjectURL(blob) : '' });
+    announce({ kind, run, rank: res.rank });
   });
   return run;
 }
 
 function update(dt, g) {
   dt = Math.min(dt, 0.1);
-  if (cardT > 0) { cardT -= dt; if (cardT <= 0 || document.querySelector('.fpanel:not([hidden]), #album:not([hidden]), #bestiary:not([hidden])')) hideCard(); }   // a panel opening clears the end card
   for (const [id, v] of S.cool) { if (v - dt <= 0) S.cool.delete(id); else S.cool.set(id, v - dt); }
   const sub = g.sub, x = sub.pos.x, z = sub.pos.z;
   if (!started()) return;

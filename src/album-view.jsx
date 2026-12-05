@@ -11,7 +11,8 @@ import { IconButton, useBus, useRegistry, mount, unmount } from './ui/index.js';
 import { ExtensionTile } from './extension-tile.jsx';
 
 addStyle(`body.kbhint #album #albumTabs [data-key]::after{top:auto;bottom:1px;transform:translate(-50%,0);font-size:10px;line-height:1.2;padding:0 5px}
-body.kbhint #albumTabs button{position:relative}`);
+body.kbhint #albumTabs button{position:relative}
+#viewBar .ib:disabled{opacity:.3;cursor:default}`);
 
 const fmt = (n) => n.toLocaleString(locale());
 
@@ -47,7 +48,9 @@ function Snapshots({ ui }) {
         {ui.items.map((rec, i) => <Thumb key={rec.id} rec={rec} onOpen={() => ui.show(i)} />)}
         <ExtensionTile kind="album" fleet={ui.fleet} wallet={ui.wallet} say={ui.say} onBought={() => ui.updateTabs()} />
       </div>
-      {ui.ready && !ui.items.length && <div id="albumEmpty" dangerouslySetInnerHTML={{ __html: t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' }) }}></div>}
+      {ui.ready && !ui.items.length && (document.body.classList.contains('touch')
+        ? <div id="albumEmpty">{t('No snapshots yet — tap the camera button.')}</div>
+        : <div id="albumEmpty" dangerouslySetInnerHTML={{ __html: t('No snapshots yet — press {key} or the camera button.', { key: `<kbd>${t('Space')}</kbd>` }) }}></div>)}
     </>
   );
 }
@@ -59,9 +62,9 @@ function Viewer({ ui, rec }) {
     <div id="albumView">
       <div id="viewMain"><img id="albumImg" alt={t('snapshot')} src={url} /></div>
       <div id="viewBar">
-        <IconButton id="viewPrev" icon="chevL" label="Older" keyHint="←" onClick={() => ui.show(ui.cur + 1)} />
+        <IconButton id="viewPrev" icon="chevL" label="Older" keyHint="←" disabled={ui.cur >= ui.items.length - 1} onClick={() => ui.show(ui.cur + 1)} />
         <span id="albumCap">{ui.caption(rec)}</span>
-        <IconButton id="viewNext" icon="chevR" label="Newer" keyHint="→" onClick={() => ui.show(ui.cur - 1)} />
+        <IconButton id="viewNext" icon="chevR" label="Newer" keyHint="→" disabled={ui.cur <= 0} onClick={() => ui.show(ui.cur - 1)} />
         <span class="sp"></span>
         {actions.map((a) => <a.View key={a.id} rec={rec} />)}
         <IconButton id="viewSell" primary icon="coin" label="Sell this snapshot" onClick={() => ui.sell()} />

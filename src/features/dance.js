@@ -28,7 +28,7 @@ export const CFG = {
   tether: 10, tetherRate: 0.6, // the group drifts after a sub that strays further than this (m, 1/s): thrust moves of a heavy sub carry it a few metres each
   maxRounds: 24,
   vertBoost: 2.2, vertDamp: 0.85, latBoost: 1.5,   // handling while the game runs (Sub.vertBoost / vertDamp / latBoost)
-  rippleTime: 1.2, failTime: 0.9, afterglow: 8, cardTime: 8,
+  rippleTime: 1.2, failTime: 0.9, afterglow: 8,
 };
 
 export const DIRS = ['up', 'down', 'left', 'right', 'forward', 'back'];
@@ -42,7 +42,7 @@ const started = () => document.getElementById('intro')?.classList.contains('gone
 const PANELS = ['submarinePanel', 'album', 'bestiary', 'donate'];
 const panelOpen = () => PANELS.some((id) => { const e = document.getElementById(id); return e && !e.hidden; });
 
-let G, pool = [], rowEl, nEl, cardEl, cardT = 0;
+let G, pool = [], rowEl, nEl;
 const gEls = [], gT = new Float32Array(6), gC = ['', '', '', '', '', ''];
 const S = {
   phase: 'idle', cool: 0, hold: 0, miss: 0, bloom: null, n: 0, mi: new Int16Array(MAXN),
@@ -107,7 +107,7 @@ const chime = () => { tone(523.25, 0, 0.9, 0.05); tone(659.25, 0.16, 0.9, 0.05);
 const cheer = () => { tone(392.0, 0, 0.7, 0.045); tone(587.33, 0.14, 1.0, 0.045); };
 const sorry = () => tone(220, 0, 0.7, 0.05, 0.7);
 
-// ───────────────────────────── ui: glyph row, counter, end card ─────────────────────────────
+// ───────────────────────────── ui: glyph row, counter, end messages ─────────────────────────────
 const SV = (inner) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ST = 'fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
 const GLYPHS = [
@@ -124,24 +124,18 @@ function buildUi() {
 #danceRow .dg.on{opacity:1;color:#c4f2ff;filter:drop-shadow(0 0 6px #7fe3ffcc)}
 #danceRow .dg.ok{opacity:1;color:#8dffb4;filter:drop-shadow(0 0 6px #5dff9acc)}
 #danceRow .dg.bad{opacity:1;color:#ff9a8a;filter:drop-shadow(0 0 6px #ff5d4dcc)}
-#danceN{width:20px;height:20px;margin-left:5px;border-radius:50%;border:1px solid #dff6ff66;font-size:11px;display:grid;place-items:center;opacity:.7;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #0008}
-#danceCard{position:fixed;left:50%;bottom:132px;transform:translate(-50%,10px);z-index:25;max-width:min(300px,84vw);padding:9px 20px 10px;text-align:center;font-size:13px;line-height:1.5;color:#dff6ff;background:#0b2f44cc;border:1px solid #9fe3ff33;border-radius:999px;backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .8s,transform .8s;cursor:pointer}
-#danceCard.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-#danceCard b{font-weight:500;font-size:16px}#danceCard .rec{color:#ffd21f}`);
+#danceN{width:20px;height:20px;margin-left:5px;border-radius:50%;border:1px solid #dff6ff66;font-size:11px;display:grid;place-items:center;opacity:.7;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px #0008}`);
   rowEl = document.createElement('div'); rowEl.id = 'danceRow'; rowEl.setAttribute('aria-hidden', 'true');
   GLYPHS.forEach((svg, i) => { const d = document.createElement('div'); d.className = 'dg'; d.innerHTML = svg; rowEl.appendChild(d); gEls[i] = d; });
   nEl = document.createElement('div'); nEl.id = 'danceN'; rowEl.appendChild(nEl); document.body.appendChild(rowEl);
-  cardEl = document.createElement('div'); cardEl.id = 'danceCard'; document.body.appendChild(cardEl);
-  cardEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); hideCard(); });
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && cardEl.classList.contains('show')) hideCard(); }, true);
 }
-function hideCard() { cardEl.classList.remove('show'); cardT = 0; }
-function showCard({ rounds, rank, prev }) {
-  cardEl.textContent = '';
-  const l1 = document.createElement('div'); l1.textContent = t('The jellies drift off, glowing.'); cardEl.appendChild(l1);
-  const l2 = document.createElement('div'); const b = document.createElement('b'); b.textContent = fmtRounds(rounds); l2.appendChild(b); cardEl.appendChild(l2);
-  if (rank === 1 && rounds > prev) { const r = document.createElement('div'); r.className = 'rec'; r.textContent = t('New record!'); cardEl.appendChild(r); }
-  void cardEl.offsetWidth; cardEl.classList.add('show'); cardT = CFG.cardTime;
+/** the end of a game goes to the normal message stack: the jellies' farewell, then the rounds with the record */
+function announce({ rounds, rank, prev }) {
+  G.say(t('The jellies drift off, glowing.'), 5200);
+  const parts = [fmtRounds(rounds)];
+  if (rank === 1 && rounds > prev) parts.push(t('New record!'));
+  else if (best()) parts.push(t('Personal best: {rounds}', { rounds: fmtRounds(best().rounds) }));
+  G.say(parts.join(' · '), 7000);
 }
 function glyph(i, cls, dur) { gT[i] = dur; if (gC[i] !== cls) { gC[i] = cls; gEls[i].className = 'dg ' + cls; } }
 function tickGlyphs(dt) { for (let i = 0; i < 6; i++) if (gT[i] > 0 && (gT[i] -= dt) <= 0) { gC[i] = ''; gEls[i].className = 'dg'; } }
@@ -195,7 +189,8 @@ function start(bloom, lead) {
   S.phase = 'join'; S.tm = 0; S.seq.length = 0; S.round = 0; S.done = 0; S.ei = 0; S.played = 0; S.lampOff = 0; S.ripple = -1; S.shake = 0; S.hold = 0; S.miss = 0;
   for (const b of B) b.on = false;
   sub.vertBoost = CFG.vertBoost; sub.vertDamp = CFG.vertDamp; sub.latBoost = CFG.latBoost;
-  nEl.textContent = ''; rowEl.classList.add('show'); hideCard();
+  nEl.textContent = ''; rowEl.classList.add('show');
+  G.say(t('Copy the jellies’ moves: up, down, left, right, forward, back.'), 8000);
   flash('play', 0.8); chime();
 }
 /** restore the handling, release the jellies (they drift on, glowing for a while) and start the cool-down */
@@ -212,7 +207,7 @@ function finish(kind) {
   const rounds = S.done; S.result = { kind, rounds };
   teardown();
   const res = rounds > 0 ? addRecord({ rounds, t: Date.now() }) : { rank: 0, prev: best() ? best().rounds : 0 };
-  showCard({ rounds, rank: res.rank, prev: res.prev });
+  announce({ rounds, rank: res.rank, prev: res.prev });
 }
 
 function nextRound() {
@@ -315,7 +310,6 @@ function run(dt, g) {
 }
 function update(dt, g) {
   dt = Math.min(dt, 0.1); S.t += dt;
-  if (cardT > 0 && (cardT -= dt) <= 0) hideCard();
   tickGlyphs(dt);
   if (S.phase === 'idle') idle(dt, g); else run(dt, g);
   if (S.phase !== 'idle') place(dt, g);

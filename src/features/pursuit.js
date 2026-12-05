@@ -25,7 +25,6 @@ export const CFG = {
   cooldown: 120,          // s after a pursuit before the next can start
   loseDist: 70, loseTime: 3, idleTime: 10,
   swimAway: 4, fadeTime: 2.5,
-  cardTime: 8,
 };
 
 /** Detects "following one barracuda": returns the school / member index once the same fish has been followed for followTime seconds. */
@@ -96,32 +95,21 @@ function env() {
   return e;
 }
 
-// ---- timer and end card ----
-let timerEl, cardEl, cardT = 0, cardUrl = '';
+// ---- timer and end messages ----
+let timerEl;
 function buildUi() {
   addStyle(`#pursuitTimer{position:fixed;left:max(16px,var(--sal,0px));top:calc(14px + var(--sat,0px));z-index:4;font-size:12px;letter-spacing:.14em;opacity:.5;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s}
-#pursuitTimer[hidden]{display:none}
-#pursuitCard{position:fixed;left:50%;bottom:132px;transform:translate(-50%,10px);width:min(264px,80vw);z-index:25;background:#0b2f44e6;border:1px solid #9fe3ff44;border-radius:18px;padding:10px 10px 12px;text-align:center;font-size:13px;line-height:1.5;opacity:0;pointer-events:none;transition:opacity .6s,transform .6s;color:#dff6ff;backdrop-filter:blur(6px);cursor:pointer}
-#pursuitCard.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-#pursuitCard img{display:block;width:100%;border-radius:10px;margin-bottom:8px;background:#041a28}
-#pursuitCard .l1{font-size:14px;opacity:.9;margin-bottom:2px}#pursuitCard b{font-weight:500;font-size:17px}#pursuitCard .l2{opacity:.75;font-size:12px}#pursuitCard .rec{color:#ffd21f;margin-top:2px}`);
+#pursuitTimer[hidden]{display:none}`);
   timerEl = document.createElement('div'); timerEl.id = 'pursuitTimer'; timerEl.hidden = true; document.body.appendChild(timerEl);
-  cardEl = document.createElement('div'); cardEl.id = 'pursuitCard'; document.body.appendChild(cardEl);
-  cardEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); hideCard(); });
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && cardEl.classList.contains('show')) hideCard(); }, true);
 }
-function hideCard() { cardEl.classList.remove('show'); cardT = 0; }
 const ENDINGS = ['It slipped into the blue.', 'It melted into the deep.', 'The sea took it back.'];
-function showCard({ score, dist, kind, rank, prev, url }) {
-  cardEl.textContent = '';
-  if (url) { if (cardUrl) URL.revokeObjectURL(cardUrl); cardUrl = url; const im = document.createElement('img'); im.src = url; im.alt = ''; cardEl.appendChild(im); }
-  const l1 = document.createElement('div'); l1.className = 'l1'; l1.textContent = kind === 'idle' ? t('You let it go.') : t(ENDINGS[Math.floor(Math.random() * ENDINGS.length)]); cardEl.appendChild(l1);
-  const l2 = document.createElement('div'); l2.innerHTML = `<b>${fmtScore(score)}</b>`; cardEl.appendChild(l2);
-  const l3 = document.createElement('div'); l3.className = 'l2'; l3.textContent = t('Distance {dist}', { dist: fmtDist(dist) }); cardEl.appendChild(l3);
-  const rec = document.createElement('div');
-  if (rank === 1 && score > prev) { rec.className = 'rec'; rec.textContent = t('New record!'); cardEl.appendChild(rec); }
-  else if (best()) { rec.className = 'l2'; rec.textContent = t('Personal best: {time}', { time: fmtScore(best().score) }); cardEl.appendChild(rec); }
-  void cardEl.offsetWidth; cardEl.classList.add('show'); cardT = CFG.cardTime;
+/** the end of a chase goes to the normal message stack: how it ended, then the time and distance with the record */
+function announce({ score, dist, kind, rank, prev }) {
+  G.say(kind === 'idle' ? t('You let it go.') : t(ENDINGS[Math.floor(Math.random() * ENDINGS.length)]), 5200);
+  const parts = [fmtScore(score), t('Distance {dist}', { dist: fmtDist(dist) })];
+  if (rank === 1 && score > prev) parts.push(t('New record!'));
+  else if (best()) parts.push(t('Personal best: {time}', { time: fmtScore(best().score) }));
+  G.say(parts.join(' · '), 7000);
 }
 
 // ---- state machine ----
@@ -133,7 +121,8 @@ function start(target) {
   body.show(m.size, { r: m.r, g: m.g, b: m.b });
   body.place(m.x, m.y, m.z, yaw, pitch);
   S.phase = 'run'; S.tau = 0; S.subDist = 0; S.far = 0; S.farSince = 0; S.idle = 0; S.idleSince = 0; S.fade = 0; S.shown = -1;
-  timerEl.hidden = false; timerEl.style.opacity = ''; timerEl.textContent = '0 s'; follower.reset(); hideCard();
+  timerEl.hidden = false; timerEl.style.opacity = ''; timerEl.textContent = '0 s'; follower.reset();
+  G.say(t('Off it goes! Swim after it and stay on its tail for as long as you can.'), 7000);
 }
 /** stop without a score (sub swapped, ...): the fish just swims on and fades */
 function cancel() {
@@ -144,7 +133,7 @@ async function finish(kind, score) {
   S.phase = 'fade'; S.fade = 0; S.cool = CFG.cooldown; timerEl.hidden = true; follower.reset(); S.result = { kind, score, dist: S.subDist };
   const dist = S.subDist, blob = await captureView(G).catch(() => null);
   const res = await addRecord({ score, dist, t: Date.now(), blob });
-  showCard({ score, dist, kind, rank: res.rank, prev: res.prev, url: blob ? URL.createObjectURL(blob) : '' });
+  announce({ score, dist, kind, rank: res.rank, prev: res.prev });
 }
 const idleFollow = (sub, f) => {   // is the sub heading for the fish at a useful speed?
   const dx = f.x - sub.pos.x, dy = f.y - sub.pos.y, dz = f.z - sub.pos.z, d = Math.hypot(dx, dy, dz) || 1, vs = sub.vel.length();
@@ -153,7 +142,6 @@ const idleFollow = (sub, f) => {   // is the sub heading for the fish at a usefu
 
 function update(dt, g) {
   dt = Math.min(dt, 0.1);
-  if (cardT > 0) { cardT -= dt; if (cardT <= 0 || document.querySelector('.fpanel:not([hidden]), #album:not([hidden]), #bestiary:not([hidden])')) hideCard(); }   // a panel opening clears the end card
   const sub = g.sub;
   if (S.phase === 'idle') {
     S.cool = Math.max(0, S.cool - dt);

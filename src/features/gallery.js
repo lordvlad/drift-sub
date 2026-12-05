@@ -124,7 +124,7 @@ export default {
 .gl-frame{margin:0;position:relative;background:#e9e1cf;padding:9px 9px 6px;border-radius:3px;box-shadow:0 6px 18px #0009,inset 0 0 0 3px #7a5a34}
 #album button.gl-img{display:block;width:100%;aspect-ratio:4/3;padding:0;border:0;border-radius:0;background-size:cover;background-position:center;cursor:zoom-in;box-shadow:inset 0 0 0 1px #0006}
 .gl-frame figcaption{display:flex;flex-direction:column;color:#2a2418;font-size:11px;padding:6px 2px 0;line-height:1.35}.gl-frame figcaption b{font-weight:600}
-#album button.gl-img.portrait{background-size:contain;background-repeat:no-repeat;background-color:#0a1b26}.gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
+#album button.gl-img.portrait{background-size:contain;background-repeat:no-repeat;background-color:#0a1b26}.gl-hint{display:inline-flex;align-items:center;gap:6px}.gl-pin{display:inline-flex;flex:none}.gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
 .gl-box{max-width:940px;margin:0 auto}
 .gl-view{position:absolute;inset:0;background:#020d16;display:flex;flex-direction:column}
 .gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vback{position:absolute;top:12px;right:16px;z-index:5}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}

@@ -127,11 +127,11 @@ function setIntroText(touch) {
   const zoomable = fst.zoomLevels.length > 1, chip = (txt, ...ks) => `<span style="white-space:nowrap">${tr(txt, { keys: kbd(...ks) })}</span>`;
   $('vfHint').textContent = touch ? tr('drag to aim') : zoomable ? tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit · wheel or + − to zoom') : tr('mouse / A D to aim · Space or Enter to shoot · Esc to exit');
   $('introText').innerHTML = touch
-    ? [tr(fst.lateral ? 'Left joystick: thrust forward & reverse, strafe sideways.' : 'Left lever: thrust forward & reverse.'), tr('Drag anywhere else to steer left, right, up, down.'), tr('▲ ▼ rise and dive. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.')].map(esc).join('<br>')
+    ? [tr('Left: thrust forward and backward'), tr('Right: rise and dive')].map(esc).join('<br>')
     : [[chip('{keys} thrust', 'W', 'S'), chip('{keys} turn', 'A', 'D'), esc(tr('mouse to steer'))].join(' &nbsp; '),
       esc(tr('Hold Alt to see the keys on the controls.')),
       [chip('{keys} rise', 'R'), chip('{keys} dive', 'F'), chip('{keys} burst', 'Shift'), fst.lateral && chip('{keys} strafe', 'Q', 'E'), fst.hasLamp && chip('{keys} lamps', 'L'), chip('{keys} camera', 'Space')].filter(Boolean).join(' &nbsp; '),
-      esc(tr('Click to capture the mouse. Esc releases it. The submarine button is your boat: equipment, skins, logbook. Nothing to find, nowhere to be.'))].join('<br>');
+      esc(tr('Click to capture the mouse. Esc releases it.'))].join('<br>');
 }
 $('modeBtn').addEventListener('click', (e) => { input.cycleMode(); say(tr('controls: {mode}', { mode: modeLabel() })); e.currentTarget.blur(); });
 // toggle feedback goes to the same quiet line as the other calming notes
@@ -173,6 +173,7 @@ $('go').disabled = false; $('go').textContent = tr('DIVE'); $('go').focus({ prev
 $('go').addEventListener('click', () => {
   $('go').blur(); started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
   setTimeout(() => notify('steer gently — the sea is in no hurry', 7000), 2500);
+  if (innerHeight > innerWidth) setTimeout(() => { if (innerHeight > innerWidth) notify('Turn your device sideways for a wider view of the sea', 7000); }, 5500);   // after the welcome note
 });
 if (params.has('skip')) { started = true; $('intro').classList.add('gone'); }
 if (params.has('waves')) weather.setMode(params.get('waves')); else if (params.has('skip')) weather.start();

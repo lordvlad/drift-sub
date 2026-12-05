@@ -2,7 +2,7 @@ import { registerStrings } from '../../i18n.js';
 
 registerStrings('de', {
   'Canyon run': 'Canyon-Rennen',
-  'Canyon run! Go as far as you can.': 'Canyon-Rennen! Komm so weit du kannst.',
+  'Canyon run - follow the canyon to its far end. Keep clear of the walls.': 'Canyon-Rennen – folge dem Canyon bis zum Ende. Halte Abstand zu den Wänden.',
   'Hull damaged - rising out of the canyon.': 'Rumpf beschädigt – das Boot steigt aus dem Canyon auf.',
   'Locked during the canyon run': 'Während des Canyon-Rennens gesperrt',
   'Through in {time}': 'Durch in {time}',

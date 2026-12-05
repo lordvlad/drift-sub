@@ -242,7 +242,7 @@ registerStrings('de', {
   'Pinned to the gallery ({n}/{max}) · see the Gallery tab': 'An die Galerie geheftet ({n}/{max}) · siehe Reiter „Galerie“',
   'Back to the gallery': 'Zurück zur Galerie',
   'Open frame': 'Rahmen öffnen',
-  'Pin snapshots from the album (pin button in the viewer)': 'Hefte Schnappschüsse aus dem Album an (Pin-Knopf in der Ansicht)',
+  'Pin snapshots from the album': 'Hefte Schnappschüsse aus dem Album an',
   'Visitors drop by while you dive and leave a small entry fee. Well-framed, sharp, rare and varied pictures draw more of them.': 'Besucher schauen vorbei, während du tauchst, und hinterlassen einen kleinen Eintritt. Gut komponierte, scharfe, seltene und abwechslungsreiche Bilder locken mehr von ihnen an.',
   'pinned snapshot': 'angehefteter Schnappschuss',
   'Unpin': 'Lösen',

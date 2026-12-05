@@ -41,19 +41,20 @@ function FaunaGrid({ bestiary, open }) {
   );
 }
 
+/** the 3D model of a 3-star page, shown right away; its (x) folds it into a "View in 3D" button (Esc folds it only after the player reopened it) */
 function Model3D({ id, name }) {
-  const [open, setOpen] = useState(false), host = useRef();
-  useEscape(open, () => setOpen(false));
-  useEffect(() => { if (open) host.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [open]);
+  const [open, setOpen] = useState(true), [reopened, setReopened] = useState(false), host = useRef();
+  useEscape(open && reopened, () => setOpen(false));
+  useEffect(() => { if (open && reopened) host.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [open, reopened]);
   return (
     <>
       {open ? null : (
-        <button class="b3btn" onClick={() => setOpen(true)}>
+        <button class="b3btn" onClick={() => { setOpen(true); setReopened(true); }}>
           <span class="ib" dangerouslySetInnerHTML={{ __html: svg('cube', 20) }} />{t('View in 3D')}
         </button>
       )}
       <div id="b3Host" ref={host}>
-        {open ? <Viewer3D id={id} name={name} onClose={() => setOpen(false)} /> : null}
+        {open ? <Viewer3D key={id} id={id} name={name} onClose={() => setOpen(false)} /> : null}
       </div>
     </>
   );
