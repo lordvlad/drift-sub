@@ -4,7 +4,9 @@
  * (falls back to memory when IndexedDB is unavailable). Only the top five images are kept.
  */
 import { t, locale } from '../i18n.js';
-import { addStyle } from '../ui.js';
+import { bus } from '../bus.js';
+import { Section } from '../ui/index.js';
+import { recordSections, PictureRow, fmtDate } from './records-ui.jsx';
 
 const KEY = 'drift-pursuit', DB = 'drift-pursuit', ST = 'best', KEEP = 5;
 
@@ -46,6 +48,7 @@ export async function addRecord({ score, dist, t, blob }) {
     mem.delete(d.id);
     try { if (db) await req('readwrite', (s) => s.delete(d.id)); } catch {}
   }
+  bus.emit('records', { game: 'pursuit' });
   return { rank: list.findIndex((r) => r.id === id) + 1, prev };
 }
 
@@ -65,23 +68,15 @@ export const fmtScore = (s) => { s = Math.max(0, Math.round(s)); return `${Math.
 /** True once a chase has been recorded (the Records tab keeps the section secret until then). */
 export const hasRecords = () => list.length > 0;
 
-/** Records-tab section: heading, the personal best with its date, distance and picture, the other entries smaller below. Nothing when there are none. */
-let styled = false;
-export function renderRecords(body) {
-  if (!list.length) return;
-  if (!styled) { styled = true; addStyle(`.pr-box{margin-top:8px;display:flex;flex-direction:column;gap:6px;opacity:.85}.pr-row{display:flex;align-items:center;gap:12px}
-.pr-row img{width:96px;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#041a28;flex:none}.pr-row.sm img{width:52px;border-radius:6px}.pr-row.sm{opacity:.7;font-size:12px}`); }
-  const h = document.createElement('h3'); h.textContent = t('Hot pursuit'); body.appendChild(h);
-  const box = document.createElement('div'); box.className = 'pr-box';
-  const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
-  const nbsp = '\u00a0', dist = (m) => (m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm');
-  list.forEach((r, i) => {
-    const row = document.createElement('div'); row.className = 'pr-row' + (i ? ' sm' : '');
-    const im = document.createElement('img'); im.alt = ''; im.hidden = true; imageUrl(r.id).then((u) => { if (u) { im.src = u; im.hidden = false; } });
-    const tx = document.createElement('div');
-    const a = document.createElement('div'); a.textContent = i ? fmtScore(r.score) : t('Personal best: {time}', { time: fmtScore(r.score) });
-    const b = document.createElement('div'); b.className = 'muted'; b.textContent = `${fmtDate(r.t)} · ${dist(r.dist)}`;
-    tx.append(a, b); row.append(im, tx); box.appendChild(row);
-  });
-  body.appendChild(box);
+/** Records-tab section: the personal best with its date, distance and picture, the other entries smaller below. */
+const nbsp = '\u00a0', fmtDist = (m) => (m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm');
+function PursuitRecords() {
+  return (
+    <Section title={t('Hot pursuit')} class="pr-box">
+      {list.map((r, i) => (
+        <PictureRow key={r.id} small={i > 0} image={() => imageUrl(r.id)} title={i ? fmtScore(r.score) : t('Personal best: {time}', { time: fmtScore(r.score) })} meta={`${fmtDate(r.t)} · ${fmtDist(r.dist)}`} />
+      ))}
+    </Section>
+  );
 }
+recordSections.register({ id: 'pursuit', order: 1, has: hasRecords, View: PursuitRecords });

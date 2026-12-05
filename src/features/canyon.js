@@ -3,14 +3,14 @@
  * through the entrance and a timer starts; get as far along the canyon as fast as you can. Progress = the furthest distance reached along
  * the canyon's centre line. The run is complete at the far end; it also ends when the sub leaves the canyon for a while, when it stalls, or
  * the moment the hull takes damage - then the sub is lifted out of the canyon on its own (Sub.forceRise). Repairs are locked while the run
- * (and that ascent) lasts (fleet.repairLock). The best five runs with a picture are kept in canyon-records.js (Records tab of the Commissions panel).
+ * (and that ascent) lasts (fleet.repairLock). The best five runs with a picture are kept in canyon-records.jsx (Records tab of the Commissions panel).
  */
 import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { addStyle } from '../ui.js';
 import { shared } from '../materials.js';
 import { captureView } from './capture-view.js';
-import { addRecord, best, fmtTime, fmtResult } from './canyon-records.js';
+import { addRecord, best, fmtTime, fmtResult } from './canyon-records.jsx';
 
 export const CFG = {
   markRange: 260,        // m: canyons whose entrance is this close to the sub get a smoke marker

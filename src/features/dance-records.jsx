@@ -1,9 +1,11 @@
 /**
  * Record list of the Manta's jelly game: the five longest rounds with their date, kept in localStorage 'drift-dance'.
- * Read synchronously by the Records tab of the Commissions panel (renderRecords).
+ * Read synchronously by the Records tab of the Commissions panel (the DanceRecords section registered at the bottom).
  */
-import { t, locale } from '../i18n.js';
-import { addStyle } from '../ui.js';
+import { t } from '../i18n.js';
+import { bus } from '../bus.js';
+import { Section } from '../ui/index.js';
+import { recordSections, fmtDate } from './records-ui.jsx';
 
 const KEY = 'drift-dance', KEEP = 5;
 
@@ -24,25 +26,24 @@ export function addRecord({ rounds, t: when }) {
   const rec = { rounds, t: when };
   list.push(rec); list.sort((a, b) => b.rounds - a.rounds || a.t - b.t);
   list.splice(KEEP); save();
+  bus.emit('records', { game: 'dance' });
   return { rank: list.indexOf(rec) + 1, prev };
 }
 
 /** True once a game has been recorded (the Records tab keeps the section secret until then). */
 export const hasRecords = () => list.length > 0;
 
-/** Records-tab section: heading, the personal best with its date, the other entries smaller below. Nothing when there are none. */
-let styled = false;
-export function renderRecords(body) {
-  if (!list.length) return;
-  if (!styled) { styled = true; addStyle('.dr-box{margin-top:8px;display:flex;flex-direction:column;gap:4px;opacity:.85}.dr-box .sm{opacity:.7;font-size:12px}'); }
-  const h = document.createElement('h3'); h.textContent = t('Dance along'); body.appendChild(h);
-  const box = document.createElement('div'); box.className = 'dr-box';
-  const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
-  list.forEach((r, i) => {
-    const row = document.createElement('div'); if (i) row.className = 'sm';
-    const a = document.createElement('div'); a.textContent = i ? fmtRounds(r.rounds) : t('Personal best: {rounds}', { rounds: fmtRounds(r.rounds) });
-    const b = document.createElement('div'); b.className = 'muted'; b.textContent = fmtDate(r.t);
-    row.append(a, b); box.appendChild(row);
-  });
-  body.appendChild(box);
+/** Records-tab section: the personal best with its date, the other entries smaller below. */
+function DanceRecords() {
+  return (
+    <Section title={t('Dance along')} class="dr-box">
+      {list.map((r, i) => (
+        <div key={r.t + ':' + i} class={i ? 'sm' : undefined}>
+          <div>{i ? fmtRounds(r.rounds) : t('Personal best: {rounds}', { rounds: fmtRounds(r.rounds) })}</div>
+          <div class="muted">{fmtDate(r.t)}</div>
+        </div>
+      ))}
+    </Section>
+  );
 }
+recordSections.register({ id: 'dance', order: 2, has: hasRecords, View: DanceRecords });

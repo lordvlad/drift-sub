@@ -3,7 +3,7 @@
  * lamps for a few seconds: the jellies of that bloom that are in view hover and start to play a sequence of bounces (up, down, left, right,
  * forward, back). Repeat it with the sub's movement (rise / dive, strafe - or turning, without the manoeuvring kit - and thrust) - one gesture
  * per move - and the sequence grows by one every round. Score = rounds completed, top five kept in localStorage 'drift-dance'
- * (dance-records.js, shown on the Records tab of the Commissions panel).
+ * (dance-records.jsx, shown on the Records tab of the Commissions panel).
  * While it runs the sub's vertical thrust (and a bit of strafe, if it has the kit) is boosted so that every move visibly bumps the sub.
  * The jellies are borrowed from their bloom (Bloom / JellyBloom: `frozen`, P, SZ, mesh); their positions are written back each frame after the
  * fauna update, so photos see the dancing positions.
@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { addStyle } from '../ui.js';
-import { addRecord, best, fmtRounds } from './dance-records.js';
+import { addRecord, best, fmtRounds } from './dance-records.jsx';
 
 export const CFG = {
   lampMin: 0.3,              // lamp level that counts as lighting

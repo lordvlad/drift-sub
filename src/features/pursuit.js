@@ -1,6 +1,6 @@
 /**
  * A long chase after one Great barracuda. In any submarine, keep up with one of the fish for a while and it bolts; the sea is
- * then yours to race across until it outpaces you. The pursuit's length (seconds) is kept in a small top-five list (pursuit-records.js,
+ * then yours to race across until it outpaces you. The pursuit's length (seconds) is kept in a small top-five list (pursuit-records.jsx,
  * shown on the Records tab of the Commissions panel).
  * The fish is a single mesh drawn like a school member (pursuit-fish.js); its school slot is hidden through School.take().
  */
@@ -9,7 +9,7 @@ import { t, locale } from '../i18n.js';
 import { addStyle } from '../ui.js';
 import { PELAGIC } from '../groups/pelagic.js';
 import { Flee, FishBody, PLAN } from './pursuit-fish.js';
-import { addRecord, qualifies, best, fmtScore } from './pursuit-records.js';
+import { addRecord, qualifies, best, fmtScore } from './pursuit-records.jsx';
 import { captureView } from './capture-view.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));

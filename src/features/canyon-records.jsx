@@ -4,7 +4,9 @@
  * A record is { id, t (Date.now()), dist (m along the canyon), time (s), done (bool), total (canyon length, m) }.
  */
 import { t, locale } from '../i18n.js';
-import { addStyle } from '../ui.js';
+import { bus } from '../bus.js';
+import { Section } from '../ui/index.js';
+import { recordSections, PictureRow, fmtDate } from './records-ui.jsx';
 
 const KEY = 'drift-canyon', DB = 'drift-canyon', ST = 'best', KEEP = 5;
 
@@ -53,6 +55,7 @@ export async function addRecord({ dist, time, done, total, t: at, blob }) {
     mem.delete(d.id);
     try { if (db) await req('readwrite', (s) => s.delete(d.id)); } catch {}
   }
+  bus.emit('records', { game: 'canyon' });
   return { rank: list.findIndex((r) => r.id === id) + 1, prev };
 }
 
@@ -73,22 +76,15 @@ export const fmtResult = (r) => (r.done
   ? t('Through in {time}', { time: fmtTime(r.time) })
   : t('{dist} of {total} m', { dist: Math.round(r.dist).toLocaleString(locale()), total: Math.round(r.total).toLocaleString(locale()) }));
 
-let styled = false;
-/** Appends one section to `body`: the personal best with its picture and date, the other entries smaller below; nothing while there are no records (the game stays secret until found). */
-export function renderRecords(body) {
-  if (!styled) { styled = true; addStyle(`.pr-box{margin-top:16px;display:flex;flex-direction:column;gap:6px;opacity:.85}.pr-row{display:flex;align-items:center;gap:12px}
-.pr-row img{width:96px;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#041a28;flex:none}.pr-row.sm img{width:52px;border-radius:6px}.pr-row.sm{opacity:.7;font-size:12px}`); }
-  if (!list.length) return;   // secret until the first run is recorded
-  const h = document.createElement('h3'); h.textContent = t('Canyon run'); body.appendChild(h);
-  const box = document.createElement('div'); box.className = 'pr-box';
-  const fmtDate = (ms) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
-  list.forEach((r, i) => {
-    const row = document.createElement('div'); row.className = 'pr-row' + (i ? ' sm' : '');
-    const im = document.createElement('img'); im.alt = ''; im.hidden = true; imageUrl(r.id).then((u) => { if (u) { im.src = u; im.hidden = false; } });
-    const tx = document.createElement('div');
-    const a = document.createElement('div'); a.textContent = fmtResult(r);
-    const b = document.createElement('div'); b.className = 'muted'; b.textContent = `${fmtDate(r.t)} · ${r.done ? Math.round(r.total) + '\u00a0m' : fmtTime(r.time)}`;   // a completed run's time is in its result line already
-    tx.append(a, b); row.append(im, tx); box.appendChild(row);
-  });
-  body.appendChild(box);
+/** Records-tab section: the personal best with its picture and date, the other entries smaller below. Hidden while there are no records (the game stays secret until found). */
+function CanyonRecords() {
+  return (
+    <Section title={t('Canyon run')} class="pr-box cn">
+      {list.map((r, i) => (
+        <PictureRow key={r.id} small={i > 0} image={() => imageUrl(r.id)} title={fmtResult(r)}
+          meta={`${fmtDate(r.t)} · ${r.done ? Math.round(r.total) + '\u00a0m' : fmtTime(r.time)}`} />
+      ))}
+    </Section>
+  );
 }
+recordSections.register({ id: 'canyon', order: 0, has: hasRecords, View: CanyonRecords });

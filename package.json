@@ -14,6 +14,7 @@
     "meshcheck": "bun tools/mesh-check.mjs"
   },
   "dependencies": {
+    "preact": "^11.3.0",
     "three": "latest"
   }
 }
