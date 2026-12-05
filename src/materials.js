@@ -75,11 +75,11 @@ export function lockPhase(u) {
 }
 
 /** Creature material: tail sway along z. axis (1,0,0) = side-to-side, (0,1,0) = up-down. */
-/** mode 'tail' (default): travelling body wave toward the tail; 'flap': wings beat up/down, growing toward the tips (manta). */
+/** mode 'tail' (default): travelling body wave from the front to the tail, starting at z = from (0.25: fish and sharks swing most of the body; cetaceans and seals ~0: stiff chest, tail stock and flukes do the work); 'flap': wings beat up/down, growing toward the tips (manta). */
 /** bend: true adds uBend (x, y): the body curves sideways / up-down towards the tail, growing with the square of the distance behind the nose (set by the animal's turn rate) */
 /** head: { pivot, from, to } (instanced meshes with a per-instance vec2 attribute `aHead` = head yaw, pitch in radians, see enableHead in bend.js): the front of the body turns about z = pivot,
  *  with the turn fading in between z = from and z = to (the neck), so the head can look toward something while the body keeps its course. Normals turn with it. */
-export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false, head = null }) {
+export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false, head = null, from = 0.25 }) {
   const u = lockPhase({ uFreq: { value: freq }, uAmp: { value: amp }, uAxis: { value: new THREE.Vector3(...axis) }, uWave: { value: wave }, uBend: { value: new THREE.Vector2() } });
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.u = u;
@@ -97,7 +97,36 @@ vec3 headRot(vec3 v, float z) {
   return vec3(v.x, v.y * cp + v.z * sp, -v.y * sp + v.z * cp);
 }
 #endif` : ''))
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n#if defined(HEAD) && defined(USE_INSTANCING)\nobjectNormal = headRot(objectNormal, position.z);\n#endif')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+{
+  // normals follow the swimming wave and the turn bend: displacement D(z) (or D(x) for wings) shears the body, so n' = n - e_z * (dD/dz . n)
+  #ifdef USE_INSTANCING
+  float ph = float(gl_InstanceID) * 1.7;
+  #else
+  float ph = 0.0;
+  #endif
+  #ifdef FLAP
+  float ax = abs(position.x), fa = uTime * uFreq + uOff + ph - ax * uWave;
+  float dy = uAmp * 4.0 * (2.0 * ax * sin(fa) - ax * ax * uWave * cos(fa)) * sign(position.x);
+  objectNormal.x -= dy * objectNormal.y;
+  #else
+  float s = clamp((TAIL_FROM - position.z) / (TAIL_FROM + 0.5), 0.0, 1.0), wa = uTime * uFreq + uOff + ph + position.z * uWave;
+  float ds = (position.z < TAIL_FROM && position.z > -0.5) ? -1.0 / (TAIL_FROM + 0.5) : 0.0;
+  vec3 dD = uAxis * uAmp * (2.0 * s * ds * sin(wa) + s * s * uWave * cos(wa));
+  #ifdef BEND
+  #ifdef USE_INSTANCING
+  vec2 nbd = uBend + aBend;
+  #else
+  vec2 nbd = uBend;
+  #endif
+  dD.xy += nbd * (-2.0 * max(0.0, 0.5 - position.z));
+  #endif
+  objectNormal.z -= dot(dD.xy, objectNormal.xy);
+  #endif
+}
+#if defined(HEAD) && defined(USE_INSTANCING)
+objectNormal = headRot(objectNormal, position.z);
+#endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   #ifdef USE_INSTANCING
@@ -109,8 +138,9 @@ vec3 headRot(vec3 v, float z) {
   float ax = abs(position.x);
   transformed.y += sin(uTime * uFreq + uOff + ph - ax * uWave) * uAmp * ax * ax * 4.0;
   #else
-  float w = clamp((0.25 - position.z) / 0.75, 0.0, 1.0); w *= w;
-  transformed += uAxis * sin(uTime * uFreq + uOff + ph - position.z * uWave) * uAmp * w;
+  // the body wave travels from the front to the tail (nose is +z): phase grows with z, so a crest moves toward -z and the fluke trails the tail stock
+  float w = clamp((TAIL_FROM - position.z) / (TAIL_FROM + 0.5), 0.0, 1.0); w *= w;
+  transformed += uAxis * sin(uTime * uFreq + uOff + ph + position.z * uWave) * uAmp * w;
   #endif
   #ifdef BEND
   float bt = max(0.0, 0.5 - position.z); bt *= bt;
@@ -126,8 +156,8 @@ vec3 headRot(vec3 v, float z) {
   #endif
 }`);
   };
-  mat.defines = {}; if (mode === 'flap') mat.defines.FLAP = ''; if (bend) mat.defines.BEND = '';
+  mat.defines = { TAIL_FROM: from.toFixed(3) }; if (mode === 'flap') mat.defines.FLAP = ''; if (bend) mat.defines.BEND = '';
   if (head) { const f = (x) => x.toFixed(4); Object.assign(mat.defines, { HEAD: '', HEAD_PIVOT: f(head.pivot), HEAD_FROM: f(head.from), HEAD_TO: f(head.to) }); }
-  mat.customProgramCacheKey = () => 'creature-' + mode + (bend ? '-bend' : '') + (head ? `-head${head.pivot}-${head.from}-${head.to}` : '');
+  mat.customProgramCacheKey = () => 'creature-' + mode + '-f' + from + (bend ? '-bend' : '') + (head ? `-head${head.pivot}-${head.from}-${head.to}` : '');
   return mat;
 }

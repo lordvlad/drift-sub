@@ -334,9 +334,9 @@ class Shark extends Big {
 class Whale extends Big {
   constructor(scene, geos) {
     const geo = Object.values(geos)[0];
-    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 3, axis: [0, 1, 0], bend: true }, firstDelay: () => R(70, 140), nextDelay: () => R(200, 420) });
+    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 2.6, axis: [0, 1, 0], bend: true, from: 0 }, firstDelay: () => R(70, 140), nextDelay: () => R(200, 420) });
     this.geos = geos;
-    this.calfMesh = new THREE.Mesh(geo, makeCreatureMaterial({ amp: 0.08, freq: 2.2, wave: 3, axis: [0, 1, 0] }));
+    this.calfMesh = new THREE.Mesh(geo, makeCreatureMaterial({ amp: 0.08, freq: 2.2, wave: 2.6, axis: [0, 1, 0], from: 0 }));
     this.calfMesh.frustumCulled = false; this.calfMesh.visible = false; this.calfMesh.rotation.order = 'YXZ';
     scene.add(this.calfMesh); this.calfPos = new THREE.Vector3(); this.hasCalf = false;
   }
@@ -444,7 +444,7 @@ const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.E
 class Pod {
   constructor(scene, geo, list, max, o) {
     this.list = list; this.o = o; this.max = max;
-    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 3, axis: [0, 1, 0], bend: true, head: o.head ? { pivot: o.head.pivot, from: o.head.from, to: o.head.to } : null });
+    this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 2.6, axis: [0, 1, 0], bend: true, from: 0, head: o.head ? { pivot: o.head.pivot, from: o.head.from, to: o.head.to } : null });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, max); this.mesh.frustumCulled = false; this.mesh.count = 0; enableBend(this.mesh, max);
     if (o.head) { enableHead(this.mesh, max); this.HD = new Float32Array(max * 2); }   // curious pods: per-member head yaw / pitch toward the sub
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);

@@ -87,7 +87,7 @@ uniform float uTime, uFreq, uOff, uAmp, uWave, uGlowPulse; uniform vec3 uAxis; u
   #elif defined(DEEP_FLAP)
   transformed += uAxis * sin(uTime * uFreq + uOff + ph - abs(position.x) * uWave) * uAmp * aMove;
   #else
-  transformed += uAxis * sin(uTime * uFreq + uOff + ph - position.z * uWave) * uAmp * aMove;
+  transformed += uAxis * sin(uTime * uFreq + uOff + ph + position.z * uWave) * uAmp * aMove;   // travels front (+z) to tail
   #endif
   #if defined(BEND) && !defined(DEEP_PULSE) && !defined(DEEP_FLAP)
   float bt = max(0.0, 0.5 - position.z); bt *= bt;   // body bend (src/bend.js): the tail trails along the arc, weighted like the wave
@@ -135,7 +135,7 @@ class Halos {
     const u = this.mat.userData.u, ax = this.mat.userData.axis, fade = clamp(1.25 - camDist / 80, 0.18, 1);
     for (const it of this.items) {
       const { s, l } = it;
-      if (l.follow) { const d = Math.sin(shared.uTime.value * u.uFreq.value + u.uOff.value - l.p[2] * u.uWave.value) * u.uAmp.value * l.follow; s.position.set(l.p[0] + ax[0] * d, l.p[1] + ax[1] * d, l.p[2] + ax[2] * d); }
+      if (l.follow) { const d = Math.sin(shared.uTime.value * u.uFreq.value + u.uOff.value + l.p[2] * u.uWave.value) * u.uAmp.value * l.follow; s.position.set(l.p[0] + ax[0] * d, l.p[1] + ax[1] * d, l.p[2] + ax[2] * d); }
       s.material.opacity = fade * (0.55 + 0.3 * Math.sin(t * 2.3 + it.ph) + 0.15 * Math.sin(t * 5.7 + it.ph * 2));
     }
   }
