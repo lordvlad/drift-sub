@@ -1,6 +1,7 @@
 /**
  * Small live 3D preview of a submarine model (own WebGL canvas, own model instance from createSubModel; the in-game sub is untouched).
  * createSubPreview(type) -> { el, setPaint(cfg), setDecals(cfg), setLamps(level), dispose() }. Drag to turn, slow auto-rotate. dispose() frees the GL context.
+ * The render loop only runs while the canvas is on screen (IntersectionObserver) and the page is visible; see sub-preview-view.jsx for the component.
  */
 import * as THREE from 'three';
 import { createSubModel } from '../subs.js';
@@ -34,22 +35,31 @@ export function createSubPreview(type) {
 
   const model = createSubModel(type); scene.add(model.group);
   const fit = (model.radius || 1.4) / Math.sin(FOV * Math.PI / 360) * 1.25;
-  let yaw = 0.9, pitch = 0.18, W = 0, H = 0, raf = 0, disposed = false, userT = -1e9, last = performance.now();
+  let yaw = 0.9, pitch = 0.18, W = 0, H = 0, raf = 0, disposed = false, userT = -1e9, last = performance.now(), onScreen = true;
 
   const size = () => {
     const w = el.clientWidth, h = el.clientHeight; if (!w || !h || (w === W && h === H)) return;
     W = w; H = h; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
   };
   const frame = (now) => {
-    if (disposed) return; raf = requestAnimationFrame(frame);
+    raf = 0; if (disposed || !onScreen || document.hidden) return;
+    raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
-    if (!el.isConnected) return;
     if (now - userT > 2000) yaw += dt * 0.3;
     size(); if (!W) return;
     const cp = Math.cos(pitch);
     cam.position.set(Math.sin(yaw) * cp * fit, Math.sin(pitch) * fit, Math.cos(yaw) * cp * fit); cam.lookAt(0, 0, 0);
     renderer.render(scene, cam);
   };
+  /** (re)start or stop the loop according to visibility */
+  const sync = () => {
+    if (disposed) return;
+    if (onScreen && !document.hidden) { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+    else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+  const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; sync(); }) : null;
+  if (io) io.observe(el);
+  document.addEventListener('visibilitychange', sync);
 
   const ptrs = new Map();
   el.addEventListener('pointerdown', (e) => { try { el.setPointerCapture(e.pointerId); } catch {} ptrs.set(e.pointerId, [e.clientX, e.clientY]); userT = performance.now(); });
@@ -60,14 +70,14 @@ export function createSubPreview(type) {
   const up = (e) => { ptrs.delete(e.pointerId); userT = performance.now(); };
   el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
 
-  raf = requestAnimationFrame(frame);
+  sync();
   return {
     el,
     setPaint: (cfg) => model.setPaint(cfg),
     setDecals: (cfg) => model.setDecals(cfg),
     setLamps: (level) => model.setLamps(level),
     dispose() {
-      if (disposed) return; disposed = true; cancelAnimationFrame(raf);
+      if (disposed) return; disposed = true; cancelAnimationFrame(raf); if (io) io.disconnect(); document.removeEventListener('visibilitychange', sync);
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.dispose(); });
       bg.dispose(); renderer.dispose(); renderer.forceContextLoss(); el.remove();
     },

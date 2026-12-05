@@ -184,9 +184,30 @@ let encyclopedia;
 const bestiary = new Bestiary(() => encyclopedia && encyclopedia.changed(), wallet);   // Fauna tab: stars, grants, page unlocks
 encyclopedia = new Encyclopedia(bestiary, { toast, onCount: (n) => ib($('bookBtn'), 'book', tr('Encyclopedia ({n} pages)', { n })) });
 $('bookBtn').addEventListener('click', (e) => { setViewfinder(false); encyclopedia.open(); e.currentTarget.blur(); });
-const album = new AlbumUI(store, wallet, (n) => albumIcon(n), toast); album.fleet = fleet;   // fleet: the album sells its own extensions (extension-tile.js)
+const album = new AlbumUI(store, wallet, (n) => albumIcon(n), toast); album.fleet = fleet;   // fleet: the album sells its own extensions (extension-tile.jsx)
 const albumIcon = (n) => { ib($('albumBtn'), 'album', tr('Album ({n})', { n })); ib($('vfAlbum'), 'album', tr('Album ({n})', { n })); };
-albumIcon(0); store.list().then((l) => albumIcon(l.length));
+albumIcon(0); store.list().then((l) => { albumIcon(l.length); unflipShots(l); });
+/**
+ * One-time repair: builds from FLIP_BUG_T until the fix stored snapshots upside down (the GPU readback pass flipped twice). Records from that window
+ * without the `up` mark are flipped back (full picture with its EXIF/XMP, and the thumbnail) and marked.
+ */
+const FLIP_BUG_T = 1796413301000;
+async function unflipShots(list) {
+  const flip = async (blob, q) => {
+    const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext('2d'); g.translate(0, c.height); g.scale(1, -1); g.drawImage(bmp, 0, 0); bmp.close && bmp.close();
+    return blobOf(c, q);
+  };
+  for (const rec of list) {
+    if (rec.up || rec.t < FLIP_BUG_T || !rec.full) continue;
+    try {
+      const sh = rec.shot || { spots: [], flora: [] };
+      rec.full = await addJpegMeta(await flip(rec.full, 0.9), { animals: (sh.spots || []).map((p) => nameOf('fauna', p.id, p.name)), flora: (sh.flora || []).map((f) => nameOf('flora', f.id, f.name)), url: siteUrl, created: new Date(rec.t) });
+      if (rec.thumb) rec.thumb = await flip(rec.thumb, 0.8);
+      rec.up = 1; await store.update(rec);
+    } catch (e) { console.warn('could not repair snapshot', rec.id, e); }
+  }
+}
 ib($('vfExit'), 'close', 'Exit viewfinder (Esc)');
 $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.blur(); });
 /** any full-screen panel (album, encyclopedia, plug-in panels, donate): the mouse is released and Tab stays inside until it closes */
@@ -304,7 +325,7 @@ const smearMat = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tSrc; uniform int uN; uniform vec2 uShift; uniform float uZoom; varying vec2 vUv;
     void main() {
-      vec2 q = vec2(vUv.x, 1.0 - vUv.y), c = vec2(0.5);   // q: picture coordinates, y down (row 0 of the readback is the top)
+      vec2 q = vUv, c = vec2(0.5);   // q: picture coordinates, y down: output row k (bottom-up in GL) = picture row k from the top, so the readback is top-down
       vec4 acc = vec4(0.0);
       for (int i = 0; i < 24; i++) {
         if (i >= uN) break;
@@ -383,7 +404,7 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, t, zoom: shotZoo
     const c = document.createElement('canvas'); c.width = 520; c.height = 390; const cc = c.getContext('2d'); cc.imageSmoothingQuality = 'high'; cc.drawImage(cv, sx, sy, cw, ch, 0, 0, 520, 390);
     return c.toDataURL('image/jpeg', 0.84);
   } })), score.shot);
-  try { const rec = { t, full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot };
+  try { const rec = { t, full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot, up: 1 };
     await store.add(rec);
     Object.defineProperty(rec, 'src', { value: cv, enumerable: false, configurable: true });   // decoded picture for page crops (not stored: non-enumerable)
     bus.emit('snapshot', { rec, shot: score.shot, score, zoom: shotZoom }); const n = await store.count(); albumIcon(n);
@@ -551,9 +572,8 @@ function frame(now) {
   if (input.hints && !input.touchUI) {   // Alt: key badges wherever a key does the same as a button: top bar, panels, camera view
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
-    mark('#albumClose, #viewClose, #bClose, #bBack, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');
-    mark('#viewPrev, #bPrev', '←'); mark('#viewNext, #bNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T');
-    document.querySelectorAll('#bTabs button').forEach((n, i) => { if (i < 9) n.dataset.key = String(i + 1); });
+    mark('#albumClose, #viewClose, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');   // encyclopedia buttons and tabs carry their own data-key
+    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T');
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
   sub.update(dt, inp, terrain, field, fauna);

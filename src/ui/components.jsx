@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n.js';
 import { svg } from '../icons.js';
 import { addStyle } from '../ui.js';
@@ -14,7 +14,7 @@ body.kbhint .fpanel .ctabs [data-key]::after{top:auto;bottom:1px;transform:trans
  */
 export function Tabs({ tabs, value, onChange, label, keys = true }) {
   const cur = useRef(); cur.current = { tabs, value, onChange };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!keys) return;
     const onKey = (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement ? document.activeElement.tagName : '')) return;

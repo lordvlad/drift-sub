@@ -16,15 +16,21 @@
  * stores the cropped picture. `enc.found(sectionId, entryId)` tells whether a page is unlocked, `enc.count(sectionId)` how many,
  * `enc.get(sectionId, entryId)` the stored { t, img, frac } record, `enc.onChange(fn)` subscribes to unlocks / new sections.
  * Section unlocks pay no pearls. Storage: localStorage `drift-enc-<section>` = { entryId: { t, img (jpeg data URL), frac } }.
+ *
+ * `sections` is a createRegistry() (src/ui/hooks.js): registerSection() registers the def, the open Encyclopedia (src/encyclopedia.js,
+ * section-view.jsx) lists it through useRegistry. Every unlock / registration also emits bus 'encyclopedia' so the open panel re-renders.
  */
-export const sections = [];
 import { t, lang, tc, nameOf } from '../i18n.js';
+import { bus } from '../bus.js';
+import { createRegistry } from '../ui/hooks.js';
+
+export const sections = createRegistry();
 
 
 const LS = 'drift-enc-';
 const store = new Map();            // section id -> { entryId: record }
 const listeners = new Set();
-const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) { console.warn(e); } } };
+const emit = () => { for (const fn of [...listeners]) { try { fn(); } catch (e) { console.warn(e); } } bus.emit('encyclopedia'); };
 const read = (id) => { let s = store.get(id); if (!s) { try { s = JSON.parse(localStorage.getItem(LS + id) || '{}') || {}; } catch { s = {}; } store.set(id, s); } return s; };
 const write = (id) => { try { localStorage.setItem(LS + id, JSON.stringify(store.get(id) || {})); return true; } catch { return false; } };
 
@@ -57,7 +63,7 @@ async function unlockNow(sectionId, entryId, rec, at) {
     entry.img = prev ? prev.img : '';
     if (!write(sectionId)) { entry.img = ''; write(sectionId); }
   }
-  const sec = sections.find((o) => o.id === sectionId), def = sec && sec.entries.find((e) => e.id === entryId);
+  const sec = sections.list().find((o) => o.id === sectionId), def = sec && sec.entries.find((e) => e.id === entryId);
   if (!prev && enc.hooks.toast) enc.hooks.toast(t('New page: {name}', { name: nameOf(sectionId, entryId, def ? def.name : entryId) }));
   emit();
   return { fresh: !prev };
@@ -74,7 +80,7 @@ export const enc = {
   found: (sectionId, entryId) => !!read(sectionId)[entryId],
   get: (sectionId, entryId) => read(sectionId)[entryId] || null,
   count(sectionId) {
-    const s = read(sectionId), sec = sections.find((o) => o.id === sectionId);
+    const s = read(sectionId), sec = sections.list().find((o) => o.id === sectionId);
     return sec ? sec.entries.filter((e) => s[e.id]).length : Object.keys(s).length;
   },
   /** subscribe: fn() runs after an unlock or when a section is (re)registered; returns an unsubscribe function */
@@ -82,13 +88,11 @@ export const enc = {
 };
 
 export function registerSection(def) {
-  const i = sections.findIndex((s) => s.id === def.id);
-  if (i >= 0) sections[i] = def; else sections.push(def);
+  sections.register(def);
   emit();
 }
 
 // ---------------- shared page helpers (Fauna and generic section pages) ----------------
-export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const wikiUrl = (t) => 'https://en.wikipedia.org/wiki/' + encodeURIComponent(String(t).replace(/ /g, '_'));
 const jget = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch { return {}; } };
 const pending = new Map();
@@ -108,16 +112,6 @@ export function wikiImage(title) {
   })().finally(() => pending.delete(title));
   pending.set(title, p);
   return p;
-}
-
-/** fill `box` (an element) with the Wikipedia lead image of `title`; `alive()` tells whether the page is still shown */
-export function showWikiImage(box, title, alt, alive = () => true) {
-  wikiImage(title).then((src) => {
-    if (!alive()) return;
-    const img = new Image(); img.alt = t('{name} (photo)', { name: alt }); img.referrerPolicy = 'no-referrer'; img.src = src;
-    img.onerror = () => { box.innerHTML = `<span>${esc(t('image unavailable'))}</span>`; };
-    box.textContent = ''; box.appendChild(img);
-  }).catch(() => { if (alive()) box.innerHTML = `<span>${esc(t('web image unavailable (offline?)'))}</span>`; });
 }
 
 // ---------------- language-aware content and links ----------------
@@ -162,26 +156,18 @@ export function wikiDeTitle(title) {
 }
 
 const WIKI_EN = /^https:\/\/en\.wikipedia\.org\/wiki\/([^#?]+)/;
-/** `<a>` markup for a page link; English Wikipedia links carry their article title so German pages can upgrade them (see localizeWikiLinks) */
-export function linkHtml(label, url, main = false) {
-  const m = WIKI_EN.exec(url);
-  const wiki = m ? ` data-wiki="${esc(decodeURIComponent(m[1]).replace(/_/g, ' '))}"${main ? ' data-main="1"' : ''}` : '';
-  return `<a target="_blank" rel="noopener" href="${esc(url)}"${wiki}><span>${esc(t(label))}</span> ↗</a>`;
-}
+/** English Wikipedia article title of a page link's `url` ('' for any other link): such links can be upgraded to the German article */
+export const wikiTitleOf = (url) => { const m = WIKI_EN.exec(url); return m ? decodeURIComponent(m[1]).replace(/_/g, ' ') : ''; };
 
 /**
- * German only: point the English-Wikipedia links under `root` (made by linkHtml) at the German article when it exists. The main link reads
- * 'Wikipedia (DE)' (or 'Wikipedia (EN)' when there is no German article); further links take the German title as their label.
+ * Where a page link points and what it reads. `de` = German article title of an English Wikipedia link ('' when there is none; null / undefined
+ * while unknown): in German the main link reads 'Wikipedia (DE)' (or 'Wikipedia (EN)' without a German article); further links take the
+ * German title as their label.
  */
-export function localizeWikiLinks(root, alive = () => true) {
-  if (lang() !== 'de') return;
-  for (const a of root.querySelectorAll('a[data-wiki]')) {
-    const en = a.dataset.wiki, label = a.firstElementChild, plain = label.textContent;
-    wikiDeTitle(en).then((de) => {
-      if (de === null || !alive()) return;
-      if (de) a.href = deUrl(de);
-      if (a.dataset.main) label.textContent = t(de ? 'Wikipedia (DE)' : 'Wikipedia (EN)');
-      else if (de) label.textContent = /^Wikipedia: /.test(plain) ? t('Wikipedia (DE)') + ': ' + de : de;
-    });
-  }
+export function linkTarget(label, url, main, de) {
+  const plain = t(label);
+  if (lang() !== 'de' || !wikiTitleOf(url) || de === null || de === undefined) return { href: url, text: plain };
+  const href = de ? deUrl(de) : url;
+  if (main) return { href, text: t(de ? 'Wikipedia (DE)' : 'Wikipedia (EN)') };
+  return { href, text: de ? (/^Wikipedia: /.test(plain) ? t('Wikipedia (DE)') + ': ' + de : de) : plain };
 }

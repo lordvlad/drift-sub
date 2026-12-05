@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { getModel } from '../models/registry.js';
 import { addStyle } from '../ui.js';
-import { ib, registerIcons } from '../icons.js';
-import { t } from '../i18n.js';
+import { registerIcons } from '../icons.js';
 
 registerIcons({
   cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9',
@@ -36,24 +35,18 @@ function makeMaterial(def, geometry) {
 }
 
 /**
- * Open the 3D viewer for registered model `id` inside `host` (an element; the viewer fills it). Returns { close() }.
- * Renders only while open; close() (or the X button) disposes the renderer, geometry and materials and frees the WebGL context.
+ * 3D viewer engine: draws registered model `id` into `canvas` (inside `box`, which receives the pointer / wheel input and sets the size).
+ * The chrome (box, name, buttons, hint) is the Viewer3D component (viewer-view.jsx). Returns { reset(), dispose() } or null when the model is
+ * unknown. Renders only while the box is on screen and the page is visible (the RAF loop stops otherwise); dispose() (idempotent) stops it and
+ * frees the renderer, geometry, materials and the WebGL context. `onUnavailable()` runs when WebGL could not be created.
  */
-export function openViewer(host, id, { name = '', onClose } = {}) {
+export function startViewer(box, canvas, id, { onUnavailable } = {}) {
   const def = getModel(id);
   if (!def) return null;
-  const box = document.createElement('div'); box.className = 'b3d';
-  const canvas = document.createElement('canvas'); box.appendChild(canvas);
-  const nameEl = document.createElement('div'); nameEl.className = 'b3name'; nameEl.textContent = name;
-  const bar = document.createElement('div'); bar.className = 'b3bar';
-  const reset = document.createElement('button'), x = document.createElement('button');
-  ib(reset, 'rotate', 'Reset view'); ib(x, 'close', 'Close 3D view'); bar.append(reset, x);
-  const hint = document.createElement('div'); hint.className = 'b3hint'; hint.textContent = t('Drag to turn · pinch or scroll to zoom · double-tap to reset');
-  box.append(nameEl, bar, hint); host.appendChild(box);
 
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' }); }
-  catch { hint.textContent = t('3D view is not available on this device'); renderer = null; }
+  catch { renderer = null; onUnavailable && onUnavailable(); }
 
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, 1.6, 0.01, 100);
   scene.add(new THREE.HemisphereLight(0xcdf1ff, 0x0b3550, 1.35));
@@ -78,7 +71,7 @@ export function openViewer(host, id, { name = '', onClose } = {}) {
   const fit = reach / Math.sin(FOV * DEG / 2) * 0.9;
   const home = { yaw: 1.15, pitch: 0.16, zoom: 1 };
   const v = { ...home }, goal = { ...home };
-  let userT = -1e9, disposed = false, raf = 0, W = 0, H = 0, last = performance.now();
+  let userT = -1e9, disposed = false, raf = 0, W = 0, H = 0, last = performance.now(), onScreen = true;
 
   const size = () => {
     const w = box.clientWidth || 1, h = box.clientHeight || 1; if (w === W && h === H || !renderer) return;
@@ -87,7 +80,7 @@ export function openViewer(host, id, { name = '', onClose } = {}) {
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(size) : null; ro && ro.observe(box);
 
   const frame = (now) => {
-    if (disposed) return; raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     if (now - userT > 2500) goal.yaw += dt * 0.28;                       // slow auto-rotate once the user lets go
     const e = 1 - Math.exp(-dt * 9);
@@ -118,23 +111,28 @@ export function openViewer(host, id, { name = '', onClose } = {}) {
     if (moved < 8 && !ptrs.size) { const now = performance.now(); if (now - lastTap < 330 && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 30) { resetView(); lastTap = 0; } else { lastTap = now; tapX = e.clientX; tapY = e.clientY; } }
   };
   const wheel = (e) => { e.preventDefault(); goal.zoom = Math.min(2.2, Math.max(0.35, goal.zoom * Math.exp(e.deltaY * 0.0012))); touch(); };
-  const stop = (e) => e.stopPropagation();
   box.addEventListener('pointerdown', down); box.addEventListener('pointermove', move); box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
   box.addEventListener('wheel', wheel, { passive: false }); box.addEventListener('dblclick', resetView);
-  bar.addEventListener('pointerdown', stop);
-  reset.addEventListener('click', resetView);
 
-  const api = {
-    get isOpen() { return !disposed; },
-    close() {
-      if (disposed) return; disposed = true; cancelAnimationFrame(raf); ro && ro.disconnect();
-      box.removeEventListener('wheel', wheel);
+  // the loop runs only while the box is visible (panel / page hidden, scrolled away) and the tab is in the foreground
+  const sync = () => {
+    const want = !disposed && onScreen && !document.hidden;
+    if (want && !raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    else if (!want && raf) { cancelAnimationFrame(raf); raf = 0; }
+  };
+  const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; sync(); }) : null; io && io.observe(box);
+  document.addEventListener('visibilitychange', sync);
+
+  size(); sync();
+  return {
+    reset: resetView,
+    dispose() {
+      if (disposed) return; disposed = true; cancelAnimationFrame(raf); raf = 0; ro && ro.disconnect(); io && io.disconnect();
+      document.removeEventListener('visibilitychange', sync);
+      box.removeEventListener('pointerdown', down); box.removeEventListener('pointermove', move); box.removeEventListener('pointerup', up);
+      box.removeEventListener('pointercancel', up); box.removeEventListener('wheel', wheel); box.removeEventListener('dblclick', resetView);
       geometry.dispose(); material.dispose();
       if (renderer) { renderer.dispose(); renderer.forceContextLoss(); }
-      box.remove(); onClose && onClose();
     },
   };
-  x.addEventListener('click', () => api.close());
-  size(); raf = requestAnimationFrame(frame);
-  return api;
 }

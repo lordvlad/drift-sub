@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { bus } from '../bus.js';
 
 /**
@@ -9,7 +9,7 @@ import { bus } from '../bus.js';
 export function useBus(events, handler) {
   const [, bump] = useReducer((n) => n + 1, 0), fn = useRef(handler); fn.current = handler;
   const key = [].concat(events).join();
-  useEffect(() => {
+  useLayoutEffect(() => {   // layout effect: subscribed synchronously inside render(), so an event emitted right after mounting is not lost
     const offs = key.split(',').map((ev) => bus.on(ev, (d) => { if (fn.current) fn.current(d); bump(); }));
     return () => offs.forEach((off) => off());
   }, [key]);
@@ -45,6 +45,6 @@ export function createRegistry() {
 }
 export function useRegistry(reg) {
   const [, bump] = useReducer((n) => n + 1, 0);
-  useEffect(() => reg.subscribe(bump), [reg]);
+  useLayoutEffect(() => reg.subscribe(bump), [reg]);
   return reg.list();
 }

@@ -1,10 +1,9 @@
 /**
  * Submarine logbook: per-sub distance, dives, time submerged and snapshots; slow levels 1..10 that unlock tiny handling
  * tweaks (never more than +15% per stat) and cosmetics (see cosmetics.js). Persisted in localStorage 'drift-logbook'.
- * The UI is the Logbook tab of the Submarine panel (features/submarine.js) via renderLogbook().
+ * The UI is the Logbook tab of the Submarine panel (logbook-view.jsx: LogbookView).
  */
-import { t, locale } from '../i18n.js';
-import { addStyle } from '../ui.js';
+import { t } from '../i18n.js';
 import { SUBS } from '../fleet.js';
 import { atLevel } from './cosmetics.js';
 
@@ -63,10 +62,6 @@ export function unlocksAt(sub, level) {
   return out;
 }
 
-const nbsp = '\u00a0';
-const fmtDist = (m) => m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm';
-const fmtTime = (s) => { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}${nbsp}h ${String(m % 60).padStart(2, '0')}${nbsp}min` : `${m}${nbsp}min`; };
-
 let game, lastPos = null, lastSub = null, ex = null, saveT = 0, checkT = 0;
 const started = () => document.getElementById('intro')?.classList.contains('gone');
 const newExcursion = () => ({ max: 0, d30: false, d60: false, d90: false, counted: false });
@@ -109,37 +104,12 @@ function track(dt, g = game) {
   if (saveT > 5) { saveT = 0; save(); }
 }
 
-/** Logbook tab: level, progress bar, stats and the level list of `id` rendered into `body` (the Submarine panel adds the sub tabs). */
-function renderLogbook(body, id) {
-  const s = rec(id), inf = info(id);
-  const h = document.createElement('h3'); h.innerHTML = `<span class="gold" style="text-transform:capitalize">${t('level {n}', { n: inf.level })}</span>${inf.level >= MAX_LEVEL ? ' · ' + t('full logbook') : ''}`; body.appendChild(h);
-  const bar = document.createElement('div'); bar.className = 'lb-bar'; const fill = document.createElement('i'); fill.style.width = (inf.frac * 100).toFixed(1) + '%'; bar.appendChild(fill); body.appendChild(bar);
-  const grid = document.createElement('div'); grid.className = 'lb-stats';
-  const cell = (k, v) => { const d = document.createElement('div'); d.innerHTML = `<span class="muted">${k}</span><b>${v}</b>`; grid.appendChild(d); };
-  cell(t('Distance travelled'), fmtDist(s.dist)); cell(t('Time submerged'), fmtTime(s.time)); cell(t('Deepest dive'), s.maxDepth.toFixed(0) + nbsp + 'm'); cell(t('Dives'), s.dives);
-  cell(t('Dives below 30 m'), s.d30); cell(t('Dives below 60 m'), s.d60); cell(t('Dives below 90 m'), s.d90); cell(t('Snapshots taken'), s.shots);
-  body.appendChild(grid);
-  const h2 = document.createElement('h3'); h2.textContent = t('Levels'); body.appendChild(h2);
-  const list = document.createElement('div'); list.className = 'lb-levels';
-  for (let l = 2; l <= MAX_LEVEL; l++) {
-    const row = document.createElement('div'); row.className = 'lb-row' + (inf.level >= l ? ' got' : '');
-    const n = document.createElement('b'); n.textContent = l; const tx = document.createElement('span'); tx.innerHTML = unlocksAt(id, l).map((x) => `<div>${x}</div>`).join('');
-    row.append(n, tx); list.appendChild(row);
-  }
-  body.appendChild(list);
-  const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Each submarine keeps its own log. Levels come slowly with distance, depth, time at sea and snapshots; they never cost anything and only grant small handling refinements and paint.'); body.appendChild(note);
-}
-
-export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, renderLogbook, get data() { return data; }, save };
+export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, get data() { return data; }, save };
 
 export default {
   name: 'logbook',
   init(g) {
     game = g; g.logbook = logbook; window.__logbook = logbook;
-    addStyle(`.lb-bar{height:8px;border-radius:99px;background:#ffffff1a;overflow:hidden}.lb-bar i{display:block;height:100%;background:linear-gradient(90deg,#4fd1ff,#ffd21f);border-radius:99px;transition:width .6s}
-.lb-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:14px}.lb-stats div{display:flex;flex-direction:column;background:#ffffff0d;border-radius:12px;padding:8px 12px}.lb-stats b{font-weight:500;font-size:17px}
-.lb-row{display:flex;gap:14px;align-items:center;padding:8px 12px;border-radius:12px;background:#ffffff08;margin-bottom:6px;opacity:.5}.lb-row.got{opacity:1;background:#ffd21f14}
-.lb-row>b{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid #9fe3ff55;flex:none;font-weight:500;font-size:13px}.lb-row.got>b{background:#ffd21f;color:#06222f;border:0}`);
     lastSub = g.fleet.active; ex = newExcursion();
     g.bus.on('snapshot', () => { rec(g.fleet.active).shots++; });
     g.bus.on('swap', () => { applyTweaks(); });

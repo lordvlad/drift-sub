@@ -144,7 +144,7 @@
   #flash.go { animation: flash .45s ease-out; }
   @keyframes flash { from { opacity: .75; } to { opacity: 0; } }
   #album { position: fixed; inset: 0; z-index: 20; background: #031420ee; backdrop-filter: blur(8px); display: flex; flex-direction: column; touch-action: auto; }
-  #album[hidden], #albumView[hidden] { display: none; }
+  #album[hidden] { display: none; }
   #albumBar, #viewBar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; font-size: 14px; }
   .sp { flex: 1; }
   #album button { font: inherit; font-size: 13px; color: #dff6ff; background: #ffffff1a; border: 1px solid #9fe3ff33; border-radius: 999px; padding: 7px 14px; cursor: pointer; }
@@ -156,9 +156,7 @@
   .exttile b { font-weight: 600; } .exttile .exgain { opacity: .8; font-size: 12px; }
   .exttile .exbuy { font: inherit; font-size: 13px; border-radius: 999px; padding: 6px 14px; border: 0; cursor: pointer; background: #ffd21f; color: #06222f; font-weight: 600; } .exttile .exbuy:disabled { opacity: .5; cursor: default; background: #ffffff22; color: inherit; }
   #album .thumb.portrait { background-size: contain; background-color: #03121c; }   /* portrait pictures: whole picture, centred */
-  #albumEmpty { display: none; margin: auto; opacity: .7; }
-  #album[data-tab="snaps"].empty #albumEmpty { display: block; }
-  #albumGrid[hidden], .atab[hidden] { display: none; }
+  #albumEmpty { margin: auto; opacity: .7; }
   .atab { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 28px; touch-action: pan-y; line-height: 1.5; font-size: 14px; }
   .atab .muted { opacity: .65; font-size: 12px; }
   #albumTabs { display: flex; gap: 6px; padding: 0 16px 8px; overflow-x: auto; overflow-y: hidden; flex: none; scrollbar-width: none; touch-action: pan-x; }
@@ -215,18 +213,8 @@
   <div id="vfBar"><div class="vfL"><button id="vfZoom" hidden></button><button id="vfAlbum"></button></div><button id="shutter" data-i18n-aria="Take photo" aria-label="Take photo"><i></i></button><div class="vfR"><button id="vfLamp" hidden></button></div></div><button id="vfExit"></button>
 </div>
 <div id="flash"></div>
-<div id="album" hidden>
-  <div id="albumBar"><b data-i18n>Album</b><span id="albumCoins"></span><span class="sp"></span><button id="albumClose"></button></div>
-  <nav id="albumTabs" role="tablist" data-i18n-aria="Album sections" aria-label="Album sections"></nav>
-  <div id="albumGrid"></div><div id="albumEmpty">No snapshots yet — press <kbd>P</kbd> or the camera button.</div>
-  <div id="albumView" hidden><div id="viewMain"><img id="albumImg" data-i18n-alt="snapshot" alt="snapshot"></div><div id="viewBar"><button id="viewPrev" aria-label="Older"></button><span id="albumCap"></span><button id="viewNext" aria-label="Newer"></button><span class="sp"></span><button id="viewSell" class="primary"></button><button id="viewShare"></button><button id="viewDl"></button><button id="viewDel"></button><button id="viewClose"></button></div></div>
-</div>
-<div id="bestiary" hidden>
-  <div class="bbar"><b data-i18n>Encyclopedia</b><span id="bCount"></span><span class="sp"></span><button id="bClose"></button></div>
-  <nav id="bTabs" role="tablist" data-i18n-aria="Encyclopedia sections" aria-label="Encyclopedia sections"></nav>
-  <div id="bGrid"></div>
-  <div id="bPage" hidden><div class="bbar"><button id="bBack"></button><span id="bNum"></span><span class="sp"></span><button id="bPrev"></button><button id="bNext"></button></div><article id="bBody"></article></div>
-</div>
+<div id="album" hidden></div>
+<div id="bestiary" hidden></div>
 <div id="msgs"></div>
 <div id="intro">
   <h1>DRIFT</h1>

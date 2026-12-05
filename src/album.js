@@ -1,5 +1,6 @@
-import { extensionTile } from './extension-tile.js';
-import { ib, registerIcons } from './icons.js';
+import { registerIcons } from './icons.js';
+import { createRegistry } from './ui/index.js';
+import { mountAlbum, unmountAlbum } from './album-view.jsx';
 registerIcons({ share: 'M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6' });
 import { bus } from './bus.js';
 import { bridge, siteUrl } from './platform.js';
@@ -8,8 +9,6 @@ import { t, locale, nameOf, lang, tc } from './i18n.js';
 const DB = 'drift-album', ST = 'shots';
 /** Album capacity (live binding): 100 plus the album expansions owned; set through setMaxShots() by the equipment feature. */
 export let MAX_SHOTS = 100;
-/** portrait pictures are shown whole and centred in their (landscape) tile instead of cropped to a middle band; call with the tile and the image url */
-export function markPortrait(el, url) { const im = new Image(); im.onload = () => { if (im.naturalHeight > im.naturalWidth) el.classList.add('portrait'); }; im.src = url; }
 export const setMaxShots = (n) => { MAX_SHOTS = Math.max(1, n | 0); };
 
 /** Snapshot storage: IndexedDB (falls back to memory when unavailable). Oldest shots are dropped beyond MAX_SHOTS. */
@@ -70,7 +69,7 @@ export class Wallet {
     this.n = 0; this.sold = new Map();
     try { this.n = Number(localStorage.getItem('drift-pearls')) || 0; this.sold = new Map(JSON.parse(localStorage.getItem('drift-sold') || '[]').map(([k, v]) => [k, Array.isArray(v) ? v : [v, Date.now()]])); } catch {}
   }
-  _save() { try { localStorage.setItem('drift-pearls', String(this.n)); localStorage.setItem('drift-sold', JSON.stringify([...this.sold])); } catch {} }
+  _save() { try { localStorage.setItem('drift-pearls', String(this.n)); localStorage.setItem('drift-sold', JSON.stringify([...this.sold])); } catch {} bus.emit('wallet'); }
   add(v) { this.n += v; this._save(); }
   spend(v) { if (this.n < v) return false; this.n -= v; this._save(); return true; }
   /** earlier sales of this composition still counting against it: each COOLDOWN since the last sale forgives one */
@@ -102,89 +101,58 @@ export function download(rec) {
 }
 
 /**
- * Album overlay: tab bar (Snapshots built in; features add more through addTab, e.g. the Gallery) + thumbnail grid + single-image
- * viewer with download / delete. A tab is { id, title, count(): string, render(el), back(): boolean, leave() } (everything but id/title/render optional):
- * `back` closes a tab-local overlay on Esc (returns true when it did), `leave` runs when the tab is hidden or the album closes.
+ * Album overlay controller: the data (`items`, newest first) and the UI state (`tab` = active tab id, `cur` = index of the open picture,
+ * -1 = grid) live here; the Preact view (album-view.jsx) re-renders on the bus event 'album' (emitted by every state change and by updateTabs()).
+ * Tab bar: Snapshots (built in) plus whatever features add through addTab. A tab is { id, title, count(): string, View, back(): boolean }
+ * (count / back optional): `View` is a component rendered while the tab is active (it is unmounted when another tab or the album closes, so clean up
+ * in effects), `back` closes a tab-local overlay on Esc (returns true when it did). Features put buttons into the viewer's action row with
+ * addViewAction({ id, order, View }): `View` is a component that receives `{ rec }`, the picture on show.
  */
 export class AlbumUI {
   constructor(store, wallet, onChange, say) {
-    this.store = store; this.wallet = wallet; this.onChange = onChange; this.say = say; this.urls = []; this.items = []; this.cur = -1; this.fullUrl = null; this.tab = 0;
-    const $ = (id) => document.getElementById(id);
-    this.root = $('album'); this.grid = $('albumGrid'); this.tabsEl = $('albumTabs'); this.viewer = $('albumView'); this.img = $('albumImg'); this.cap = $('albumCap'); this.coins = $('albumCoins'); this.sellBtn = $('viewSell');
-    this.tabs = [{ id: 'snaps', title: 'Snapshots', count: () => `${this.items.length} / ${MAX_SHOTS}` }]; this.root.dataset.tab = 'snaps'; this._drawTabs();
-    ib($('albumClose'), 'close', 'Close album'); ib($('viewClose'), 'close', 'Back to album'); ib($('viewPrev'), 'chevL', 'Older'); ib($('viewNext'), 'chevR', 'Newer');
-    ib($('viewShare'), 'share', 'Share'); ib($('viewDl'), 'download', 'Download'); ib($('viewDel'), 'trash', 'Delete'); ib($('viewSell'), 'coin', 'Sell this snapshot');
-    $('albumEmpty').innerHTML = t('No snapshots yet — press {key} or the camera button.', { key: '<kbd>P</kbd>' });
-    $('albumClose').addEventListener('click', () => this.close());
-    $('viewClose').addEventListener('click', () => this.closeViewer());
-    $('viewPrev').addEventListener('click', () => this.show(this.cur + 1));   // list is newest-first: "previous" = older
-    $('viewNext').addEventListener('click', () => this.show(this.cur - 1));
-    $('viewShare').addEventListener('click', () => this.share(this.items[this.cur]));
-    $('viewDl').addEventListener('click', () => download(this.items[this.cur]));
-    $('viewDel').addEventListener('click', () => this.del());
-    this.sellBtn.addEventListener('click', () => this.sell());
+    this.store = store; this.wallet = wallet; this.onChange = onChange; this.say = say; this.items = []; this.cur = -1; this.tab = 'snaps'; this.ready = false;
+    this.root = document.getElementById('album');
+    this.tabReg = createRegistry(); this.viewActions = createRegistry();
+    this.snapsTab = { id: 'snaps', title: 'Snapshots', count: () => `${this.items.length} / ${MAX_SHOTS}` };
     addEventListener('keydown', (e) => {
       if (this.root.hidden) return;
       const gone = () => { e.stopPropagation(); e.preventDefault(); };
-      if (e.code === 'Escape') { if (!this.viewer.hidden) this.closeViewer(); else if (!this.tabs[this.tab].back?.()) this.close(); }
-      else if (e.code === 'PageDown' || e.code === 'PageUp') { this.setTab((this.tab + (e.code === 'PageUp' ? -1 : 1) + this.tabs.length) % this.tabs.length); gone(); }
-      else if (!this.viewer.hidden && e.code === 'ArrowLeft') this.show(this.cur + 1);
-      else if (!this.viewer.hidden && e.code === 'ArrowRight') this.show(this.cur - 1);
+      if (e.code === 'Escape') { if (this.cur >= 0) this.closeViewer(); else if (!this._tab().back?.()) this.close(); }
+      else if (e.code === 'PageDown' || e.code === 'PageUp') { const l = this.tabList(); this.setTab(l[(l.findIndex((x) => x.id === this.tab) + (e.code === 'PageUp' ? -1 : 1) + l.length) % l.length].id); gone(); }
+      else if (!e.ctrlKey && !e.metaKey && !e.altKey && /^(?:Digit|Numpad)[1-9]$/.test(e.code) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement ? document.activeElement.tagName : '')) { const x = this.tabList()[+e.code.slice(-1) - 1]; if (x) { this.setTab(x.id); gone(); } }
+      else if (this.cur >= 0 && e.code === 'ArrowLeft') this.show(this.cur + 1);
+      else if (this.cur >= 0 && e.code === 'ArrowRight') this.show(this.cur - 1);
     }, true);
   }
   get isOpen() { return !this.root.hidden; }
-  get activeTab() { return this.tabs[this.tab].id; }
-  /** register an extra tab (see above); returns its content element */
-  addTab(def) {
-    const el = document.createElement('section'); el.className = 'atab'; el.id = `albumTab-${def.id}`; el.hidden = true;
-    this.root.insertBefore(el, this.viewer); this.tabs.push({ ...def, el }); this._drawTabs(); return el;
-  }
-  _drawTabs() {
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-    this.tabsEl.textContent = ''; this.tabsEl.hidden = this.tabs.length < 2;
-    this.tabs.forEach((v, i) => {
-      const b = document.createElement('button'), title = t(v.title);
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === this.tab); b.className = i === this.tab ? 'on' : '';
-      b.innerHTML = `${esc(title)} <em>${esc(v.count ? v.count() : '')}</em>`; b.title = `${title} (Tab)`;
-      b.addEventListener('click', () => this.setTab(i)); this.tabsEl.appendChild(b);
-    });
-  }
-  /** refresh the count chips (features call this when their count changes) */
-  updateTabs() { this._drawTabs(); }
-  async setTab(i) {
-    this.closeViewer(); this.tabs[this.tab].leave?.(); this.tab = i;
-    const v = this.tabs[i]; this.root.dataset.tab = v.id; this.grid.hidden = i !== 0;
-    this.tabs.forEach((x, j) => { if (x.el) x.el.hidden = j !== i; });
-    this._drawTabs(); if (v.render) await v.render(v.el);
-  }
+  get activeTab() { return this.tab; }
+  tabList() { return [this.snapsTab, ...this.tabReg.list()]; }
+  _tab() { const l = this.tabList(); return l.find((x) => x.id === this.tab) || l[0]; }
+  _emit() { bus.emit('album'); }
+  /** register an extra tab (see above) */
+  addTab(def) { return this.tabReg.register(def); }
+  /** register a button for the viewer's action row (see above) */
+  addViewAction(def) { return this.viewActions.register(def); }
+  /** re-render the tab bar (features call this when their count changes) */
+  updateTabs() { this._emit(); }
+  setTab(id) { if (id === this.tab) return; this.cur = -1; this.tab = id; this._emit(); }
   async open() {
     if (document.exitPointerLock) document.exitPointerLock();
-    this.root.hidden = false; await this.refresh(); if (this.tab !== 0) await this.setTab(0);   // always opens on Snapshots
+    this.tab = 'snaps'; this.cur = -1; this.items = []; this.ready = false; this.root.hidden = false; mountAlbum(this.root, this);   // always opens on Snapshots
+    await this.refresh();
   }
-  close() { this.closeViewer(); this.tabs[this.tab].leave?.(); this.root.hidden = true; this._revoke(); this.grid.textContent = ''; }
-  _revoke() { for (const u of this.urls) URL.revokeObjectURL(u); this.urls = []; }
+  close() {
+    if (this.root.hidden) return;
+    unmountAlbum(this.root); this.root.hidden = true; this.cur = -1; this.items = []; this.ready = false;   // unmounting revokes the object URLs
+  }
   async refresh() {
-    this.items = await this.store.list(); this._revoke(); this.grid.textContent = '';
-    this.updateTabs(); this.updateCoins();
-    this.root.classList.toggle('empty', !this.items.length);
-    this.items.forEach((rec, i) => {
-      const u = URL.createObjectURL(rec.thumb); this.urls.push(u);
-      const b = document.createElement('button'); b.className = 'thumb'; b.style.backgroundImage = `url(${u})`; b.title = new Date(rec.t).toLocaleString(locale());
-      markPortrait(b, u); b.addEventListener('click', () => this.show(i)); this.grid.appendChild(b);
-    });
-    const tile = extensionTile(this.fleet, this.wallet, 'album', { say: this.say, onBought: () => this.refresh() }); if (tile) this.grid.appendChild(tile);
-    this.onChange(this.items.length);
+    const items = await this.store.list(); if (this.root.hidden) return;
+    this.items = items; this.ready = true; this._emit(); this.onChange(items.length);
   }
-  show(i) {
-    if (i < 0 || i >= this.items.length) return;
-    this.cur = i; const rec = this.items[i];
-    if (this.fullUrl) URL.revokeObjectURL(this.fullUrl);
-    this.fullUrl = URL.createObjectURL(rec.full); this.img.src = this.fullUrl;
-    this.cap.textContent = [new Date(rec.t).toLocaleString(locale()), metaText(rec.meta), this.speciesList(rec).join(', ')].filter(Boolean).join(' · ');
-    this.viewer.hidden = false;
-    bus.emit('album:view', { rec, bar: document.getElementById('viewBar'), before: this.sellBtn });   // lets features (gallery Pin) add viewer buttons
-  }
-  /** the recognised animals and reef organisms as a plain list (older snapshots without a descriptor list their species) */
+  show(i) { if (i < 0 || i >= this.items.length) return; this.cur = i; this._emit(); }
+  closeViewer() { if (this.cur < 0) return; this.cur = -1; this._emit(); }
+  /** date, depth / time / sea state and the recognised animals and reef organisms as a plain list (older snapshots without a descriptor list their species) */
+  caption(rec) { return [new Date(rec.t).toLocaleString(locale()), metaText(rec.meta), this.speciesList(rec).join(', ')].filter(Boolean).join(' · '); }
   speciesList(rec) {
     const spots = (rec.shot && rec.shot.spots) || [];
     const names = (spots.length ? spots.map((sp) => nameOf('fauna', sp.id, sp.name)) : rec.species || []).concat(((rec.shot && rec.shot.flora) || []).filter((f) => f.name).map((f) => nameOf('flora', f.id, f.name)));
@@ -207,10 +175,7 @@ export class AlbumUI {
       else { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); }
     } catch (e) { if (e && e.name !== 'AbortError') { try { await navigator.clipboard.writeText(`${text} ${url}`); this.say(t('Link copied to the clipboard')); } catch {} } }
   }
-  closeViewer() { this.viewer.hidden = true; this.img.removeAttribute('src'); if (this.fullUrl) { URL.revokeObjectURL(this.fullUrl); this.fullUrl = null; } }
-  updateCoins() {
-    this.coins.textContent = t('◎ {n} pearls', { n: fmt(this.wallet.n) });
-  }
+  download(rec) { download(rec); }
   async sell() {
     const rec = this.items[this.cur]; if (!rec) return;
     const bonus = rec.bonus || 0, v = this.wallet.price(rec) + bonus;   // bonus: commission payment attached to this snapshot (src/features/commissions.js)

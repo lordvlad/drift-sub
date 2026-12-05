@@ -4,11 +4,11 @@
  * every PAYOUT_EVERY seconds of play the gallery pays visitors × fee, both derived from a hidden per-shot quality. Per-shot
  * values are never shown. Pin metadata is kept in localStorage 'drift-gallery'.
  */
-import { t, locale } from '../i18n.js';
+import { h } from 'preact';
+import { t } from '../i18n.js';
+import { bus } from '../bus.js';
 import { addStyle, registerIcons } from '../ui.js';
-import { ib } from '../icons.js';
-import { metaText, markPortrait } from '../album.js';
-import { extensionTile } from '../extension-tile.js';
+import { Gallery, PinButton } from './gallery-view.jsx';
 
 const KEY = 'drift-gallery', DB = 'drift-gallery', ST = 'frames';
 const maxPins = () => (game && game.fleet ? game.fleet.galleryFrames() : 12);   // 6 frames plus the bought extensions
@@ -60,8 +60,8 @@ const srcKey = (r) => `${r.id}:${r.t}`;
 const pinOf = (r) => pins.find((p) => p.src === srcKey(r));
 
 // ---- visitors ----
-let game, tabEl = null, acc = 0, sessionVisitors = 0, urls = [], pinBtn = null, viewRec = null;
-const galleryOpen = () => !!game && game.album.isOpen && game.album.activeTab === 'gallery';
+let game, acc = 0, sessionVisitors = 0, viewing = null;   // viewing: the pin shown large in the album's Gallery tab
+const changed = () => { bus.emit('gallery'); game.album.updateTabs(); };   // any change of pins / capacity: the Gallery tab, the viewer's pin button and the tab count re-render
 const started = () => document.getElementById('intro')?.classList.contains('gone');
 
 /** hidden gallery quality: sum of per-shot quality, a little extra for variety of species */
@@ -76,7 +76,7 @@ function payout() {
   const visitors = Math.max(1, Math.round(G * 3.2 * (0.85 + 0.3 * Math.random()))), fee = Math.round(2 + 4 * avgQ), amount = visitors * fee;
   sessionVisitors += visitors; earned += amount; game.wallet.add(amount); save();
   game.toast(t('Gallery visitors left ◎{amount}', { amount }));
-  if (galleryOpen()) render();
+  bus.emit('gallery');
   return amount;
 }
 /** advance the visitor timer by `dt` seconds of play (the game loop calls this; exported for tests) */
@@ -91,86 +91,29 @@ async function pin(r) {
   if (pinOf(r) || pins.length >= maxPins()) return false;
   const pid = nextPid++, meta = { pid, src: srcKey(r), t: r.t, meta: r.meta || '', q: shotQuality(r), species: (r.species || []).slice(0, 4) };
   await putFrame({ pid, full: r.full, thumb: r.thumb });
-  pins.push(meta); save(); game.album.updateTabs(); return true;
+  pins.push(meta); save(); changed(); return true;
 }
 async function unpin(p) {
   pins = pins.filter((x) => x !== p); save(); await delFrame(p.pid);
-  if (pinBtn && viewRec) updateBtn();
-  game.album.updateTabs(); if (galleryOpen()) render();
+  if (viewing === p) viewing = null;
+  changed();
 }
+/** a pin whose picture is missing from the frame store is dropped */
+function prune(p) { if (!pins.includes(p)) return; pins = pins.filter((x) => x !== p); save(); changed(); }
 
-function updateBtn() {
-  if (!pinBtn || !viewRec) return;
-  const on = !!pinOf(viewRec), full = pins.length >= maxPins() && !on;
-  ib(pinBtn, on ? 'pinOff' : 'pin', on ? t('Unpin from the gallery') : full ? t('Gallery wall is full ({max})', { max: maxPins() }) : t('Pin to the gallery ({n}/{max})', { n: pins.length, max: maxPins() }));
-  pinBtn.disabled = full; pinBtn.classList.toggle('on', on);
-}
-function onView({ rec, bar, before }) {
-  viewRec = rec;
-  if (!pinBtn) {
-    pinBtn = document.createElement('button'); pinBtn.id = 'viewPin';
-    pinBtn.addEventListener('click', async () => {
-      const r = viewRec; if (!r) return;
-      const p = pinOf(r);
-      if (p) { await unpin(p); game.toast('unpinned from the gallery'); }
-      else if (await pin(r)) game.toast(t('Pinned to the gallery ({n}/{max}) · see the Gallery tab', { n: pins.length, max: maxPins() }));
-      updateBtn();
-    });
-  }
-  if (pinBtn.parentNode !== bar) bar.insertBefore(pinBtn, before);
-  updateBtn();
-}
+// ---- Gallery tab (rendered into the album by gallery-view.jsx) ----
+/** large view of one pinned frame, over the whole album (null closes it); `silent`: no redraw (the tab is being torn down) */
+function setViewing(p, silent) { viewing = p; if (!silent) bus.emit('gallery'); }
+/** Esc in the Gallery tab: closes the large view; true when it was open */
+function back() { if (!viewing) return false; setViewing(null); return true; }
 
-// ---- Gallery tab (rendered into the album) ----
-let gv = null, gvCur = null, gvUrl = null;
-/** large view of one pinned frame, over the whole album; Esc / back closes it */
-function frameView() {
-  if (gv) return gv;
-  gv = document.createElement('div'); gv.className = 'gl-view'; gv.hidden = true;
-  gv.innerHTML = '<img class="gl-vimg" alt=""><div class="gl-vbar"><button class="gl-vback"></button><span class="gl-vcap"></span><span class="sp"></span><button class="gl-vunpin"></button></div>';
-  ib(gv.querySelector('.gl-vback'), 'close', 'Back to the gallery'); ib(gv.querySelector('.gl-vunpin'), 'pinOff', 'Unpin from the gallery');
-  gv.querySelector('.gl-vback').addEventListener('click', closeFrame);
-  gv.querySelector('.gl-vunpin').addEventListener('click', async () => { const p = gvCur; closeFrame(); if (p) { await unpin(p); game.toast('unpinned from the gallery'); } });
-  game.album.root.appendChild(gv); return gv;
-}
-function openFrame(p, f) {
-  const v = frameView(); if (gvUrl) URL.revokeObjectURL(gvUrl);
-  gvUrl = URL.createObjectURL(f.full); gvCur = p; v.querySelector('.gl-vimg').src = gvUrl;
-  v.querySelector('.gl-vcap').textContent = `${new Date(p.t).toLocaleString(locale())} · ${metaText(p.meta || '')}`; v.hidden = false;
-}
-/** closes the large view; true when it was open */
-function closeFrame() {
-  if (!gv || gv.hidden) return false;
-  gv.hidden = true; gv.querySelector('.gl-vimg').removeAttribute('src'); gvCur = null; if (gvUrl) { URL.revokeObjectURL(gvUrl); gvUrl = null; }
-  return true;
-}
-async function render(body = tabEl) {
-  if (!body) return;
-  const frames = [];
-  for (const p of pins.slice()) { const f = await getFrame(p.pid); if (!f) { pins = pins.filter((x) => x !== p); save(); continue; } frames.push([p, f]); }
-  for (const u of urls) URL.revokeObjectURL(u); urls = [];
-  body.textContent = '';
-  const box = document.createElement('div'); box.className = 'gl-box'; body.appendChild(box);
-  const head = document.createElement('div'); head.className = 'gl-head';
-  head.innerHTML = `<span>${t('Visitors this session: {n}', { n: `<b>${sessionVisitors}</b>` })}</span><span class="muted">${t('{n} / {max} frames', { n: pins.length, max: maxPins() })}</span>`;
-  box.appendChild(head);
-  const wall = document.createElement('div'); wall.className = 'gl-wall';
-  for (const [p, f] of frames) {
-    const u = URL.createObjectURL(f.thumb); urls.push(u);
-    const fr = document.createElement('figure'); fr.className = 'gl-frame';
-    const im = document.createElement('button'); im.className = 'gl-img'; im.style.backgroundImage = `url(${u})`; im.title = t('Open frame'); markPortrait(im, u);
-    im.addEventListener('click', () => openFrame(p, f));
-    const cap = document.createElement('figcaption'); cap.innerHTML = `<b>${new Date(p.t).toLocaleDateString(locale())}</b><span>${metaText(p.meta || '')}</span>`;
-    fr.append(im, cap); wall.appendChild(fr);
-  }
-  for (let i = frames.length; i < maxPins(); i++) { const e = document.createElement('div'); e.className = 'gl-empty'; e.textContent = i === frames.length && !frames.length ? t('Pin snapshots from the album (pin button in the viewer)') : ''; wall.appendChild(e); }
-  const xt = extensionTile(game.fleet, game.wallet, 'gallery', { say: game.toast, onBought: () => { game.album.updateTabs(); render(tabEl); } }); if (xt) wall.appendChild(xt);
-  box.appendChild(wall);
-  const note = document.createElement('p'); note.className = 'muted'; note.textContent = t('Visitors drop by while you dive and leave a small entry fee. Well-framed, sharp, rare and varied pictures draw more of them.'); box.appendChild(note);
-}
-function leave() { closeFrame(); for (const u of urls) URL.revokeObjectURL(u); urls = []; }
+/** what the view components (gallery-view.jsx) work with */
+const ui = {
+  get pins() { return pins; }, get visitors() { return sessionVisitors; }, get viewing() { return viewing; }, get fleet() { return game.fleet; }, get wallet() { return game.wallet; },
+  maxPins, pinOf, pin, unpin, prune, getFrame, setViewing, changed, toast: (m) => game.toast(m),
+};
 
-export const gallery = { pin, unpin, tick, payout, quality, shotQuality, render: () => render(), get pins() { return pins; }, get acc() { return acc; }, get visitors() { return sessionVisitors; }, get earned() { return earned; } };
+export const gallery = { pin, unpin, tick, payout, quality, shotQuality, get pins() { return pins; }, get acc() { return acc; }, get visitors() { return sessionVisitors; }, get earned() { return earned; } };
 
 export default {
   name: 'gallery',
@@ -183,12 +126,12 @@ export default {
 .gl-frame figcaption{display:flex;flex-direction:column;color:#2a2418;font-size:11px;padding:6px 2px 0;line-height:1.35}.gl-frame figcaption b{font-weight:600}
 #album button.gl-img.portrait{background-size:contain;background-repeat:no-repeat;background-color:#0a1b26}.gl-empty{aspect-ratio:4/3;border:2px dashed #9fe3ff33;border-radius:3px;display:grid;place-items:center;text-align:center;font-size:12px;opacity:.55;padding:12px}
 .gl-box{max-width:940px;margin:0 auto}
-.gl-view{position:absolute;inset:0;background:#020d16;display:flex;flex-direction:column}.gl-view[hidden]{display:none}
+.gl-view{position:absolute;inset:0;background:#020d16;display:flex;flex-direction:column}
 .gl-vimg{flex:1;min-width:0;min-height:0;object-fit:contain}.gl-vback{position:absolute;top:12px;right:16px;z-index:5}.gl-vbar{display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;flex-wrap:wrap}.gl-vcap{opacity:.7;font-size:12px}
 @media (max-width:560px){.gl-wall{padding:12px;gap:14px}}
 #viewPin.on{background:#ffd21f33!important}`);
-    tabEl = g.album.addTab({ id: 'gallery', title: 'Gallery', count: () => `${pins.length} / ${maxPins()}`, render, back: closeFrame, leave });
-    g.bus.on('album:view', onView);
+    g.album.addTab({ id: 'gallery', title: 'Gallery', count: () => `${pins.length} / ${maxPins()}`, View: () => h(Gallery, { g: ui }), back });
+    g.album.addViewAction({ id: 'pin', order: -1, View: ({ rec }) => h(PinButton, { g: ui, rec }) });   // before Sell
   },
   update(dt) { if (started()) tick(dt); },
 };
