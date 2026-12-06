@@ -18,8 +18,8 @@ export class Sub {
     this.radius = model.radius ?? 0.9; this.latThrottle = 0; this.hurtFlash = 0; this.scrape = 0; this.hitCool = 0; this.hitCount = 0; this.hitSev = 0;
     /** small handling multipliers earned through the logbook (see features/logbook.js): turn, thrust, bump (hull damage taken), repair (self-repair rate). Each within ±15%. */
     this.tweaks = { turn: 1, thrust: 1, bump: 1, repair: 1 };
-    /** transient handling multipliers a mini game may set while it runs (default 1): vertical thrust, vertical damping, sideways thrust */
-    this.vertBoost = 1; this.vertDamp = 1; this.latBoost = 1;
+    /** pinned: a mini game holds the sub in place (it still turns and pitches; drift is braked to a stop, the motors push nothing) */
+    this.pinned = false;
     /** repairLock: the slow self-repair pauses (fleet.repairLock, set during the canyon run). forceRise: seconds left of an involuntary ascent (a mini game refreshes it): vertical input is overridden to a full rise, thrust is limited */
     this.repairLock = false; this.forceRise = 0;
     /** motor heat: heat 0..1 (overheated at 1, released at HEAT_RELEASE), capK thrust/speed cap multiplier (1 normal .. HEAT_CAP), gain/cool: current rates per second */
@@ -94,10 +94,11 @@ export class Sub {
     const thrust = this.throttle * tt * (boost ? 1.6 : 1) * mo.capK;
     const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
     const latK = 1.5 + 0.25 * lm;
-    let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK * this.vertDamp + inRise * 2.4 * this.vertBoost * (forced ? 3.2 : 1), az = f.z * along - lz * latK;
-    const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust * this.latBoost;
+    let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK + inRise * 2.4 * (forced ? 3.2 : 1), az = f.z * along - lz * latK;
+    const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust;
     ax += rx0 * lat; az += rz0 * lat;
-    ay -= v.y * 0.5 * (inRise !== 0 ? 0 : 0.3) * this.vertDamp;   // a touch of extra vertical damping when hovering
+    ay -= v.y * 0.5 * (inRise !== 0 ? 0 : 0.3);   // a touch of extra vertical damping when hovering
+    if (this.pinned) { ax = -v.x * 4; ay = -v.y * 4; az = -v.z * 4; }   // held in place: brake whatever drift is left
 
     // ground cushion + contact
     const gh = field.heightAt(this.pos.x, this.pos.z);

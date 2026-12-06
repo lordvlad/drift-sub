@@ -4,7 +4,9 @@
  * forward, back). Repeat it with the sub's movement (rise / dive, strafe - or turning, without the manoeuvring kit - and thrust) - one gesture
  * per move - and the sequence grows by one every round. Score = rounds completed, top five kept in localStorage 'drift-dance'
  * (dance-records.jsx, shown on the Records tab of the Commissions panel).
- * While it runs the sub's vertical thrust (and a bit of strafe, if it has the kit) is boosted so that every move visibly bumps the sub.
+ * While it runs the sub is held in place (Sub.pinned: it may still turn, so a sub without the manoeuvring kit can give the left / right gesture by turning).
+ * Flow: the jellies pulse slowly while the instructions show; "Ready?"; three quick pulses, then their first move. A correct round: three quick
+ * pulses, then the next (one longer) sequence. A wrong move or a timeout: two slow pulses, then the result message.
  * The jellies are borrowed from their bloom (Bloom / JellyBloom: `frozen`, P, SZ, mesh); their positions are written back each frame after the
  * fauna update, so photos see the dancing positions.
  */
@@ -19,7 +21,8 @@ export const CFG = {
   holdTime: 3, grace: 0.5,   // s of continuous lighting, and the flicker a lost criterion may have
   cooldown: 90,              // s after a game before the next can start
   maxJoin: 12, joinRange: 45, // jellies taking part: in view, nearest first
-  join: 1.1, lead: 0.7,      // s: settling + chime before the first round; pause before each playback
+  intro: 6, ready: 1.6,      // s: instructions on show (the jellies pulse slowly), then "Ready?"
+  quick: 0.4, slow: 1.3,     // s between pulses: three quick ones before every sequence, two slow ones after a mistake
   moveTime: 0.55, gap: 0.35, amp: 1.35,   // playback: bounce duration, pause, displacement (m)
   echoTime: 0.38, echoAmp: 0.55,          // the jellies' echo of a registered move
   on: 0.6, off: 0.3, hold: 0.25,          // gesture: axis crossing, release level, hold time that registers by itself
@@ -27,8 +30,7 @@ export const CFG = {
   farDist: 25, lampOff: 6,   // abort: too far from the group; lamps not lighting for this long
   tether: 10, tetherRate: 0.6, // the group drifts after a sub that strays further than this (m, 1/s): thrust moves of a heavy sub carry it a few metres each
   maxRounds: 24,
-  vertBoost: 2.2, vertDamp: 0.85, latBoost: 1.5,   // handling while the game runs (Sub.vertBoost / vertDamp / latBoost)
-  rippleTime: 1.2, failTime: 0.9, afterglow: 8,
+  afterglow: 8,
 };
 
 export const DIRS = ['up', 'down', 'left', 'right', 'forward', 'back'];
@@ -47,7 +49,7 @@ const gEls = [], gT = new Float32Array(6), gC = ['', '', '', '', '', ''];
 const S = {
   phase: 'idle', cool: 0, hold: 0, miss: 0, bloom: null, n: 0, mi: new Int16Array(MAXN),
   H: new Float32Array(MAXN * 3), A: new Float32Array(MAXN), D: new Float32Array(MAXN), c: new THREE.Vector3(),
-  seq: [], round: 0, done: 0, played: 0, st: 0, ei: 0, tm: 0, to: 0, lampOff: 0,
+  seq: [], round: 0, done: 0, played: 0, st: 0, ei: 0, tm: 0, to: 0, lampOff: 0, pn: 0, pg: 1, pt: 0, flashD: 4.5,
   base: 0, flashK: 0, flashC: FLASH.play, ripple: -1, shake: 0, after: null, t: 0, result: null,
 };
 const B = Array.from({ length: 8 }, () => ({ on: false, x: 0, y: 0, z: 0, amp: 0, dur: 1, t: 0 }));
@@ -165,7 +167,14 @@ function bounce(d, amp, dur) {
   let s = B.find((b) => !b.on) || B.reduce((a, b) => (b.t > a.t ? b : a));
   setBounceDir(s, d); s.amp = amp; s.dur = dur; s.t = 0; s.on = true;
 }
-function flash(kind, k = 1) { S.flashC = FLASH[kind]; S.flashK = k; }
+function flash(kind, k = 1, decay = 4.5) { S.flashC = FLASH[kind]; S.flashK = k; S.flashD = decay; }
+/** n pulses `gap` s apart (quick: bright and short with a soft tick; slow: a long swell); S.pn counts the ones still to come */
+function pulses(n, gap) { S.pn = n; S.pg = gap; S.pt = 0; }
+function tickPulses(dt) {
+  if (S.pn <= 0 || (S.pt -= dt) > 0) return;
+  const quick = S.pg < 0.8; S.pn--; S.pt = S.pg;
+  flash(quick ? 'play' : 'ok', quick ? 1 : 0.7, quick ? 7 : 1.8); if (quick) tone(783.99, 0, 0.18, 0.035);
+}
 
 /** pick the members in view (nearest first, at most maxJoin) of the bloom holding the lit jelly and take them over */
 function start(bloom, lead) {
@@ -186,16 +195,16 @@ function start(bloom, lead) {
   S.c.multiplyScalar(1 / S.n);
   if (S.after && S.after.bloom !== bloom) { const u = S.after.bloom.mat.userData.u; u.uBoost.value = 0; u.uFlash.value.set(0, 0, 0); }
   S.bloom = bloom; bloom.frozen = true; S.after = null;
-  S.phase = 'join'; S.tm = 0; S.seq.length = 0; S.round = 0; S.done = 0; S.ei = 0; S.played = 0; S.lampOff = 0; S.ripple = -1; S.shake = 0; S.hold = 0; S.miss = 0;
+  S.phase = 'intro'; S.tm = 0; S.seq.length = 0; S.round = 0; S.done = 0; S.ei = 0; S.played = 0; S.lampOff = 0; S.ripple = -1; S.shake = 0; S.hold = 0; S.miss = 0;
   for (const b of B) b.on = false;
-  sub.vertBoost = CFG.vertBoost; sub.vertDamp = CFG.vertDamp; sub.latBoost = CFG.latBoost;
+  sub.pinned = true; G.input.lever = 0;   // held in place: the moves are read from the controls, not from the sub's motion
   nEl.textContent = ''; rowEl.classList.add('show');
-  G.say(t('Copy the jellies’ moves: up, down, left, right, forward, back.'), 8000);
-  flash('play', 0.8); chime();
+  G.say(t('Copy the jellies’ moves: up, down, left, right, forward, back.'), (CFG.intro - 1) * 1000);   // gone before "Ready?"
+  pulses(99, 1.6); chime();
 }
 /** restore the handling, release the jellies (they drift on, glowing for a while) and start the cool-down */
 function teardown() {
-  const sub = G.sub; sub.vertBoost = 1; sub.vertDamp = 1; sub.latBoost = 1;
+  const sub = G.sub; sub.pinned = false; G.input.lever = 0; S.pn = 0;
   if (S.bloom) { S.bloom.frozen = false; S.after = { bloom: S.bloom, k: S.base }; }
   S.bloom = null; S.phase = 'idle'; S.cool = CFG.cooldown; S.hold = 0; S.miss = 0; S.ripple = -1; S.shake = 0;
   for (const b of B) b.on = false;
@@ -213,8 +222,10 @@ function finish(kind) {
 function nextRound() {
   let d; do { d = Math.floor(Math.random() * 6); } while (S.seq.length >= 2 && S.seq[S.seq.length - 1] === d && S.seq[S.seq.length - 2] === d);   // never three alike in a row
   S.seq.push(d); S.round = S.seq.length; nEl.textContent = String(S.round);
-  S.phase = 'show'; S.played = 0; S.st = -CFG.lead; S.ei = 0;
+  S.phase = 'count'; S.tm = 0; S.played = 0; S.st = 0; S.ei = 0; pulses(3, CFG.quick);
 }
+/** a wrong move or a timeout: the jellies shiver, pulse slowly twice, then the result */
+function fail(d = -1) { if (d >= 0) glyph(d, 'bad', 0.7); flash('bad'); sorry(); S.phase = 'fail'; S.tm = 0; S.shake = 1; pulses(2, CFG.slow); S.pt = 0.6; }
 function beginWait() { S.phase = 'wait'; S.to = CFG.timeout; S.ei = 0; gest.reset(vals); }
 function playMove(i) {
   const d = S.seq[i]; bounce(d, CFG.amp, CFG.moveTime); glyph(d, 'on', CFG.moveTime); flash('play'); tone(TONES[d], 0, 0.6, 0.06);
@@ -223,8 +234,8 @@ function onMove(d) {
   bounce(d, CFG.echoAmp, CFG.echoTime);
   if (d === S.seq[S.ei]) {
     glyph(d, 'ok', 0.4); flash('ok'); tone(TONES[d], 0, 0.5, 0.05); S.ei++; S.to = CFG.timeout;
-    if (S.ei >= S.seq.length) { S.done = S.round; S.phase = 'ripple'; S.tm = 0; S.ripple = 0; flash('ok', 0.9); cheer(); }
-  } else { glyph(d, 'bad', 0.7); flash('bad'); sorry(); S.phase = 'fail'; S.tm = 0; S.shake = 1; }
+    if (S.ei >= S.seq.length) { S.done = S.round; S.ripple = 0; cheer(); if (S.round >= CFG.maxRounds) return finish('max'); nextRound(); }
+  } else fail(d);
 }
 
 /** write the members' positions (hold + bounces + a slow hover) into the bloom and its instance matrices */
@@ -257,9 +268,9 @@ function place(dt, g) {
 /** glow: a quiet base while the game runs, flashes for every move, the afterglow when it is over */
 function glow(dt) {
   const running = S.phase !== 'idle';
-  S.base += ((running ? 1 : 0) - S.base) * (1 - Math.exp(-dt * 2)); S.flashK *= Math.exp(-dt * 4.5);
+  S.base += ((running ? 1 : 0) - S.base) * (1 - Math.exp(-dt * 2)); S.flashK *= Math.exp(-dt * (S.flashD || 4.5));
   if (running) {
-    const u = S.bloom.mat.userData.u, fc = S.flashC, k = S.flashK * (S.phase === 'fail' ? 0.5 + 0.5 * Math.random() : 1);
+    const u = S.bloom.mat.userData.u, fc = S.flashC, k = S.flashK * (S.phase === 'fail' && S.shake > 0 ? 0.5 + 0.5 * Math.random() : 1);
     u.uBoost.value = 1.2 * S.base; u.uFlash.value.set(BASE[0] * S.base + fc[0] * k * 0.8, BASE[1] * S.base + fc[1] * k * 0.8, BASE[2] * S.base + fc[2] * k * 0.8);
     S.bloom.mat.userData.u.uFreq.value = 1.2;   // pulse gently, whatever the sub does
   } else if (S.after) {
@@ -289,10 +300,12 @@ function run(dt, g) {
   const live = readInput(g);
   S.tm += dt;
   switch (S.phase) {
-    case 'join': if (S.tm >= CFG.join) nextRound(); break;
+    case 'intro': if (S.tm >= CFG.intro) { S.phase = 'ready'; S.tm = 0; S.pn = 0; G.say(t('Ready?'), CFG.ready * 1000 + 600); } break;
+    case 'ready': if (S.tm >= CFG.ready) nextRound(); break;
+    case 'count': if (S.tm >= CFG.quick * 3 + 0.15) { S.phase = 'show'; S.ripple = -1; } break;   // three quick pulses, then the sequence
     case 'show': {
       S.st += dt; const step = CFG.moveTime + CFG.gap;
-      if (S.st >= 0) {
+      {
         const k = Math.floor(S.st / step);
         while (S.played < S.seq.length && S.played <= k) playMove(S.played++);
         if (S.st >= S.seq.length * step + 0.2) beginWait();
@@ -300,17 +313,16 @@ function run(dt, g) {
       break;
     }
     case 'wait': {
-      if (live) { S.to -= dt; const d = gest.update(dt, vals); if (d >= 0) onMove(d); }
-      if (S.phase === 'wait' && S.to <= 0) return finish('timeout');
+      if (live) { S.to -= dt; const d = gest.update(dt, vals); if (d >= 0) { if (d >= 4) g.input.lever = 0; onMove(d); } }   // the keyboard thrust lever stays where it is put: a thrust move springs it back
+      if (S.phase === 'wait' && S.to <= 0) fail();
       break;
     }
-    case 'ripple': if (S.tm >= CFG.rippleTime) { S.ripple = -1; if (S.round >= CFG.maxRounds) return finish('max'); nextRound(); } break;
-    case 'fail': S.shake = Math.max(0, 1 - S.tm / CFG.failTime); if (S.tm >= CFG.failTime) return finish('wrong'); break;
+    case 'fail': S.shake = Math.max(0, 1 - S.tm / 0.9); if (S.tm >= 0.6 + CFG.slow * 2) return finish(S.to <= 0 ? 'timeout' : 'wrong'); break;
   }
 }
 function update(dt, g) {
   dt = Math.min(dt, 0.1); S.t += dt;
-  tickGlyphs(dt);
+  tickGlyphs(dt); if (S.phase !== 'idle') tickPulses(dt);
   if (S.phase === 'idle') idle(dt, g); else run(dt, g);
   if (S.phase !== 'idle') place(dt, g);
   glow(dt);
