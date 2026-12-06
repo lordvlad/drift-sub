@@ -25,6 +25,7 @@ import { bridge, siteUrl } from './platform.js';
 import { addStyle, localizeDom } from './ui.js';
 import { t as tr, nameOf, locale } from './i18n.js';
 import { FEATURES } from './features.js';
+import { announceFestive } from './features/season.js';
 import './groups/deep.js';   // dark-sea species (registers bestiary pages at import time)
 import './groups/pelagic.js';   // open-ocean and cave / wreck species (registers bestiary pages at import time)
 
@@ -174,8 +175,9 @@ $('go').addEventListener('click', () => {
   $('go').blur(); started = true; $('intro').classList.add('gone'); audio.start(); weather.start(); maybeSuggestFs();
   setTimeout(() => notify('steer gently — the sea is in no hurry', 7000), 2500);
   if (innerHeight > innerWidth) setTimeout(() => { if (innerHeight > innerWidth) notify('Turn your device sideways for a wider view of the sea', 7000); }, 5500);   // after the welcome note
+  setTimeout(() => announceFestive(notify), 10500);   // festive season only, once per season: after the welcome notes
 });
-if (params.has('skip')) { started = true; $('intro').classList.add('gone'); }
+if (params.has('skip')) { started = true; $('intro').classList.add('gone'); setTimeout(() => announceFestive(notify), 3000); }   // skipping the title screen has no welcome notes
 if (params.has('waves')) weather.setMode(params.get('waves')); else if (params.has('skip')) weather.start();
 
 // ---------- snapshots (sub's point of view) ----------

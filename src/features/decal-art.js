@@ -998,6 +998,228 @@ function moonjellyArt(ctx, c) {
   line(ctx, c.hi, 0.012, () => { ctx.moveTo(-0.2, -0.2); ctx.quadraticCurveTo(-0.15, -0.255, -0.08, -0.27); }, 0.9);
 }
 
+// ---------------------------------------------------------------- festive (seasonal pearl shop, 1 Dec - 6 Jan)
+
+/** Outlines every build() separately, then fills them all: overlapping pieces read as one shape even when their windings differ. */
+function fuse(ctx, builds, fill, line, o = 0.014) {
+  if (line) for (const b of builds) { ctx.beginPath(); b(); ctx.strokeStyle = line; ctx.lineWidth = o * 2; ctx.stroke(); }
+  for (const b of builds) { ctx.beginPath(); b(); ctx.fillStyle = fill; ctx.fill(); }
+}
+
+/** A gift bow centred on (x, y): two loops, a knot and two notched tails. */
+function bow(ctx, c, x, y, k, fill, fold) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(k, k);
+  for (const sx of [-1, 1]) solid(ctx, () => poly(ctx, [[0, 0], [sx * 0.08, 0], [sx * 0.19, 0.2], [sx * 0.13, 0.18], [sx * 0.1, 0.24], [sx * 0.02, 0.08]]), fill, c.bg, 0.014);
+  for (const sx of [-1, 1]) {
+    const loop = [[sx * 0.01, 0, 1], [sx * 0.09, -0.11], [sx * 0.2, -0.17], [sx * 0.28, -0.1], [sx * 0.25, 0.03], [sx * 0.12, 0.05]];
+    solid(ctx, () => spline(ctx, loop), fill, c.bg, 0.014);
+    line(ctx, fold, 0.012, () => { ctx.moveTo(sx * 0.07, -0.035); ctx.quadraticCurveTo(sx * 0.14, -0.1, sx * 0.21, -0.075); }, 0.85);
+  }
+  disc(ctx, 0, 0, 0.05, fill, c.bg, 0.024);
+  disc(ctx, -0.012, -0.012, 0.014, fold);
+  ctx.restore();
+}
+
+/** Snowflake whose six arms are branching coral with a polyp on every tip. */
+function drawCoralFlake(ctx, S, c) {
+  unit(ctx, S, () => {
+    const stem = [[0.05, 0.4, 0.078, 0.044], [0.2, 0.34, 0.058, 0.03]];   // [from, to along the arm, width at the root, width at the tip]
+    const branch = [[0.185, 0.16, 0.06], [0.295, 0.1, 0.05]];             // [root on the stem, length, width at the root]
+    const tips = [];
+    for (let i = 0; i < 6; i++) {
+      ctx.save();
+      ctx.rotate((i * TAU) / 6);
+      const arm = [() => ribbon(ctx, [[0, -stem[0][0]], [0, -stem[0][1]]], stem[0][2], stem[0][3])];
+      tips.push([Math.sin((i * TAU) / 6) * 0.415, -Math.cos((i * TAU) / 6) * 0.415]);
+      for (const [r, L, w] of branch) for (const sx of [-1, 1]) {
+        const ex = sx * L * 0.866, ey = -r - L * 0.5;
+        arm.push(() => ribbon(ctx, [[0, -r], [ex, ey]], w, w * 0.55));
+        const a = (i * TAU) / 6;
+        tips.push([ex * Math.cos(a) - ey * Math.sin(a), ex * Math.sin(a) + ey * Math.cos(a)]);
+      }
+      fuse(ctx, arm, c.fg, c.bg, 0.015);
+      line(ctx, c.hi, 0.011, () => { ctx.moveTo(-0.012, -0.1); ctx.lineTo(-0.008, -0.34); }, 0.7);
+      ctx.restore();
+    }
+    for (const [x, y] of tips) disc(ctx, x, y, 0.027, c.hi, c.bg, 0.014);
+    disc(ctx, 0, 0, 0.095, c.fg, c.bg, 0.03);
+    disc(ctx, 0, 0, 0.05, c.hi, c.bg, 0.014);
+    disc(ctx, 0, 0, 0.018, c.fg);
+  });
+}
+
+/** A pale starfish in a Santa hat. */
+function drawSantaStar(ctx, S, c) {
+  unit(ctx, S, () => {
+    const cx = 0, cy = 0.1, pts = [];
+    for (let k = 0; k < 5; k++) {
+      const a0 = -Math.PI / 2 + (k * TAU) / 5;
+      for (const [da, r] of [[-0.12, 0.31], [0, 0.4], [0.12, 0.31], [Math.PI / 5, 0.14]]) pts.push([cx + Math.cos(a0 + da) * r, cy + Math.sin(a0 + da) * r]);
+    }
+    solid(ctx, () => spline(ctx, pts), c.hi, c.bg, 0.018);
+    // tube-foot dots along each arm
+    for (let k = 0; k < 5; k++) {
+      const a = -Math.PI / 2 + (k * TAU) / 5;
+      for (let j = 0; j < 4; j++) {
+        const r = 0.15 + j * 0.065, rad = 0.018 - j * 0.002;
+        disc(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, rad, c.fg);
+      }
+    }
+    // face
+    for (const sx of [-1, 1]) { disc(ctx, cx + sx * 0.06, cy + 0.01, 0.022, c.bg); disc(ctx, cx + sx * 0.06 - 0.007, cy + 0.003, 0.007, c.hi); }
+    line(ctx, c.bg, 0.014, () => { ctx.arc(cx, cy + 0.025, 0.05, 0.25, Math.PI - 0.25); });
+    // the Santa hat on the top arm: cone that flops over to the right, white brim and bobble
+    ctx.save();
+    ctx.translate(0.0, -0.205);
+    ctx.rotate(0.2);
+    solid(ctx, () => spline(ctx, [[-0.125, 0, 1], [-0.115, -0.13], [-0.03, -0.25], [0.1, -0.29], [0.215, -0.2], [0.245, -0.1, 1], [0.15, -0.14], [0.125, -0.06], [0.125, 0, 1]]), c.fg, c.bg, 0.018);
+    line(ctx, c.hi, 0.012, () => { ctx.moveTo(-0.07, -0.14); ctx.quadraticCurveTo(-0.01, -0.22, 0.09, -0.25); }, 0.8);
+    ctx.beginPath(); ctx.roundRect(-0.15, -0.04, 0.3, 0.08, 0.04); paint(ctx, c.hi, c.bg, 0.014);
+    disc(ctx, 0.245, -0.075, 0.05, c.hi, c.bg, 0.014);
+    ctx.restore();
+  });
+}
+
+/** A ring of overlapping, gently rippling kelp blades with bubble baubles and a bow. */
+function drawKelpWreath(ctx, S, c) {
+  unit(ctx, S, () => {
+    const R = 0.295, cy = -0.035, N = 9, span = 1.5, M = 26;
+    for (let i = 0; i < N; i++) {
+      const a0 = (i * TAU) / N - 1.2, off = i % 2 ? 0.026 : -0.026, up = [], dn = [], mid = [];
+      for (let j = 0; j <= M; j++) {
+        const s = j / M, a = a0 + span * s, r = R + off + 0.012 * Math.sin(s * TAU * 1.5 + i);
+        const hw = 0.062 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 0.92 + 0.04)), 0.6) + 0.005 * Math.sin(s * TAU * 3 + i * 2);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        up.push([ca * (r + hw), cy + sa * (r + hw)]); dn.push([ca * (r - hw), cy + sa * (r - hw)]); mid.push([ca * r, cy + sa * r]);
+      }
+      solid(ctx, () => poly(ctx, [...up, ...dn.reverse()]), c.fg, c.bg, 0.014);
+      line(ctx, c.hi, 0.009, () => { mid.slice(3, M - 2).forEach((p, j) => (j ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); }, 0.65);
+    }
+    // bubble baubles
+    for (const [deg, r] of [[160, 0.052], [205, 0.06], [262, 0.05], [325, 0.062], [20, 0.054]]) {
+      const a = (deg * Math.PI) / 180, x = Math.cos(a) * R, y = cy + Math.sin(a) * R;
+      disc(ctx, x, y, r, c.hi, c.bg, 0.024);
+      disc(ctx, x, y, r * 0.76, null, c.fg, 0.013);
+      disc(ctx, x - r * 0.36, y - r * 0.36, r * 0.2, c.fg);
+    }
+    bow(ctx, c, 0, cy + R + 0.02, 0.85, c.hi, c.fg);
+  });
+}
+
+/** Spiky holly leaves with pearls for berries. */
+function drawPearlHolly(ctx, S, c) {
+  unit(ctx, S, () => {
+    ctx.translate(0, 0.09);
+    // outline of a leaf lying along +x: a pointed lens with four forward-leaning spikes per side
+    const leaf = (L, W) => {
+      const top = [[0, 0]];
+      for (let i = 0; i < 3; i++) {
+        const x = L * (0.14 + i * 0.26), env = Math.pow(Math.sin(Math.PI * Math.min(0.97, (x + L * 0.08) / L)), 0.75);
+        top.push([x, -W * env * 0.55], [x + L * 0.15, -W * env]);
+      }
+      top.push([L, 0]);
+      const bot = top.slice(1, -1).reverse().map(([x, y]) => [x, -y]);
+      return [...top, ...bot];
+    };
+    const place = (x, y, deg, L, W) => {
+      ctx.save();
+      ctx.translate(x, y); ctx.rotate((deg * Math.PI) / 180);
+      solid(ctx, () => poly(ctx, leaf(L, W)), c.fg, c.bg, 0.016);
+      line(ctx, c.hi, 0.012, () => { ctx.moveTo(L * 0.05, 0); ctx.lineTo(L * 0.88, 0); }, 0.85);
+      ctx.restore();
+    };
+    place(-0.02, -0.1, 155, 0.5, 0.17);
+    place(0.02, -0.1, 25, 0.5, 0.17);
+    place(0, -0.13, -90, 0.34, 0.13);
+    for (const [x, y, r] of [[-0.07, -0.06, 0.095], [0.08, -0.07, 0.09], [0.0, 0.04, 0.09]]) {
+      disc(ctx, x, y, r, c.hi, c.bg, 0.024);
+      line(ctx, c.fg, 0.016, () => { ctx.arc(x, y, r * 0.64, 0.2, 1.5); }, 0.8);
+      disc(ctx, x - r * 0.38, y - r * 0.38, r * 0.17, c.fg);
+    }
+  });
+}
+
+/** A candy cane lying along the hull. */
+function drawCandyCane(ctx, S, c) {
+  unit(ctx, S, () => {
+    const w = 0.15, y0 = 0.14, x0 = -0.4, xe = 0.2, R = 0.14, pts = [];
+    pts.push([x0, y0], [(x0 + xe) / 2, y0]);
+    for (let j = 0; j <= 8; j++) { const th = Math.PI / 2 - (j * (Math.PI + 0.55)) / 8; pts.push([xe + Math.cos(th) * R, y0 - R + Math.sin(th) * R]); }
+    const cane = () => ribbon(ctx, pts, w, w), end0 = [x0, y0], endN = pts[pts.length - 1];
+    const pieces = [cane, () => ctx.arc(end0[0], end0[1], w / 2, 0, TAU), () => ctx.arc(endN[0], endN[1], w / 2, 0, TAU)];
+    fuse(ctx, pieces, c.hi, c.bg, 0.018);
+    for (const p of pieces) {
+      clipped(ctx, p, () => {
+        ctx.fillStyle = c.fg;
+        for (let k = -6; k <= 6; k++) {
+          const x = k * 0.17 + 0.05;
+          ctx.beginPath(); poly(ctx, [[x - 0.24, 0.35], [x - 0.24 + 0.085, 0.35], [x + 0.24 + 0.085, -0.35], [x + 0.24, -0.35]]); ctx.fill();
+        }
+      });
+    }
+    line(ctx, c.bg, 0.01, () => { ctx.moveTo(x0 + 0.03, y0 + 0.045); ctx.lineTo(xe + 0.02, y0 + 0.045); }, 0.35);
+  });
+}
+
+/** A string of glowing anglerfish lures hanging in swags. */
+function drawLureLights(ctx, S, c) {
+  unit(ctx, S, () => {
+    ctx.translate(0, 0.04);
+    const y0 = -0.25, cy = 0.04, swag = (x0, x1) => (t) => [x0 + (x1 - x0) * t, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y0];
+    const wire = () => { ctx.moveTo(-0.47, y0); ctx.quadraticCurveTo(-0.235, cy, 0, y0); ctx.quadraticCurveTo(0.235, cy, 0.47, y0); };
+    inked(ctx, wire, 0.02, c.fg, c.bg, 0.012);
+    const bulbs = [];
+    for (const [x0, x1] of [[-0.47, 0], [0, 0.47]]) for (const t of [0.17, 0.5, 0.83]) bulbs.push(swag(x0, x1)(t));
+    bulbs.forEach(([x, y], i) => {
+      const bx = x + 0.05, by = y + 0.18, lit = i % 2 === 0;
+      ctx.save(); ctx.globalAlpha = 0.3; disc(ctx, bx, by, 0.115, c.hi); ctx.restore();
+      inked(ctx, () => { ctx.moveTo(x, y); ctx.bezierCurveTo(x - 0.005, y + 0.1, x + 0.06, y + 0.07, bx, by - 0.06); }, 0.018, c.fg, c.bg, 0.01);
+      ctx.beginPath(); ctx.ellipse(bx, by, 0.058, 0.068, 0, 0, TAU);
+      paint(ctx, lit ? c.hi : c.fg, c.bg, 0.02);
+      line(ctx, lit ? c.fg : c.hi, 0.014, () => { ctx.arc(bx, by, 0.038, Math.PI * 1.1, Math.PI * 1.45); }, 0.9);
+      solid(ctx, () => ctx.rect(bx - 0.02, by - 0.087, 0.04, 0.03), c.bg, c.hi, 0.01);
+    });
+  });
+}
+
+/** A sunken present with a bow and a few bubbles escaping. */
+function drawSunkenGift(ctx, S, c) {
+  unit(ctx, S, () => {
+    solid(ctx, () => ctx.roundRect(-0.23, 0.1, 0.46, 0.31, 0.02), c.fg, c.bg, 0.018);
+    solid(ctx, () => ctx.roundRect(-0.27, -0.03, 0.54, 0.14, 0.02), c.fg, c.bg, 0.018);
+    line(ctx, c.hi, 0.012, () => { ctx.moveTo(-0.22, 0.0); ctx.lineTo(-0.1, 0.0); }, 0.8);
+    solid(ctx, () => ctx.rect(-0.05, -0.03, 0.1, 0.44), c.hi, c.bg, 0.012);
+    for (const [x, y] of [[-0.14, 0.2], [-0.15, 0.32], [0.14, 0.26]]) disc(ctx, x, y, 0.028, null, c.hi, 0.013);
+    bow(ctx, c, 0, -0.03, 1.05, c.hi, c.fg);
+    for (const [x, y, r] of [[0.2, -0.22, 0.048], [0.29, -0.33, 0.032], [0.19, -0.42, 0.022]]) {
+      disc(ctx, x, y, r, null, c.bg, 0.026);
+      disc(ctx, x, y, r, null, c.hi, 0.013);
+      disc(ctx, x - r * 0.35, y - r * 0.35, Math.max(0.006, r * 0.17), c.hi);
+    }
+  });
+}
+
+/** A fir built from stacked, scalloped kelp fronds with pearl baubles and a starfish on top. */
+function drawSeaTree(ctx, S, c) {
+  unit(ctx, S, () => {
+    solid(ctx, () => ctx.rect(-0.05, 0.3, 0.1, 0.14), c.hi, c.bg, 0.014);
+    // [apex y, hem y, half width], widest tier first so the narrower ones overlap it
+    const tiers = [[-0.02, 0.36, 0.4], [-0.14, 0.2, 0.32], [-0.25, 0.04, 0.24], [-0.34, -0.1, 0.16]];
+    for (const [yt, yb, w] of tiers) {
+      const n = Math.max(3, Math.round(w / 0.07)), hem = (x0, x1) => { for (let j = 0; j < n; j++) { const a = x0 + ((x1 - x0) * j) / n, b = x0 + ((x1 - x0) * (j + 1)) / n; ctx.quadraticCurveTo((a + b) / 2, yb + 0.07, b, yb); } };
+      const path = () => { ctx.moveTo(0, yt); ctx.lineTo(-w, yb); hem(-w, w); ctx.closePath(); };
+      solid(ctx, path, c.fg, c.bg, 0.016);
+      line(ctx, c.hi, 0.01, () => { ctx.moveTo(-w * 0.55, yb - 0.03); ctx.quadraticCurveTo(0, yb + 0.03, w * 0.55, yb - 0.03); }, 0.6);
+    }
+    for (const [x, y, r] of [[-0.12, 0.31, 0.034], [0.15, 0.24, 0.03], [-0.17, 0.12, 0.03], [0.07, 0.12, 0.034], [0.0, -0.04, 0.03], [-0.07, -0.19, 0.027], [0.1, 0.38, 0.026], [-0.26, 0.36, 0.026]]) {
+      disc(ctx, x, y, r, c.hi, c.bg, 0.016);
+      disc(ctx, x - r * 0.3, y - r * 0.3, r * 0.2, c.fg);
+    }
+    solid(ctx, () => starPath(ctx, 0, -0.4, 0.1, 0.045), c.hi, c.bg, 0.014);
+  });
+}
+
 // ---------------------------------------------------------------- catalogue
 
 export const DECAL_ART = [
@@ -1016,6 +1238,16 @@ export const DECAL_ART = [
   { id: 'wing', name: 'Wing', group: 'shape', cost: 900, draw: drawWing },
   { id: 'racing-number', name: 'Racing number', group: 'shape', cost: 550, draw: drawRacingNumber },
   { id: 'eyes', name: 'Cartoon eyes', group: 'shape', cost: 600, aspect: 2, draw: drawEyes },
+
+  // ---- festive (pearl shop, only on sale 1 Dec - 6 Jan; bought ones stay usable all year)
+  { id: 'coral-flake', name: 'Coral snowflake', group: 'festive', cost: 700, draw: drawCoralFlake },
+  { id: 'santa-star', name: 'Santa starfish', group: 'festive', cost: 800, draw: drawSantaStar },
+  { id: 'kelp-wreath', name: 'Kelp wreath', group: 'festive', cost: 850, draw: drawKelpWreath },
+  { id: 'pearl-holly', name: 'Pearl holly', group: 'festive', cost: 500, draw: drawPearlHolly },
+  { id: 'candy-cane', name: 'Candy cane', group: 'festive', cost: 450, aspect: 2.4, draw: drawCandyCane },
+  { id: 'lure-lights', name: 'Angler lights', group: 'festive', cost: 600, aspect: 2.4, draw: drawLureLights },
+  { id: 'sunken-gift', name: 'Sunken gift', group: 'festive', cost: 550, draw: drawSunkenGift },
+  { id: 'sea-tree', name: 'Sea tree', group: 'festive', cost: 900, draw: drawSeaTree },
 
   // ---- ranks (logbook level)
   { id: 'rank-2', name: 'Rank 2', group: 'rank', level: 2, draw: drawRank2 },

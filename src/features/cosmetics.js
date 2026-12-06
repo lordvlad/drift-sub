@@ -80,5 +80,5 @@ export function atLevel(sub, level) {
 export const DECAL_MOUNTS = { lemon: ['top', 'side', 'tower'], manta: ['wing'], barracuda: ['side'], squid: ['side', 'tank'] };
 export const DECAL_MOUNT_NAMES = { top: 'Top of the hull', side: 'Flanks', tower: 'Conning tower', wing: 'Wings', tank: 'Ballast tanks' };
 export const NO_DECAL = { id: 'none', name: 'No decal', group: 'none' };
-/** [none, ...every decal]: 'shape' decals cost pearls, 'rank' decals unlock with the sub's logbook level, 'trophy' decals with 3 stars on the animal's encyclopedia page */
+/** [none, ...every decal]: 'shape' decals cost pearls, 'festive' decals cost pearls too but are only on sale in the festive season (season.js), 'rank' decals unlock with the sub's logbook level, 'trophy' decals with 3 stars on the animal's encyclopedia page */
 export const DECALS = [NO_DECAL, ...DECAL_ART];

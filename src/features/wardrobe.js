@@ -9,6 +9,7 @@ import { bus } from '../bus.js';
 import { SUBS } from '../fleet.js';
 import { levelOf } from './logbook.js';
 import { itemsFor, isDefault, priceFor, DECALS, DECAL_MOUNTS, PAINTS } from './cosmetics.js';
+import { festiveSeason } from './season.js';
 import { BESTIARY } from '../species.js';
 
 const KEY = 'drift-wardrobe';
@@ -23,7 +24,7 @@ let game, wallet;
 const find = (slot, sub, id) => itemsFor(slot, sub).find((i) => i.id === id);
 const keyOf = (slot, it) => slot + ':' + it.id;
 
-// ---- decals: bought once per sub ('shape'), unlocked by logbook level ('rank') or by three stars on an animal's page ('trophy') ----
+// ---- decals: bought once per sub ('shape'), bought only in the festive season ('festive'; kept all year once bought), unlocked by logbook level ('rank') or by three stars on an animal's page ('trophy') ----
 const dkey = (it) => 'decal:' + it.id;
 const stars = (species) => (game && game.bestiary && game.bestiary.found && game.bestiary.found[species] && game.bestiary.found[species].stars) || 0;
 const speciesName = (id) => nameOf('fauna', id, (BESTIARY.find((b) => b.id === id) || {}).name || id);
@@ -31,7 +32,8 @@ function decalStatus(sub, it) {
   if (it.group === 'none') return 'free';
   if (it.group === 'trophy') return stars(it.species) >= 3 ? 'free' : 'locked';
   if (it.group === 'rank') return levelOf(sub) >= it.level ? 'free' : 'locked';
-  return (owned[sub] || []).includes(dkey(it)) ? 'owned' : 'buy';
+  const has = (owned[sub] || []).includes(dkey(it));
+  return has ? 'owned' : it.group === 'festive' && !festiveSeason().on ? 'off' : 'buy';
 }
 const decalUsable = (sub, it) => { const s = decalStatus(sub, it); return s === 'free' || s === 'owned'; };
 const decalChosen = (sub, mount) => { const id = ((sel[sub] || {}).decals || {})[mount], it = DECALS.find((d) => d.id === id); return it && decalUsable(sub, it) ? it : DECALS[0]; };
@@ -83,6 +85,7 @@ function equip(slot, sub, it) { (sel[sub] ||= {})[slot] = it.id; save(); if (sub
 
 function equipDecal(sub, mount, it) { const s = (sel[sub] ||= {}); (s.decals ||= {})[mount] = it.id; save(); if (sub === game.fleet.active) apply(); bus.emit('wardrobe'); }
 function buyDecal(sub, mount, it) {
+  if (decalStatus(sub, it) !== 'buy') return;   // festive decals are only on sale in season
   const price = priceFor(sub, it.cost);
   if (!wallet.spend(price)) { game.toast('not enough pearls'); return; }
   (owned[sub] ||= []).push(dkey(it)); equipDecal(sub, mount, it);
