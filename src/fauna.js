@@ -7,7 +7,7 @@ import { sharkGeometry } from './models/shark.js';
 import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
-import { enableBend, enableHead, bendInstance, resetBend } from './bend.js';
+import { enableBend, enableHead, bendInstance, resetBend, arcBend } from './bend.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -250,11 +250,8 @@ class Big {
    * A long body does not turn like a plank: the tail trails along the arc (sideways with the yaw rate, up / down with the pitch rate), lagging a
    * little behind the head (creature shader uBend, enabled with mat.bend). `k` scales it, `cap` = [max sideways, max vertical] in body lengths.
    */
-  bendBody(dt, spd, pitch0, k, cap) {
-    const sw = Math.max(1.2, spd) * 2, bu = this.mat.userData.u.uBend.value, e = 1 - Math.exp(-dt * 1.3), L = this.len || 1;
-    bu.x += (clamp(-this.yawRate * L / sw * k, -cap[0], cap[0]) - bu.x) * e;
-    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * k, -cap[1], cap[1]) - bu.y) * e;
-  }
+  /** lay the body on the arc of its path (bend.js arcBend); pitch0: the pitch before this frame's change */
+  bendBody(dt, spd, pitch0, cap) { arcBend(this.mat.userData.u.uBend.value, dt, this.yawRate, (this.pitch - pitch0) / Math.max(dt, 1e-3), spd, this.len || 1, cap); }
   place() {
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.set(-this.pitch, this.yaw, this.roll);
@@ -319,7 +316,7 @@ class Shark extends Big {
     const spd = swim(this, dt, this.speed, 9, 2.8, 3.2);   // reef sharks sprint to ~9 m/s over ~2-3 s, easing in
     const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.4, 0.7) - this.pitch) * (1 - Math.exp(-dt * 1.6));
-    this.bendBody(dt, spd, pitch0, 1.4, [0.3, 0.2]);
+    this.bendBody(dt, spd, pitch0, [0.9, 0.6]);
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.groundGuard(field, this.len * 0.2 + 0.6);
@@ -374,7 +371,7 @@ class Whale extends Big {
     const spd = swim(this, dt, this.speed, this.speed * 1.4, 0.3, 0.2);   // whales cannot outrun the sub, they just lumber away
     const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.2, 0.35) + Math.sin(t * 0.25) * 0.04 - this.pitch) * (1 - Math.exp(-dt * 0.9));
-    this.bendBody(dt, spd, pitch0, 2.4, [0.22, 0.14]);   // flukes swing wide of a slow turn
+    this.bendBody(dt, spd, pitch0, [0.6, 0.4]);   // a long, stiff body
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.groundGuard(field, this.len * 0.18 + 1);
@@ -433,7 +430,7 @@ class Cruiser extends Big {
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
     this.groundGuard(field, L * o.clear + 0.6);
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
-    if (o.bend) this.bendBody(dt, sp, pitch0, o.bend, [0.45, 0.28]);   // soft body: the arms trail along turns and climbs
+    if (o.bend) this.bendBody(dt, sp, pitch0, o.bend);   // soft body: the mantle and arms follow turns and climbs
     this.place();
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 200) this.despawn();
   }
@@ -531,7 +528,7 @@ class Pod {
       _pq.setFromEuler(_pe.set(-this.PIT[i], this.YAW[i], -this.yawRate * 0.8));
       _pm.compose(_pv.set(this.P[j], this.P[j + 1], this.P[j + 2]), _pq, _ps.setScalar(this.SC[i]));
       _pm.toArray(arr, i * 16);
-      bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend, [0.28, 0.18]);   // members arc through turns like the leader
+      bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend);   // members arc through turns like the leader
     }
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.HD) {   // heads turn toward the sub (not past the shoulder: a sub behind the member leaves the head straight) and ease back when the curiosity fades
@@ -563,17 +560,17 @@ export class Fauna {
     this.cruisers = [
       new Cruiser(scene, mantaGeometry(), MANTAS, { kind: 'manta', shy: 1.2, burst: 6, acc: 2.5, mat: { amp: 0.11, freq: 1.4, wave: 2.5, mode: 'flap' }, first: () => R(30, 90), next: () => R(70, 160),
         speed: [1.6, 2.4], alt: [3, 14], margin: 2, clear: 0.12, turn: 1.2, bank: 1.6, exotic: 0.05 }),
-      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.07, freq: 1.2, wave: 4, bend: true }, bend: 1.8, first: () => R(60, 160), next: () => R(160, 360),
+      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.07, freq: 1.2, wave: 4, bend: true }, bend: [1.2, 0.8], first: () => R(60, 160), next: () => R(160, 360),
         speed: [1.2, 2], alt: [3, 12], margin: 3, clear: 0.1, turn: 0.8, bank: 0.5, exotic: 0.05, pulse: true }),
     ];
     this.pods = [
-      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', bend: 1.3, shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
-      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: 1.6, shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', bend: [0.8, 0.6], shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
+      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: [0.7, 0.5], shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
       // narwhals: the males (with the tusk) travel in their own bachelor pods, females with calves and juveniles have none, so the two groups are two pods
-      new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
-      new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', pod: [2, 5], bend: 1.4, shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(150, 300), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', pod: [2, 5], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(150, 300), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
       // belugas: curious and gregarious: a slow sub draws the pod in, they circle it and turn their heads (flexible neck) toward it
-      new Pod(scene, belugaGeometry(), BELUGAS, 8, { kind: 'beluga', pod: [3, 8], bend: 1.3, shy: 0.35, burst: 8.5, acc: 1.8, jerk: 1.5, turn: 0.55, yawAcc: 0.34, beat: [1.2, 0.28, 3.8], first: () => R(80, 200), next: () => R(220, 480), speed: [2, 3], alt: [4, 24], bob: 0.6, hue: 0.6, sat: 0.04, calf: 0.72,
+      new Pod(scene, belugaGeometry(), BELUGAS, 8, { kind: 'beluga', pod: [3, 8], bend: [0.8, 0.6], shy: 0.35, burst: 8.5, acc: 1.8, jerk: 1.5, turn: 0.55, yawAcc: 0.34, beat: [1.2, 0.28, 3.8], first: () => R(80, 200), next: () => R(220, 480), speed: [2, 3], alt: [4, 24], bob: 0.6, hue: 0.6, sat: 0.04, calf: 0.72,
         curious: { speed: 2.2, range: 90, hold: 14 }, head: { pivot: BELUGA_NECK, from: 0.29, to: 0.37, yaw: 1.0, pitch: 0.45, range: 60 } }),
     ];
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));

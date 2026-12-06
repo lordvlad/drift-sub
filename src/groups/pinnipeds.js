@@ -6,6 +6,7 @@ import { registerSheets } from '../bestiary-data.js';
 import { PINNIPED_SHEETS } from '../data/pinniped-sheets.js';
 import * as M from '../models/pinnipeds.js';
 import { registerModel } from '../models/registry.js';
+import { arcBend } from '../bend.js';
 
 /**
  * Marine mammals of the shallows (the "pinniped" fauna group): harbour seal, California sea lion, walrus.
@@ -32,17 +33,17 @@ export const PINNIPEDS = [
   { id: 'seal', name: 'Harbour seal', cls: 'seal', min: 0, max: 35, value: 60, weight: 2.5, len: [1.4, 1.9], party: [1, 3], sMin: 3.5, sMax: 40,
     cruise: [0.7, 1.25], burst: 3.8, acc: 1.3, dec: 0.9, turn: 1.0, bank: 0.7, shy: 0.6, ceil: 0.85, clear: 0.3,
     probes: [[0.5, -0.02], [0.3, -0.09], [0.05, -0.13], [-0.2, -0.1], [-0.5, -0.02]], chain: [[0.3, 0.1], [0.05, 0.12], [-0.2, 0.09], [-0.4, 0.04]],
-    mat: { amp: 0.09, freq: 4, wave: 3.5, from: 0 }, f0: 2.4, f1: 1.5, fl: 0, fx: 0.2, bend: { k: 1.5, cap: [0.3, 0.2] },
+    mat: { amp: 0.09, freq: 4, wave: 3.5, from: 0 }, f0: 2.4, f1: 1.5, fl: 0, fx: 0.2, bend: { cap: [1.0, 1.0] },
     first: [6, 25], next: [35, 90], act: { night: 0.5, dawn: 1.2, morning: 1.2, day: 1.1, evening: 1.2 } },
   { id: 'sealion', name: 'California sea lion', cls: 'sealion', min: 0, max: 40, value: 80, weight: 2, len: [1.8, 2.3], party: [2, 6], sMin: 5, sMax: 48,
     cruise: [1.8, 3.0], burst: 6.2, acc: 2.2, dec: 1.4, turn: 1.5, bank: 1.1, shy: 0.35, ceil: 0.9, clear: 0.35,
     probes: [[0.5, -0.01], [0.3, -0.06], [0.1, -0.11], [-0.15, -0.09], [-0.5, -0.02]], chain: [[0.38, 0.05], [0.2, 0.07], [0, 0.09], [-0.22, 0.07], [-0.4, 0.04]],
-    mat: { amp: 0.035, freq: 4, wave: 3.5, from: 0 }, f0: 3.2, f1: 1.4, fl: 0.6, fx: 0.092, bend: { k: 1.6, cap: [0.32, 0.25] },
+    mat: { amp: 0.035, freq: 4, wave: 3.5, from: 0 }, f0: 3.2, f1: 1.4, fl: 0.6, fx: 0.092, bend: { cap: [1.1, 1.1] },
     first: [15, 50], next: [45, 110], act: { night: 0.4, dawn: 1.1, morning: 1.3, day: 1.2, evening: 1.1 } },
   { id: 'walrus', name: 'Walrus', cls: 'walrus', min: 5, max: 60, value: 260, rare: true, weight: 0.7, len: [2.6, 3.4], party: [1, 2], sMin: 8, sMax: 60,
     cruise: [0.45, 0.85], burst: 2.8, acc: 0.8, dec: 0.6, turn: 0.55, bank: 0.5, shy: 1.1, ceil: 1.5, clear: 0.12,
     probes: [[0.5, -0.27], [0.47, -0.1], [0.2, -0.17], [-0.05, -0.17], [-0.3, -0.12], [-0.5, -0.03]], chain: [[0.4, 0.07], [0.22, 0.15], [0, 0.19], [-0.2, 0.16], [-0.38, 0.07]],
-    mat: { amp: 0.03, freq: 3, wave: 2.6, from: 0 }, f0: 1.6, f1: 1.6, fl: 0.35, fx: 0.19, bend: { k: 1.2, cap: [0.2, 0.15] },
+    mat: { amp: 0.03, freq: 3, wave: 2.6, from: 0 }, f0: 1.6, f1: 1.6, fl: 0.35, fx: 0.19, bend: { cap: [0.6, 0.45] },
     first: [40, 120], next: [120, 260], act: { night: 0.8, dawn: 1, morning: 1, day: 1, evening: 1 } },
 ];
 // the vertex colours are authored for the model preview; the sea is darker, so each species gets a brightness gain
@@ -192,9 +193,7 @@ export class Member {
       const top = -((w.ceil ?? sp.ceil) + 0.12 * L); if (this.pos.y > top) this.pos.y = top;   // w.ceil: a different surface margin for this step (breathing)
     }
     // body curve and beat
-    const bd = sp.bend, bu = u.uBend.value, sw = Math.max(1.2, this.v) * 2, e = 1 - Math.exp(-dt * 1.3);
-    bu.x += (clamp(-this.yawRate * L / sw * bd.k, -bd.cap[0], bd.cap[0]) - bu.x) * e;
-    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * bd.k, -bd.cap[1], bd.cap[1]) - bu.y) * e;
+    const dp = this.pitch - pitch0; arcBend(u.uBend.value, dt, this.yawRate, (dp - TAU * Math.round(dp / TAU)) / Math.max(dt, 1e-3), this.v, L, sp.bend.cap);   // the body lies on the arc of its path
     const vn = clamp(this.v / sp.cruise[1], 0, 1.6);
     u.uAmp.value = sp.mat.amp * (0.3 + 0.7 * vn); u.uFreq.value = sp.f0 + this.v * sp.f1;
     u.uFl.value = sp.fl * (w.fl ?? (0.25 + 0.75 * Math.min(1, this.v / 2.5))) * (tr ? 1.25 : 1);

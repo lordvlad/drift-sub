@@ -76,7 +76,7 @@ export function lockPhase(u) {
 
 /** Creature material: tail sway along z. axis (1,0,0) = side-to-side, (0,1,0) = up-down. */
 /** mode 'tail' (default): travelling body wave from the front to the tail, starting at z = from (0.25: fish and sharks swing most of the body; cetaceans and seals ~0: stiff chest, tail stock and flukes do the work); 'flap': wings beat up/down, growing toward the tips (manta). */
-/** bend: true adds uBend (x, y): the body curves sideways / up-down towards the tail, growing with the square of the distance behind the nose (set by the animal's turn rate) */
+/** bend: true adds uBend (x, y): the body curves onto the arc of its path, displaced by uBend * z^2 (set by arcBend in bend.js from the turn / climb rate and speed) */
 /** head: { pivot, from, to } (instanced meshes with a per-instance vec2 attribute `aHead` = head yaw, pitch in radians, see enableHead in bend.js): the front of the body turns about z = pivot,
  *  with the turn fading in between z = from and z = to (the neck), so the head can look toward something while the body keeps its course. Normals turn with it. */
 export function makeCreatureMaterial({ amp, freq, axis = [1, 0, 0], wave = 4, mode = 'tail', bend = false, head = null, from = 0.25 }) {
@@ -119,7 +119,7 @@ vec3 headRot(vec3 v, float z) {
   #else
   vec2 nbd = uBend;
   #endif
-  dD.xy += nbd * (-2.0 * max(0.0, 0.5 - position.z));
+  dD.xy += nbd * (2.0 * position.z);
   #endif
   objectNormal.z -= dot(dD.xy, objectNormal.xy);
   #endif
@@ -143,7 +143,7 @@ objectNormal = headRot(objectNormal, position.z);
   transformed += uAxis * sin(uTime * uFreq + uOff + ph + position.z * uWave) * uAmp * w;
   #endif
   #ifdef BEND
-  float bt = max(0.0, 0.5 - position.z); bt *= bt;
+  float bt = position.z * position.z;   // the body lies on the arc of its path (bend.js arcBend): both ends toward the turn, the middle on the path
   #ifdef USE_INSTANCING
   vec2 bd = uBend + aBend;
   #else

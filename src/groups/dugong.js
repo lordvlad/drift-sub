@@ -27,7 +27,7 @@ export const DUGONGS = [
     graze: [0.14, 0.3], travel: 1.1, cruise: [0.5, 1.0], burst: 2.4, acc: 0.5, dec: 0.5, turn: 0.6, bank: 0.5, shy: 0.6, ceil: 0.6, clear: 0.12,
     probes: [[0.49, -0.185, 0.02], [0.43, -0.165, 0.06], [0.3, -0.11], [0.1, -0.095], [-0.12, -0.088], [-0.3, -0.055], [-0.5, 0, 0.12]],
     chain: [[0.44, 0.07], [0.32, 0.09], [0.15, 0.1], [-0.05, 0.1], [-0.25, 0.07], [-0.4, 0.035]],
-    mat: { amp: 0.04, freq: 1.5, wave: 2.6, axis: [0, 1, 0], from: 0 }, f0: 1.0, f1: 1.3, fl: 0.4, fx: 0.104, bend: { k: 1.3, cap: [0.25, 0.2] },
+    mat: { amp: 0.04, freq: 1.5, wave: 2.6, axis: [0, 1, 0], from: 0 }, f0: 1.0, f1: 1.3, fl: 0.4, fx: 0.104, bend: { cap: [0.7, 0.6] },
     first: [30, 90], next: [150, 330], fallback: 0.05, act: { night: 0.6, dawn: 1, morning: 1.1, day: 1.1, evening: 1 } },
 ];
 const SP = DUGONGS[0];

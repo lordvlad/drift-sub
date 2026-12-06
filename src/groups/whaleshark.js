@@ -7,6 +7,7 @@ import { registerSheets } from '../bestiary-data.js';
 import { WHALESHARK_SHEETS } from '../data/whaleshark-sheets.js';
 import { whaleSharkGeometry } from '../models/whaleshark.js';
 import { registerModel } from '../models/registry.js';
+import { arcBend } from '../bend.js';
 
 /**
  * The whale shark (src/models/whaleshark.js): a rare, huge, placid plankton feeder. One fauna group (fauna.addGroup) that owns a single animal plus its entourage.
@@ -35,7 +36,7 @@ export const WHALESHARKS = [
     cruise: [1.0, 1.5], burst: 2.5, acc: 0.2, dec: 0.25, turn: 0.13, bank: 1.3, clear: 2.2, ceil: 0.7,
     probes: [[0.47, -0.05], [0.3, -0.08], [0.1, -0.082], [-0.15, -0.066], [-0.4, -0.036], [-0.68, -0.15]],
     chain: [[0.42, 0.075], [0.3, 0.095], [0.15, 0.105], [0, 0.1], [-0.15, 0.08], [-0.3, 0.06], [-0.45, 0.04]],
-    mat: { amp: 0.1, freq: 1.8, wave: 2.6 }, f0: 1.2, f1: 0.55, bend: { k: 2.4, cap: [0.22, 0.14] }, buddies: [3, 6],
+    mat: { amp: 0.1, freq: 1.8, wave: 2.6 }, f0: 1.2, f1: 0.55, bend: { cap: [0.6, 0.4] }, buddies: [3, 6],
     first: [35, 90], next: [150, 380], act: { night: 0.3, dawn: 1, morning: 1.3, day: 1.3, evening: 0.9 } },
 ];
 const SP = WHALESHARKS[0];
@@ -132,9 +133,7 @@ class Shark {
     if (d > 0) this.pos.y += d > 0.5 ? d : d * Math.min(1, dt * 6);
     const top = this.top(); if (this.pos.y > top) this.pos.y = top;
     // the body curves along turns and climbs; tail beat grows with speed
-    const bd = sp.bend, bu = u.uBend.value, sw = Math.max(1.2, this.v) * 2, e = 1 - Math.exp(-dt * 1.3);
-    bu.x += (clamp(-this.yawRate * L / sw * bd.k, -bd.cap[0], bd.cap[0]) - bu.x) * e;
-    bu.y += (clamp(-((this.pitch - pitch0) / Math.max(dt, 1e-3)) * L / sw * bd.k, -bd.cap[1], bd.cap[1]) - bu.y) * e;
+    arcBend(u.uBend.value, dt, this.yawRate, (this.pitch - pitch0) / Math.max(dt, 1e-3), this.v, L, sp.bend.cap);   // the body lies on the arc of its path
     u.uAmp.value = sp.mat.amp * (0.45 + 0.55 * clamp(this.v / sp.cruise[1], 0, 1.4)); u.uFreq.value = sp.f0 + this.v * sp.f1;
     this.place();
   }
