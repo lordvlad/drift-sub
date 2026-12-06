@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { addStyle } from '../ui.js';
 import { addRecord, best, fmtRounds } from './dance-records.jsx';
+import { tone as mgTone } from './mg-tone.js';
 
 export const CFG = {
   lampMin: 0.3,              // lamp level that counts as lighting
@@ -96,15 +97,7 @@ function readInput(g) {
 }
 
 // ───────────────────────────── sound ─────────────────────────────
-function tone(freq, when = 0, dur = 0.55, gain = 0.06, glide = 0) {
-  const a = G.audio; if (!a || !a.ctx || a.muted || !a.master) return;
-  const c = a.ctx, t0 = c.currentTime + when, o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain(), g2 = c.createGain();
-  o.type = 'sine'; o2.type = 'sine'; o.frequency.setValueAtTime(freq, t0); o2.frequency.setValueAtTime(freq * 2, t0); g2.gain.value = 0.2;
-  if (glide) { o.frequency.exponentialRampToValueAtTime(freq * glide, t0 + dur); o2.frequency.exponentialRampToValueAtTime(freq * 2 * glide, t0 + dur); }
-  g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g); o2.connect(g2); g2.connect(g); g.connect(a.master);
-  o.start(t0); o2.start(t0); o.stop(t0 + dur + 0.05); o2.stop(t0 + dur + 0.05);
-}
+const tone = (freq, when, dur, gain, glide) => mgTone(G.audio, freq, when, dur, gain, glide);
 const chime = () => { tone(523.25, 0, 0.9, 0.05); tone(659.25, 0.16, 0.9, 0.05); tone(783.99, 0.32, 1.2, 0.05); };
 const cheer = () => { tone(392.0, 0, 0.7, 0.045); tone(587.33, 0.14, 1.0, 0.045); };
 const sorry = () => tone(220, 0, 0.7, 0.05, 0.7);

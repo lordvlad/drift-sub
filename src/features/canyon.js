@@ -4,10 +4,14 @@
  * the canyon's centre line. The run is complete at the far end; it also ends when the sub leaves the canyon for a while, when it stalls, or
  * the moment the hull takes damage - then the sub is lifted out of the canyon on its own (Sub.forceRise). Repairs are locked while the run
  * (and that ascent) lasts (fleet.repairLock). The best five runs with a picture are kept in canyon-records.jsx (Records tab of the Commissions panel).
+ * Flow: reaching the marker holds the sub at the entrance (Sub.pinned: it may still turn); the smoke pulses slowly while the instructions show;
+ * "Ready?"; three quick pulses with a soft tick; "Go!" - the sub is released and the timer starts only now. At the end of a run the timer stays on
+ * for two slow pulses (and two soft tones) before the result messages.
  */
 import * as THREE from 'three';
 import { t } from '../i18n.js';
 import { addStyle } from '../ui.js';
+import { tone as playTone } from './mg-tone.js';
 import { shared } from '../materials.js';
 import { captureView } from './capture-view.js';
 import { addRecord, best, fmtTime, fmtResult } from './canyon-records.jsx';
@@ -28,13 +32,18 @@ export const CFG = {
   riseMax: 15,           // s at most for the forced ascent
   riseClear: 1.8,        // m of clearance above the rim at which the sub is released
   smokeH: 55, smokeN: 240,
+  intro: 6, ready: 1.6,  // s: instructions on show (the smoke pulses slowly), then "Ready?"
+  quick: 0.4, slow: 1.3, // s between pulses: three quick ones before the start, slow ones during the instructions
+  endGap: 1.0, endPause: 2.2,   // s: two slow pulses at the end of a run, then the result messages
 };
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const started = () => document.getElementById('intro')?.classList.contains('gone');
+const PANELS = ['submarinePanel', 'album', 'bestiary', 'donate'];
+const panelOpen = () => PANELS.some((id) => { const e = document.getElementById(id); return e && !e.hidden; });
 
 let G, timerEl, barEl, textEl;
-const S = { hit: false, phase: 'idle', c: null, tau: 0, far: 0, out: 0, stall: 0, dmg: 0, rise: 0, kind: '', shown: '', cool: new Map(), scan: 0, near: [], result: null };
+const S = { hit: false, phase: 'idle', c: null, tau: 0, far: 0, out: 0, stall: 0, dmg: 0, rise: 0, kind: '', shown: '', cool: new Map(), scan: 0, near: [], result: null, tm: 0, pn: 0, pg: 0, pt: 0, fk: 0, fd: 4, pend: [] };
 
 // ───────────────────────────── canyon geometry ─────────────────────────────
 const infos = new WeakMap();
@@ -76,7 +85,7 @@ function rimAtP(c) {
 const VERT = /* glsl */`
 attribute vec4 aP;   // phase, rate, size, unused
 attribute vec3 aR;   // random -1..1
-uniform float uTime, uScale;
+uniform float uTime, uScale, uPulse;   // uPulse: the start pulses of this marker (0..1)
 varying vec4 vCol;
 #include <fog_pars_vertex>
 void main(){
@@ -85,12 +94,12 @@ void main(){
   vec3 p = vec3(0.0, pow(age, 0.85) * 55.0, 0.0);   // the mesh's scale.y fits the column under the surface
   p.xz += vec2(0.9, 0.5) * age * age * 16.0 + aR.xz * (0.2 + age * 2.0)
         + 1.3 * age * vec2(sin(t * 0.3 + aR.y * 6.28 + age * 4.0), cos(t * 0.27 + aR.x * 6.28 + age * 3.5));
-  float wsz = (1.4 + age * 5.5) * (0.7 + aP.z * 0.6);
-  float a = smoothstep(0.0, 0.04, age) * pow(1.0 - age, 0.9) * 0.6;
+  float wsz = (1.4 + age * 5.5) * (0.7 + aP.z * 0.6) * (1.0 + uPulse * 0.9);
+  float a = min(smoothstep(0.0, 0.04, age) * pow(1.0 - age, 0.9) * 0.6 * (1.0 + uPulse * 1.2), 1.0);
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   gl_PointSize = clamp(wsz * uScale / max(-mvPosition.z, 0.1), 1.0, 260.0);
-  vCol = vec4(mix(vec3(1.0, 0.17, 0.08), vec3(0.62, 0.1, 0.09), age), a);
+  vCol = vec4(mix(mix(vec3(1.0, 0.17, 0.08), vec3(0.62, 0.1, 0.09), age), vec3(1.0, 0.5, 0.3), uPulse * 0.5), a);
   #include <fog_vertex>
 }`;
 const FRAG = /* glsl */`
@@ -108,7 +117,7 @@ void main(){
   gl_FragColor = vec4(gl_FragColor.rgb * a, a);
 }`;
 let smokeGeo = null, smokeMat = null, canGeo = null, canMats = null;
-const uScale = { value: 800 };
+const uScale = { value: 800 }, uPulse = { value: 0 };
 function smokeParts() {
   if (smokeGeo) return;
   const n = CFG.smokeN, pos = new Float32Array(n * 3), aP = new Float32Array(n * 4), aR = new Float32Array(n * 3);
@@ -122,11 +131,11 @@ function smokeParts() {
   smokeGeo.setAttribute('aP', new THREE.BufferAttribute(aP, 4));
   smokeGeo.setAttribute('aR', new THREE.BufferAttribute(aR, 3));
   smokeMat = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: shared.uTime, uScale }]),
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uTime: shared.uTime, uScale, uPulse }]),
     vertexShader: VERT, fragmentShader: FRAG, fog: true, transparent: true, depthWrite: false,
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
   });
-  smokeMat.uniforms.uTime = shared.uTime; smokeMat.uniforms.uScale = uScale;   // merge() clones: re-share the live objects
+  smokeMat.uniforms.uTime = shared.uTime; smokeMat.uniforms.uScale = uScale; smokeMat.uniforms.uPulse = uPulse;   // merge() clones: re-share the live objects
   canGeo = { body: new THREE.CylinderGeometry(0.26, 0.34, 1.5, 12), band: new THREE.CylinderGeometry(0.352, 0.352, 0.2, 12), cap: new THREE.SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2) };
   canMats = { body: new THREE.MeshStandardMaterial({ color: 0xc8281a, roughness: 0.6, emissive: 0x4a0a05 }), band: new THREE.MeshStandardMaterial({ color: 0xf0f0e8, roughness: 0.7 }), cap: new THREE.MeshBasicMaterial({ color: 0xff5a3a }) };
 }
@@ -143,11 +152,12 @@ function makeMarker(c) {
   const cap = new THREE.Mesh(canGeo.cap, canMats.cap); cap.position.y = 1.3;
   g.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * 6.28, (Math.random() - 0.5) * 0.12);
   g.add(body, band, cap);
-  const sm = new THREE.Points(smokeGeo, smokeMat);
-  sm.position.set(c.x0, y + 0.9, c.z0); sm.frustumCulled = false; sm.renderOrder = 3; sm.onBeforeRender = smokeBefore;
+  const sm = new THREE.Points(smokeGeo, smokeMat), m = { c, g, sm, pulse: 0 };
+  sm.position.set(c.x0, y + 0.9, c.z0); sm.frustumCulled = false; sm.renderOrder = 3;
+  sm.onBeforeRender = (renderer, scene, camera) => { uPulse.value = m.pulse; smokeBefore(renderer, scene, camera); };   // the material is shared: each marker sets its own pulse before it draws
   sm.scale.y = clamp((-3 - (y + 0.9)) / CFG.smokeH, 0.08, 1);   // the column stops under the surface
   G.scene.add(g, sm);
-  return { c, g, sm };
+  return m;
 }
 const markers = new Map();   // canyon id -> { c, g, sm }
 function dropMarker(m) { G.scene.remove(m.g, m.sm); }
@@ -174,7 +184,9 @@ function syncMarkers(near) {
 function buildUi() {
   addStyle(`#canyonTimer{position:fixed;left:max(16px,var(--sal,0px));top:calc(14px + var(--sat,0px));z-index:4;font-size:12px;letter-spacing:.14em;opacity:.6;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s;text-align:center}
 #canyonTimer[hidden]{display:none}
-#canyonTimer i{display:block;height:2px;margin-top:5px;border-radius:2px;background:#ff5a3acc;width:0}`);
+#canyonTimer i{display:block;height:2px;margin-top:5px;border-radius:2px;background:#ff5a3acc;width:0}
+@keyframes canyonEnd{0%,100%{opacity:.6}50%{opacity:1}}
+#canyonTimer.end{animation:canyonEnd 1s ease-in-out 2}`);
   timerEl = document.createElement('div'); timerEl.id = 'canyonTimer'; timerEl.hidden = true;
   textEl = document.createElement('span'); barEl = document.createElement('i'); timerEl.append(textEl, barEl); document.body.appendChild(timerEl);
 }
@@ -193,15 +205,44 @@ function paintTimer(force) {
   const c = S.c, s = `${fmtTime(S.tau)} · ${Math.round(S.far)} / ${Math.round(c.total)} m`;
   if (force || s !== S.shown) { S.shown = s; textEl.textContent = s; barEl.style.width = (clamp(S.far / c.total, 0, 1) * 100).toFixed(1) + '%'; }
 }
+const tone = (...a) => playTone(G.audio, ...a);
+const holding = () => S.phase === 'intro' || S.phase === 'ready' || S.phase === 'count';
+/** n pulses of the entrance marker `gap` s apart (quick: bright and short with a soft tick; slow: a long swell); S.pn counts the ones still to come */
+function pulses(n, gap) { S.pn = n; S.pg = gap; S.pt = 0; }
+function tickPulses(dt) {
+  if (S.pn > 0 && (S.pt -= dt) <= 0) {
+    const quick = S.pg < 0.8; S.pn--; S.pt = S.pg;
+    S.fk = quick ? 1 : 0.7; S.fd = quick ? 7 : 1.8; if (quick) tone(783.99, 0, 0.18, 0.035);
+  }
+  if (S.fk > 0) { S.fk = S.fk > 0.004 ? S.fk * Math.exp(-S.fd * dt) : 0; const m = S.c && markers.get(S.c.id); if (m) m.pulse = S.fk; }
+}
 
 // ───────────────────────────── state machine ─────────────────────────────
+/** reaching the entrance: the sub is held (it may still turn), the smoke pulses slowly while the instructions show */
 function start(c) {
   const sub = G.sub;
-  S.phase = 'run'; S.c = c; S.tau = 0; S.far = project(c, sub.pos.x, sub.pos.z).s; S.out = 0; S.stall = 0; S.dmg = sub.damage; S.hit = false; S.kind = '';
+  S.phase = 'intro'; S.c = c; S.tm = 0; S.hit = false; S.kind = ''; S.fk = 0;
   G.fleet.repairLock = true;
-  timerEl.hidden = false; paintTimer(true);
-  G.say(t('Canyon run - follow the canyon to its far end. Keep clear of the walls.'), 7000);
+  sub.pinned = true; G.input.lever = 0;
+  G.say(t('Canyon run - follow the canyon to its far end. Keep clear of the walls.'), (CFG.intro - 1) * 1000);   // gone before "Ready?"
+  pulses(99, CFG.slow); tone(523.25, 0, 0.9, 0.05); tone(659.25, 0.16, 0.9, 0.05);
+}
+/** "Go!": release the sub and start the clock */
+function go() {
+  const c = S.c, sub = G.sub;
+  S.phase = 'run'; S.tau = 0; S.far = project(c, sub.pos.x, sub.pos.z).s; S.out = 0; S.stall = 0; S.dmg = sub.damage; S.hit = false; S.pn = 0;
+  sub.pinned = false; G.input.lever = 0;
+  timerEl.hidden = false; timerEl.classList.remove('end'); paintTimer(true);
+  G.say(t('Go!'), 1800); tone(1046.5, 0, 0.5, 0.05);
   G.bus.emit('canyonstart', { id: c.id });
+}
+/** stop the held intro without a run (sub swapped, a panel opened ...): the sub is released, no record */
+function abort(reason = 'cancel') {
+  if (!holding()) return;
+  const sub = G.sub, m = markers.get(S.c.id);
+  sub.pinned = false; G.input.lever = 0; S.pn = 0; S.fk = 0; if (m) m.pulse = 0;
+  S.cool.set(S.c.id, CFG.cooldown); S.result = { kind: 'cancel', reason };
+  release();
 }
 /** unlock repairs and go back to waiting for the next entrance */
 function release() {
@@ -213,16 +254,27 @@ function finish(kind) {
   const c = S.c, sub = G.sub;
   const run = { dist: Math.min(S.far, c.total), time: S.tau, done: kind === 'done', total: c.total, t: Date.now() };
   S.cool.set(c.id, CFG.cooldown); S.kind = kind; S.result = run;
-  timerEl.hidden = true;
   if (kind === 'damage') { S.phase = 'rise'; S.rise = 0; G.say(t('Hull damaged - rising out of the canyon.'), 4200); } else release();
-  if (kind === 'cancel') return run;
-  if (run.dist < CFG.minDist) return run;
+  if (kind === 'cancel' || run.dist < CFG.minDist) { timerEl.hidden = true; return run; }
+  // the end: the timer stays with the final result for two slow pulses (and two soft tones), then the result messages
+  paintTimer(true); timerEl.classList.remove('end'); void timerEl.offsetWidth; timerEl.classList.add('end');
+  if (kind === 'done') { tone(523.25, 0, 0.9, 0.05); tone(659.25, CFG.endGap, 1.1, 0.05); } else { tone(392.0, 0, 0.9, 0.045, 0.85); tone(392.0, CFG.endGap, 0.9, 0.045, 0.85); }
+  const p = { kind, run, rank: 0, ready: false, t: 0 }; S.pend.push(p);
   let pic; try { pic = captureView(G); } catch { pic = Promise.resolve(null); }
   Promise.resolve(pic).catch(() => null).then(async (blob) => {
     const res = await addRecord({ ...run, blob });
-    announce({ kind, run, rank: res.rank });
+    p.rank = res.rank; p.ready = true;
   });
   return run;
+}
+/** the result messages follow once the picture is stored and the end pause is over */
+function tickPending(dt) {
+  for (let i = S.pend.length - 1; i >= 0; i--) {
+    const p = S.pend[i]; p.t += dt;
+    if (!p.ready || p.t < CFG.endPause) continue;
+    S.pend.splice(i, 1); announce(p);
+    if (!S.pend.length && S.phase !== 'run' && !holding()) { timerEl.hidden = true; timerEl.classList.remove('end'); }
+  }
 }
 
 function update(dt, g) {
@@ -232,6 +284,8 @@ function update(dt, g) {
   if (!started()) return;
   S.scan -= dt;
   if (S.scan <= 0) { S.scan = 0.7; S.near = scanNear(x, z); syncMarkers(S.near); }
+  if (S.pn > 0 || S.fk > 0) tickPulses(dt);
+  if (S.pend.length) tickPending(dt);
 
   if (S.phase === 'idle') {
     if (g.fleet.repairLock) g.fleet.repairLock = false;   // safety net: nothing else may keep repairs locked
@@ -240,12 +294,20 @@ function update(dt, g) {
       if (Math.abs(x - c.x0) > 80 || Math.abs(z - c.z0) > 80) continue;
       project(c, x, z, 0, CFG.gate + 4);
       if (P.d > c.hw * CFG.gateWidth || P.s > CFG.gate) continue;
-      if (sub.pos.y > insideTop(c, x, z) + 0.5) continue;   // inside the mouth, not passing over it
+      if (sub.pos.y > insideTop(c, x, z) + 0.5 || panelOpen()) continue;   // inside the mouth, not passing over it
       start(c); break;
     }
     return;
   }
   const c = S.c;
+  if (holding()) {   // held at the entrance: nothing can end the run before it has started
+    if (panelOpen()) return abort('panel');
+    S.tm += dt;
+    if (S.phase === 'intro') { if (S.tm >= CFG.intro) { S.phase = 'ready'; S.tm = 0; S.pn = 0; G.say(t('Ready?'), CFG.ready * 1000 + 600); } }
+    else if (S.phase === 'ready') { if (S.tm >= CFG.ready) { S.phase = 'count'; S.tm = 0; pulses(3, CFG.quick); } }
+    else if (S.tm >= CFG.quick * 3 + 0.15) go();   // three quick pulses, then off
+    return;
+  }
   if (S.phase === 'rise') {   // lifted out of the canyon until clear of the rim
     S.rise += dt; sub.forceRise = 0.3;
     project(c, x, z);
@@ -274,10 +336,10 @@ export default {
     G = g; buildUi();
     g.bus.on('hit', () => { if (S.phase === 'run') S.hit = true; });   // handled in update(): the picture must not be taken in the middle of the sub's own update
     g.bus.on('swap', () => {
-      if (S.phase === 'run') finish('cancel'); else if (S.phase === 'rise') release();
+      if (S.phase === 'run') finish('cancel'); else if (S.phase === 'rise') release(); else abort('swap');
       clearMarkers(); S.scan = 0;
     });
-    g.canyon = { S, CFG, markers, infoOf, project, start, finish, release, update, scanNear, rimAtP, P, get near() { return S.near; } };
+    g.canyon = { S, CFG, markers, infoOf, project, start, go, abort, finish, release, update, scanNear, rimAtP, P, get near() { return S.near; } };
     window.__canyon = g.canyon;
   },
   update,

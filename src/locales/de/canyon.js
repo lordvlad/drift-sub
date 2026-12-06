@@ -4,6 +4,7 @@ registerStrings('de', {
   'Canyon run': 'Canyon-Rennen',
   'Canyon run - follow the canyon to its far end. Keep clear of the walls.': 'Canyon-Rennen – folge dem Canyon bis zum Ende. Halte Abstand zu den Wänden.',
   'Hull damaged - rising out of the canyon.': 'Rumpf beschädigt – das Boot steigt aus dem Canyon auf.',
+  'Go!': 'Los!',
   'Locked during the canyon run': 'Während des Canyon-Rennens gesperrt',
   'Through in {time}': 'Durch in {time}',
   '{dist} of {total} m': '{dist} von {total} m',

@@ -33,7 +33,7 @@ export class Flee {
     this.x = start.x; this.y = start.y; this.z = start.z; this.yaw = start.yaw; this.pitch = start.pitch || 0; this.v = Math.max(2, start.v || 0); this.size = start.size || 1.3;
     this.clr = this.size * 0.5 + 2.2;
     this.tau = 0; this.yawRate = 0; this.stam = 1; this.mode = 'burst'; this.modeT = 2.6; this.factor = 1;   // the dart: a burst right away
-    this.dest = this.v;
+    this.dest = this.v; this.slow = 1;   // slow: 1 = full pace; the end of a chase eases it down so the fish swims off calmly
     this.wp = [3 + this.r() * 6, 5 + this.r() * 8].map((p) => ({ p, ph: this.r() * TAU }));   // weave: periods (s) and phases
     this.wa = 0.2 + this.r() * 0.08;                     // weave strength (rad/s)
     this.dp = [14 + this.r() * 12, 7 + this.r() * 6].map((p) => ({ p, ph: this.r() * TAU }));   // dive / climb cycles
@@ -75,7 +75,7 @@ export class Flee {
     }
     const want = this.mode === 'burst' ? 1.24 : this.mode === 'recover' ? 0.84 : 1;
     this.factor += (want - this.factor) * (1 - Math.exp(-dt * 1.6));
-    this.dest = baseSpeed(tau, this.plan) * this.factor;
+    this.dest = baseSpeed(tau, this.plan) * this.factor * this.slow;
     const dv = this.dest - this.v;
     this.v += dv > 0 ? Math.min(dv, (tau < 2.5 ? 14 : 8) * dt) : Math.max(dv, -5 * dt);
     // ---- heading ----
