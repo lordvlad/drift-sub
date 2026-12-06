@@ -1,26 +1,10 @@
 /**
- * Places feature: keeps the world matched to the active submarine kind (profile), the quiet lava heat hazard,
- * and teleport helpers on window.__sim for testers (goto / gotoXZ).
+ * Places feature: the quiet lava heat hazard and teleport helpers on window.__sim for testers (goto / gotoXZ). A submarine swap settles the
+ * terrain around the player first (the world keeps the profile that generated it, see regions.js).
  */
-import { addStyle } from '../ui.js';
 import { warmLandmarks } from '../landmarks.js';
 
-const FADE_IN = 0.28, FADE_OUT = 1.1;
-let veil, phase = 'idle', t = 0, pending = null, said = 0, hooked = false;
-
-addStyle(`#placesVeil { position: fixed; inset: 0; z-index: 3; pointer-events: none; opacity: 0; background: #1d9fc0; }`);
-
-function rebuild(game, kind) {
-  const { field, terrain, sub } = game;
-  if (!field.setProfile(kind)) return false;
-  terrain.reset();
-  terrain.update(sub.pos.x, sub.pos.z, 99);
-  // keep the sub safe: never inside the new seabed, never above its ceiling
-  const gh = field.heightAt(sub.pos.x, sub.pos.z) + sub.radius + 2.6;
-  if (sub.pos.y < gh) { sub.pos.y = gh; sub.vel.y = Math.max(0, sub.vel.y); }
-  if (sub.pos.y > sub.ceil - 0.5) sub.pos.y = sub.ceil - 0.5;
-  return true;
-}
+let said = 0, hooked = false;
 
 const DEFAULT_VANTAGE = {
   bigreef: { dist: 0.55, up: 16 }, vent: { dist: 26, up: 7 }, magma: { dist: 18, up: 6 }, volcano: { dist: 0.7, up: 18 },
@@ -56,22 +40,16 @@ export default {
   name: 'places',
   init(game) {
     let step = 0; const warm = () => { if (warmLandmarks(step++)) setTimeout(warm, 700); }; setTimeout(warm, 1500);
-    veil = document.createElement('div'); veil.id = 'placesVeil'; document.body.appendChild(veil);
+    // a swap never changes the ground around the player: finish the loaded chunk window under the outgoing profile, then only ground nobody has
+    // seen yet follows the new sub (regions.js); no rebuild, no fade
     game.bus.on('swap', ({ id }) => {
-      if (id === game.field.profile) return;
-      pending = id; phase = 'in'; t = 0;
-      veil.style.background = '#' + game.scene.fog.color.getHexString();
+      const { field, terrain, sub } = game;
+      terrain.update(sub.pos.x, sub.pos.z, 99);
+      field.setProfile(id, sub.pos.x, sub.pos.z);
     });
   },
   update(dt, game) {
     if (!hooked) { hooked = true; install(game); }
-    if (phase === 'in') {
-      t += dt; veil.style.opacity = String(Math.min(1, t / FADE_IN));
-      if (t >= FADE_IN) { rebuild(game, pending); phase = 'out'; t = 0; }
-    } else if (phase === 'out') {
-      t += dt; veil.style.opacity = String(Math.max(0, 1 - t / FADE_OUT));
-      if (t >= FADE_OUT) { phase = 'idle'; veil.style.opacity = '0'; }
-    }
     // live lava: a gentle, forgiving heat tick, readable by the red glow
     const { sub, terrain } = game;
     const k = terrain.heatAt(sub.pos);

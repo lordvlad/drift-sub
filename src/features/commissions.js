@@ -1,22 +1,32 @@
 /**
- * Commissions board: three rotating photo requests (aquarium / magazine / research station).
- * A snapshot that satisfies one is flagged `rec.commission = id` and carries `rec.bonus` (pearls); the bonus is paid by
- * AlbumUI.sell() when THAT snapshot is sold (never shown as a price before). Done / expired commissions rotate out.
- * State persists in localStorage 'drift-commissions'. See commission-gen.js for the generator and the matching rules.
+ * Commissions board: photo requests (aquarium / magazine / research station) that arrive while you dive.
+ * You start with none; one new request arrives for every 5 minutes of real dive time (panels open do not count), up to SLOTS open at a time.
+ * The accumulated time persists, so it continues across sessions. A snapshot that satisfies a request is flagged `rec.commission = id` and carries
+ * `rec.bonus`: an ABSOLUTE pearl bonus fixed by the request's difficulty (see commission-gen.js `pay`), paid by AlbumUI.sell() when THAT snapshot is
+ * sold (never shown as a price before). A request never expires; "Not now" and finished ones free their slot, and the timer starts again.
+ * State persists in localStorage 'drift-commissions' (older saves keep their open requests). See commission-gen.js for the generator and the matching rules.
  */
 import { addPanel, addTool, registerIcons } from '../ui.js';
 import { mountPanel } from '../ui/index.js';
 import { bus } from '../bus.js';
-import { generate, matches, SLOTS, LIFETIME, commissionText } from './commission-gen.js';
+import { t } from '../i18n.js';
+import { generate, matches, SLOTS, commissionTitle } from './commission-gen.js';
 import { Commissions } from './commissions-view.jsx';
 
 const KEY = 'drift-commissions';
+/** seconds of dive time between two new requests */
+export const EVERY = 300;
 
-let st = { slots: [], once: [], recent: [] };
-try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && Array.isArray(j.slots)) st = { slots: j.slots.slice(0, SLOTS), once: j.once || [], recent: j.recent || [] }; } catch {}
+let st = { slots: [], recent: [], acc: 0 };
+try {
+  const j = JSON.parse(localStorage.getItem(KEY) || 'null');
+  if (j && Array.isArray(j.slots)) st = { slots: j.slots.filter(Boolean).slice(0, SLOTS), recent: Array.isArray(j.recent) ? j.recent.slice(-12) : [], acc: +j.acc || 0 };
+} catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 
 registerIcons({ clipboard: 'M9 4h6v3H9z M7 5.5H5.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1H17 M8 12h8 M8 16h5' });
+
+const started = () => document.getElementById('intro')?.classList.contains('gone');
 
 export default {
   name: 'commissions',
@@ -25,32 +35,43 @@ export default {
     const panel = addPanel('commissionsPanel', 'Commissions');
     /** any change of the list; the open panel (commissions-view.jsx, useBus('commissions')) re-renders from it */
     const changed = () => bus.emit('commissions');
-    const refill = () => {
-      const now = Date.now();
-      st.slots = st.slots.map((c) => (c && c.status === 'open' && c.exp < now ? null : c));
-      for (let i = 0; i < SLOTS; i++) if (!st.slots[i]) {
-        const have = st.slots.filter(Boolean);
-        st.slots[i] = generate(game, have, { once: st.once, recent: st.recent });
+    /** a panel (album, encyclopedia, submarine, commissions ...) is open: that is not dive time */
+    const busy = () => game.album.isOpen || game.encyclopedia.isOpen || !!document.querySelector('.fpanel:not([hidden]), #donate:not([hidden]), #submarinePanel:not([hidden])');
+    /** one new request, announced; null when the generator found nothing that fits */
+    const addOne = () => {
+      const c = generate(game, st.slots, { recent: st.recent });
+      if (!c) return null;
+      st.slots.push(c); st.recent = [...st.recent, c.kind, c.var].filter(Boolean).slice(-12); save();
+      game.toast(t("There's a new request: {title}", { title: commissionTitle(c) }));
+      changed();
+      return c;
+    };
+    let unsaved = 0;
+    /** `seconds` of dive time pass (the game loop feeds it; also a debug hook): every EVERY seconds a new request while a slot is free */
+    const tick = (seconds) => {
+      if (st.slots.length >= SLOTS) { if (st.acc) { st.acc = 0; save(); } return; }   // the clock only runs while there is room
+      st.acc += seconds; unsaved += seconds;
+      for (let i = 0; i < SLOTS && st.acc >= EVERY && st.slots.length < SLOTS; i++) {
+        st.acc -= EVERY;
+        if (!addOne()) { st.acc = EVERY - 30; break; }   // nothing fits right now (e.g. no landmark in reach): look again in half a minute
       }
-      st.slots = st.slots.filter(Boolean); save();
+      if (st.slots.length >= SLOTS) st.acc = 0;
+      if (unsaved >= 10) { unsaved = 0; save(); }
     };
-    /** "Not now": swap this request for a new one */
-    const decline = (i) => {
-      const others = st.slots.filter((c, k) => c && k !== i);
-      st.slots[i] = generate(game, others, { once: st.once, recent: st.recent }) || null; refill(); changed();
-    };
+    /** "Not now": the request goes away; the next one arrives with the clock */
+    const decline = (i) => { st.slots.splice(i, 1); save(); changed(); };
     /** A fulfilled commission whose snapshot is gone (deleted instead of sold) is offered again. */
     const validate = async () => {
       const ids = new Set((await store.list()).map((r) => r.id)); let ch = false;
-      for (const c of st.slots) if (c.status === 'done' && !ids.has(c.rec)) { c.status = 'open'; delete c.rec; c.exp = Date.now() + LIFETIME / 3; ch = true; }
+      for (const c of st.slots) if (c.status === 'done' && !ids.has(c.rec)) { c.status = 'open'; delete c.rec; ch = true; }
       if (ch) save();
       return ch;
     };
     const onSnapshot = ({ rec, shot }) => {
-      const sh = shot || rec.shot, now = Date.now();
+      const sh = shot || rec.shot;
       if (!sh || rec.commission) return null;
       let best = null;
-      for (const c of st.slots) if (c.status === 'open' && c.exp >= now && matches(c.rule, sh) && (!best || c.reward > best.reward)) best = c;
+      for (const c of st.slots) if (c.status === 'open' && matches(c.rule, sh) && (!best || c.reward > best.reward)) best = c;
       if (!best) return null;
       best.status = 'done'; best.rec = rec.id; rec.commission = best.id; rec.bonus = best.reward; save();
       store.update(rec).catch(() => {});
@@ -62,16 +83,17 @@ export default {
       if (!rec || !rec.commission) return;
       const i = st.slots.findIndex((c) => c && c.id === rec.commission && c.status === 'done');
       if (i < 0) return;
-      const c = st.slots[i]; if (c.once && !st.once.includes(c.once)) st.once.push(c.once);
-      st.recent = [...st.recent, c.kind].slice(-5); st.slots.splice(i, 1); refill(); changed();
+      st.slots.splice(i, 1); save(); changed();
     };
     bus.on('snapshot', onSnapshot); bus.on('sold', onSold);
-    panel.onOpen = () => { refill(); validate().then((ch) => { if (ch) changed(); }); };
-    const api = { get state() { return st; }, refill, render: changed, onSnapshot, onSold, validate, decline, panel };
+    panel.onOpen = () => { validate().then((ch) => { if (ch) changed(); }); };
+    const api = { get state() { return st; }, tick, update(dt) { if (started() && !busy()) tick(Math.min(dt, 1)); }, render: changed, onSnapshot, onSold, validate, decline, panel };
     mountPanel(panel, Commissions, { api });
     addTool('commBtn', 'clipboard', 'Commissions', () => panel.open());
-    refill(); store.ready.then(validate);
-    game.album.commissionTitle = (rec) => { const c = st.slots.find((x) => x && x.id === rec.commission); return c ? commissionText(c) : ''; };
+    store.ready.then(validate);
+    addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+    game.album.commissionTitle = (rec) => { const c = st.slots.find((x) => x && x.id === rec.commission); return c ? commissionTitle(c) : ''; };
     game.commissions = api;
   },
+  update(dt, game) { if (game.commissions) game.commissions.update(dt); },
 };

@@ -1,6 +1,7 @@
 import './locales/de/index.js';   // German dictionaries: must be registered before any module builds its text
 import * as THREE from 'three';
 import { createField } from './world.js';
+import { persistRegions } from './regions-store.js';
 import { buildDecorTemplates } from './models/flora.js';
 import { Terrain, CS } from './terrain.js';
 import { makeTerrainMaterial, makeDecorMaterial, shared } from './materials.js';
@@ -81,7 +82,8 @@ const field = createField(seed);
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());
 const fleet = new Fleet();
-field.setProfile(fleet.active);   // the world is shaped for the active submarine kind (see biomes.js; swaps handled in features/places.js)
+if (params.has('seed')) persistRegions(field, seed);   // a fixed seed is a world that can be visited again: its regions keep the profile that made them (regions.js; a random seed is a new world every load, nothing to keep)
+field.setProfile(fleet.active);   // ground nobody has seen yet is shaped for the active submarine kind (see biomes.js; swaps handled in features/places.js)
 const models = {};   // one 3D model per sub, built on first use; only the active one is in the scene
 const modelOf = (id) => models[id] ||= createSubModel(id);
 let subModel = modelOf(fleet.active); scene.add(subModel.group);

@@ -1,5 +1,8 @@
 import { createNoise } from './noise.js';
-import { createBiomes, PROFILES, PROFILE_IDS } from './biomes.js';
+import { createBiomes, PROFILES, PROFILE_IDS, CELL } from './biomes.js';
+import { createRegions } from './regions.js';
+
+const BY_ID = []; for (const p of Object.values(PROFILES)) BY_ID[p.id] = p;
 
 const sstep = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -7,8 +10,9 @@ const sstep = (a, b, x) => {
 };
 
 /**
- * Pure, deterministic seabed field: everything is a function of (seed, profile, x, z). Nothing is stored.
- * The profile (the active submarine kind) steers the terrain character and which places (landmarks) occur; see biomes.js.
+ * Pure, deterministic seabed field: everything is a function of (seed, the profile of each region, x, z). The only stored state is the small table
+ * of regions (regions.js): the active submarine kind (profile) steers the terrain character and which places (landmarks) occur in ground generated
+ * from now on, while ground that was already generated keeps its profile; see biomes.js.
  */
 export function createField(seed) {
   const n1 = createNoise(seed), n2 = createNoise(seed + 101), n3 = createNoise(seed + 202), n4 = createNoise(seed + 303), n5 = createNoise(seed + 404);
@@ -17,30 +21,43 @@ export function createField(seed) {
     for (let i = 0; i < oct; i++) { s += n(x * f, y * f) * a; m += a; a *= 0.5; f *= 2.03; }
     return s / m;
   };
-  let P = PROFILES.lemon;
-  const reefRaw = (x, z) => sstep(0.3 - P.reef, 0.6 - P.reef, n4(x * 0.003 + 700, z * 0.003 - 200));
-  const rockRaw = (x, z) => sstep(0.3 - P.rock, 0.7 - P.rock, n3(x * 0.0045 - 300, z * 0.0045 + 120));
-  // heightAt / rockAt / reefAt / biomeAt at the same point (terrain vertices, biomeAt) share one noise evaluation each: one-entry memos, dropped on a profile change
+  const R = createRegions(BY_ID, (x, z) => n5(x * 0.0061 + 13, z * 0.0061 - 5));   // which profile made each 256 m cell (regions.js)
+  const reefRawP = (P, x, z) => sstep(0.3 - P.reef, 0.6 - P.reef, n4(x * 0.003 + 700, z * 0.003 - 200));
+  const rockRawP = (P, x, z) => sstep(0.3 - P.rock, 0.7 - P.rock, n3(x * 0.0045 - 300, z * 0.0045 + 120));
+  /** a per-cell quantity of the base seabed: the profile's own value, or the weighted mix over a profile border (R.at fills R.ids / R.ws) */
+  const mix = (raw, x, z) => {
+    const P = R.at(x, z);
+    if (P) return raw(P, x, z);
+    let v = 0; for (let i = 0; i < R.n; i++) v += R.ws[i] * raw(BY_ID[R.ids[i]], x, z);
+    return v;
+  };
+  // heightAt / rockAt / reefAt / biomeAt at the same point (terrain vertices, biomeAt) share one noise evaluation each: one-entry memos
   let rkX = NaN, rkZ = NaN, rkV = 0, rfX = NaN, rfZ = NaN, rfV = 0;
-  const rockBase = (x, z) => { if (x === rkX && z === rkZ) return rkV; const v = rockRaw(x, z); rkX = x; rkZ = z; rkV = v; return v; };
-  const reefBase = (x, z) => { if (x === rfX && z === rfZ) return rfV; const v = reefRaw(x, z); rfX = x; rfZ = z; rfV = v; return v; };
+  const rockBase = (x, z) => { if (x === rkX && z === rkZ) return rkV; const v = mix(rockRawP, x, z); rkX = x; rkZ = z; rkV = v; return v; };
+  const reefBase = (x, z) => { if (x === rfX && z === rfZ) return rfV; const v = mix(reefRawP, x, z); rfX = x; rfZ = z; rfV = v; return v; };
   const weedAt = (x, z) => sstep(0.1, 0.5, n2(x * 0.0065 + 31, z * 0.0065 + 8));
-  /** seabed without any landmark shaping */
-  function heightBase(x, z) {
+  /** seabed of one profile without any landmark shaping; rm / reef are that profile's own rock and reef weights at (x, z) */
+  function heightP(P, x, z, rm, reef) {
     let h = -64 + P.bias + fbm(n1, x * 0.0021, z * 0.0021, 3) * 44 * P.amp;
     if (P.shelf) h += P.shelf * 11 * Math.tanh(n5(x * 0.0017 + 40, z * 0.0017 - 90) * 3);   // long gentle shelves
     h += fbm(n2, x * 0.011, z * 0.011, 3) * 5 * P.detail;
-    const rm = rockBase(x, z);
     if (rm !== 0) {   // (a zero factor adds exactly 0: the ridge noise is not needed)
       const ridge = 1 - Math.abs(n3(x * 0.0105 + 9, z * 0.0105 - 4));
       h += rm * (ridge * ridge * ridge * 18 * (0.4 + 0.6 * P.detail) - 3);
     }
-    const reef = reefBase(x, z);
     if (reef !== 0) h += reef * 0.7 * (-23 + fbm(n4, x * 0.03, z * 0.03, 2) * 3 - h);
     h += n1(x * 0.09, z * 0.07) * 0.22 * (1 - rm * 0.7);
     return Math.min(h, -6);
   }
-  const B = createBiomes(seed, { height: heightBase, rock: rockBase, reef: reefBase, n: { n1, n2, n3, n4, n5 } });
+  /** seabed without any landmark shaping: the cell's profile, or the weighted mix of the profiles within the border band */
+  function heightBase(x, z) {
+    const P = R.at(x, z);
+    if (P) return heightP(P, x, z, rockBase(x, z), reefBase(x, z));
+    let h = 0;
+    for (let i = 0; i < R.n; i++) { const Q = BY_ID[R.ids[i]]; h += R.ws[i] * heightP(Q, x, z, rockRawP(Q, x, z), reefRawP(Q, x, z)); }   // (no R.at inside: the weights stay valid)
+    return h;
+  }
+  const B = createBiomes(seed, { height: heightBase, rock: rockBase, reef: reefBase, n: { n1, n2, n3, n4, n5 }, regions: R });
   const heightAt = (x, z) => Math.min(B.height(x, z, heightBase(x, z)), -6);
   const rockAt = (x, z) => B.rock(x, z, rockBase(x, z));
   const reefAt = (x, z) => B.reef(x, z, reefBase(x, z));
@@ -71,9 +88,32 @@ export function createField(seed) {
     heightAt, normalAt, reefAt, rockAt, weedAt, reefBase, clearAt: (x, z) => B.clear(x, z), noise: n1, biomeAt, seed,
     /** seagrass meadow density 0..1 at (x, z) (0 outside every 'meadow' place; patchy inside) */
     meadowAt: (x, z) => B.meadowAt(x, z),
-    get profile() { return P.name; },
-    /** switch to a submarine kind's world; returns true if it changed (callers rebuild nearby terrain) */
-    setProfile(kind) { const ch = B.setProfile(kind); P = B.profile; rkX = rkZ = rfX = rfZ = NaN; return ch; },
+    /** the profile new ground is made with (the active submarine kind) */
+    get profile() { return R.active.name; },
+    /** name of the profile that shaped the ground at (x, z) (the strongest one inside a border band) */
+    profileAt(x, z) {
+      const P = R.at(x, z);
+      if (P) return P.name;
+      let k = 0; for (let i = 1; i < R.n; i++) if (R.ws[i] > R.ws[k]) k = i;
+      return BY_ID[R.ids[k]].name;
+    },
+    /**
+     * Switch the profile used for ground nobody has looked at yet; returns true if it changed. Ground already generated or seen keeps the profile
+     * that made it (regions.js), so nothing around the player changes. With (px, pz): first settle everything the loaded chunk window around that
+     * point needs (landmark lists of its cells, their neighbours and blend bands) under the outgoing profile.
+     */
+    setProfile(kind, px, pz) {
+      const np = PROFILES[kind] || PROFILES.lemon;
+      if (np === R.active) return false;
+      if (px !== undefined) {
+        const cx = Math.floor(px / CELL), cz = Math.floor(pz / CELL);
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) B.near((cx + dx + 0.5) * CELL, (cz + dz + 0.5) * CELL);
+      }
+      R.active = np;
+      return true;
+    },
+    /** which submarine kind made which 256 m cell (persisted per seed by regions-store.js) */
+    regions: R,
     profiles: PROFILE_IDS,
     /** deterministic landmarks whose disc (radius r) intersects the disc around (x,z): [{ type, id, x, y, z, r, f }] */
     featuresNear(x, z, radius) { return B.featuresNear(x, z, radius, field); },

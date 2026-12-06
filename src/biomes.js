@@ -1,10 +1,12 @@
 /**
  * Places: deterministic landmark features (big reefs, hydrothermal vents, magma rifts, volcanoes, caves, arches,
  * canyons, wrecks, rock gardens, trenches, drop-offs, seamount ridges) on a 256 m cell grid.
- * Everything is a pure function of (seed, profile, x, z); only a small bounded cache of cells is kept.
+ * Everything is a pure function of (seed, region profiles, x, z); only a small bounded cache of cells is kept.
  *
- * The profile is the active submarine kind ('lemon' | 'manta' | 'barracuda' | 'squid'). It tilts the odds of every
- * kind of place and the base terrain character, but never zeroes anything: all places can occur for every sub.
+ * A profile is a submarine kind ('lemon' | 'manta' | 'barracuda' | 'squid'). It tilts the odds of every kind of place and the base
+ * terrain character, but never zeroes anything: all places can occur for every sub. Each 256 m cell is made with the profile recorded for
+ * it in regions.js (the sub that was active when the ground was first generated), so a swap never changes ground that already exists;
+ * features that span cells (canyons, trenches, run canyons) belong to their origin cell's profile.
  */
 import { mulberry32, hash2 } from './noise.js';
 import { ROCK_RATES, createRockPlaces } from './biomes-rock.js';
@@ -90,7 +92,8 @@ function lineDist(L, x, z) {
  */
 export function createBiomes(seed, base) {
   const N = base.n;
-  let P = PROFILES.lemon;
+  const RG = base.regions;   // which profile made each cell (regions.js)
+  let P = PROFILES.lemon;    // the profile of the cell whose places are being made right now (set by rawFeatures / wreckCands, restored after)
   const cells = new Map();
   // near() lists: two generations of NEAR_GEN cells (the current one, the previous one), so up to 2 * NEAR_GEN cells stay cached and a spread-out
   // set of callers (animals all over the map) does not thrash a single small cache
@@ -148,9 +151,12 @@ export function createBiomes(seed, base) {
     let l = wreckCache.get(key);
     if (l) return l;
     l = [];
-    const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2);
-    const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
-    if (rng() < p) { const f = oriented(rng, ix, iz, 'wreck'); if (f) l.push(f.x, f.z, f.R); }
+    const saved = P; P = RG.cell(ix, iz);
+    try {
+      const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2);
+      const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
+      if (rng() < p) { const f = oriented(rng, ix, iz, 'wreck'); if (f) l.push(f.x, f.z, f.R); }
+    } finally { P = saved; }
     if (wreckCache.size > 2000) wreckCache.clear();
     wreckCache.set(key, l);
     return l;
@@ -412,17 +418,20 @@ export function createBiomes(seed, base) {
     let list = rawCells.get(key);
     if (list) return list;
     list = [];
-    for (let ti = 0; ti < TYPE_IDS.length; ti++) {
-      const type = TYPE_IDS[ti], p = Math.min(0.9, RATES[type][P.id] * CELL_KM2), pe = type === 'canyon' ? P.runExtra || 0 : 0;
-      const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
-      const v = rng();
-      if (v >= p + pe) continue;
-      const f = MAKE[type](rng, ix, iz, v >= p);   // v in [p, p + pe): a run-only candidate (no ordinary canyon is made there)
-      if (!f) continue;
-      f.type = type; f.id = hash2(ix + ti * 1000, iz, seed ^ (P.id * 7919 + ti)); f.seed = hash2(ix, iz + ti * 77, seed + P.id);
-      if (!isLine[type]) { let clash = false; for (const g of list) if (!isLine[g.type] && Math.hypot(g.x - f.x, g.z - f.z) < (g.r + f.r) * 0.9 + 8) { clash = true; break; } if (clash) continue; }
-      list.push(f);
-    }
+    const saved = P; P = RG.cell(ix, iz);   // everything a cell makes (and every contour walk it starts) follows the cell's own profile
+    try {
+      for (let ti = 0; ti < TYPE_IDS.length; ti++) {
+        const type = TYPE_IDS[ti], p = Math.min(0.9, RATES[type][P.id] * CELL_KM2), pe = type === 'canyon' ? P.runExtra || 0 : 0;
+        const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
+        const v = rng();
+        if (v >= p + pe) continue;
+        const f = MAKE[type](rng, ix, iz, v >= p);   // v in [p, p + pe): a run-only candidate (no ordinary canyon is made there)
+        if (!f) continue;
+        f.type = type; f.id = hash2(ix + ti * 1000, iz, seed ^ (P.id * 7919 + ti)); f.seed = hash2(ix, iz + ti * 77, seed + P.id);
+        if (!isLine[type]) { let clash = false; for (const g of list) if (!isLine[g.type] && Math.hypot(g.x - f.x, g.z - f.z) < (g.r + f.r) * 0.9 + 8) { clash = true; break; } if (clash) continue; }
+        list.push(f);
+      }
+    } finally { P = saved; }
     if (rawCells.size > 2000) rawCells.clear();
     rawCells.set(key, list);
     return list;
@@ -814,13 +823,6 @@ export function createBiomes(seed, base) {
   }
 
   return {
-    get profile() { return P; },
-    setProfile(kind) {
-      const np = PROFILES[kind] || PROFILES.lemon;
-      if (np === P) return false;
-      P = np; cells.clear(); rawCells.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY;
-      return true;
-    },
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
     resetCells() { cells.clear(); rawCells.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; },
     near, cellFeatures,
