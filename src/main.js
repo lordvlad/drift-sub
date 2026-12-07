@@ -32,9 +32,10 @@ import './groups/pelagic.js';   // open-ocean and cave / wreck species (register
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-// version shown quietly at the bottom of the title screen: the release tag in CI builds (PUBLIC_VERSION, inlined by `bun build --env=PUBLIC_*`), else package.json
+// version shown quietly at the bottom of the title screen: PUBLIC_VERSION (inlined by `bun build --env=PUBLIC_*`): the release tag in Play builds, else `git describe --tags` (the tag when the build is right on it, otherwise tag-N-g<hash>); package.json as a last resort
 import pkg from '../package.json';
-const APP_VERSION = (typeof process !== 'undefined' && process.env && process.env.PUBLIC_VERSION) || pkg.version;
+let APP_VERSION = pkg.version;
+try { APP_VERSION = process.env.PUBLIC_VERSION || APP_VERSION; } catch { /* not inlined: no `process` in the browser */ }   // a typeof-process guard would be false in the browser and hide the inlined value
 $('introVer').textContent = 'v' + APP_VERSION.replace(/^v/, '');
 
 // ---------- display cutout / notch ----------

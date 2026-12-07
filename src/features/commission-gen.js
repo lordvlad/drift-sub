@@ -1,14 +1,13 @@
 /**
  * Commission generation + matching (pure functions; no DOM). A commission is plain JSON:
  *   { id, kind (template key), var (variant: species id / landmark type, for variety), client, flavor, text (English long description),
- *     spec (long text spec), tspec (short title spec), reward (ABSOLUTE pearls, paid on top of the price when the matching snapshot is sold),
+ *     spec (long text spec), tspec (short title spec), bonus (RELATIVE: fraction of the sold price paid on top when the matching snapshot is sold, 0.3 .. 1.5),
  *     rule (see `matches`), created, status: 'open' | 'done', rec? (album record id once fulfilled) }
  * Commissions are composed from the live game: discovered species, landmarks near the player (field.featuresNear), the active sub's depth reach
  * and gear (lamp, strobe, zoom lens). Every one is achievable with what the active sub can reach and carry.
  * Rules are checked against the Photo-shot descriptor of a snapshot (`rec.shot`); missing fields never throw.
  */
 import { BESTIARY, FISH, SQUID } from '../species.js';
-import { fillCurve } from '../photo.js';
 import { t, nameOf } from '../i18n.js';
 
 export const CLIENTS = {
@@ -89,8 +88,7 @@ const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
 const wpick = (items, w) => { const tot = items.reduce((s, x) => s + w(x), 0); let r = Math.random() * tot; for (const x of items) { r -= w(x); if (r <= 0) return x; } return items[items.length - 1]; };
 
 /**
- * Landmark kinds that can be requested: [description, short title, pearls a typical good picture of it earns].
- * photo.js LANDMARK_VALUE (3.4 pearls x value x fill x composition x light) priced a well-framed shot at roughly 15 + 3 x value, with its backdrop bonus.
+ * Landmark kinds that can be requested: [description, short title]; LM_VALUE (how special the kind is, like photo.js LANDMARK_VALUE) feeds the difficulty.
  */
 const LM_VALUE = { vent: 6, magma: 7, volcano: 12, wreck: 4, arch: 4, cave: 4, trench: 6, bigreef: 4, canyon: 4, garden: 3, seamount: 4, dropoff: 3 };
 const LM_TEXT = {
@@ -111,7 +109,6 @@ const LM_TEXT = {
 const LM_DEPTH = { arch: 5, bigreef: 5, wreck: 15, cave: 20, vent: 30, magma: 30, volcano: 25, trench: 60, garden: 15, canyon: 25, seamount: 30, dropoff: 30 };
 const HABITAT_SPECIAL = new Set(['vent', 'magma', 'volcano', 'cave', 'trench', 'wreck']);
 const PRED = new Set(['blacktip', 'greyreef', 'tiger', 'orca', 'giantsquid']);
-const FISH_IDS = new Set(FISH.map((s) => s.id));
 const PREY = new Set([...FISH, ...SQUID].map((s) => s.id));
 const spotOk = (s, min = 0.03) => (s.frac || 0) >= min;
 
@@ -223,20 +220,24 @@ const accessible = (ctx) => BESTIARY.filter((s) => s.min + 2 <= ctx.maxDepth && 
 const spW = (ctx, s) => (s.rare ? (0.3 + ctx.g) * (ctx.found[s.id] ? 1 : 0.25) : 1) * (ctx.found[s.id] ? 2 : 1) * (s.weight || 1) ** 0.3;   // a rare animal nobody has seen yet is rarely asked for
 const when = [['evening', 'at dusk'], ['dawn', 'at dawn'], ['morning', 'in the morning light']];
 const article = (name) => (/^[aeiou]/i.test(name) ? 'An' : 'A');
-const PRICE = 3.4;   // photo.js PRICE: pearls for a rarity-1 subject filling the frame
-
-/** pearls a good picture of this species at this fill earns (photo.js: value x kind x PRICE x fill x composition ~0.8, plus a little for the seascape) */
-const typical = (sp, frac) => 6 + (sp.value || 5) * (FISH_IDS.has(sp.id) ? 1.5 : 1) * PRICE * fillCurve(frac) * 0.8;
 /** 0..1: how rare / valuable a species is (log of its value: tang 5 -> .26, shark 70 -> .68, humpback 400 -> .96) */
 const rarity = (sp) => clamp(Math.log10(sp.value || 5) / 2.7, 0, 1) * 0.8 + (sp.rare ? 0.2 : 0);
 /**
- * The reward is an ABSOLUTE bonus: the typical price of a good picture of the subject x (1 + 2 x difficulty), i.e. one to three good snapshots.
- * Difficulty d (0..1) comes from the rarity of the species, the depth and the special conditions of the request.
+ * The reward is RELATIVE: a bonus fraction of the price the matching snapshot sells for (so the best shot of a burst earns the most), +30 % (easy) .. +150 % (hard / rare)
+ * in steps of 5 %. Difficulty d (0..1) comes from the rarity of the species, the depth and the special conditions of the request.
  */
-const pay = (base, d) => clamp(r5(base * (1 + 2 * clamp(d, 0, 1))), 20, 2500);
+const pay = (d) => Math.round((0.3 + 1.2 * clamp(d, 0, 1)) * 20) / 20;
+/** typical difficulty per template: requests saved while the reward was an absolute pearl amount carry no difficulty, so they get the bonus of their kind */
+const KIND_D = { portrait: 0.45, closeup: 0.5, duo: 0.3, pair: 0.45, school: 0.45, rareDeep: 0.6, deep: 0.55, landmark: 0.5, calf: 0.6, pod: 0.6, hunt: 0.55, glow: 0.5, scenic: 0.3, lamp: 0.45, strobe: 0.55, zoom: 0.35 };
+/** a saved commission in the current shape: an absolute `reward` (pearls, e89faa2) becomes a relative `bonus` from the difficulty of its kind */
+export function migrate(c) {
+  if (!(c.bonus > 0)) c.bonus = pay(c.kind === 'school' && c.rule && c.rule.school ? c.rule.school / 90 : KIND_D[c.kind] ?? 0.5);
+  delete c.reward;
+  return c;
+}
 
 /**
- * Templates: each returns { spec, text, tspec, rule, base (typical price of a good picture of it), d (difficulty 0..1), clients, flav (FLAVOR key), var } or null.
+ * Templates: each returns { spec, text, tspec, rule, d (difficulty 0..1), clients, flav (FLAVOR key), var } or null.
  * Titles and descriptions of every template are translation keys (see locales/de/game.js).
  */
 const TEMPLATES = {
@@ -252,21 +253,21 @@ const TEMPLATES = {
     if (ph) p.phase = ph;
     const spec = { key: ph ? '{art} {species} {phase}, filling {frac} of the frame' : '{art} {species}, filling {frac} of the frame', p, sp: { species: sp.id }, tr: ph ? ['phase', 'frac'] : ['frac'] };
     const tspec = ph ? { key: '{species} {phase}', p: { species: sp.name, phase: ph }, sp: { species: sp.id }, tr: ['phase'] } : { key: '{species} portrait', p: { species: sp.name }, sp: { species: sp.id } };
-    return { spec, tspec, rule, base: typical(sp, frac), d: 0.1 + 0.55 * rarity(sp) + 0.2 * clamp(sp.min / ctx.maxDepth, 0, 1) + (rule.phases ? 0.15 : 0), clients: ['aquarium', 'magazine'], flav: 'portrait', var: sp.id };
+    return { spec, tspec, rule, d: 0.1 + 0.55 * rarity(sp) + 0.2 * clamp(sp.min / ctx.maxDepth, 0, 1) + (rule.phases ? 0.15 : 0), clients: ['aquarium', 'magazine'], flav: 'portrait', var: sp.id };
   } },
   closeup: { w: 1.3, make(ctx) {
     const sp = wpick(accessible(ctx).filter((s) => !(s.len && s.len[0] > 6) && (!s.rare || ctx.found[s.id])), (s) => spW(ctx, s));
     if (!sp) return null;
     const rule = { sp: sp.id, minFrac: 0.5, sharp: true };
     return { spec: { key: '{species}: a close portrait, filling half of the frame', p: { species: sp.name }, sp: { species: sp.id } }, tspec: { key: '{species} up close', p: { species: sp.name }, sp: { species: sp.id } },
-      rule, base: typical(sp, 0.5), d: 0.3 + 0.4 * rarity(sp), clients: ['aquarium', 'magazine'], flav: 'closeup', var: sp.id };
+      rule, d: 0.3 + 0.4 * rarity(sp), clients: ['aquarium', 'magazine'], flav: 'closeup', var: sp.id };
   } },
   duo: { w: 1.3, make(ctx) {
     const reef = ctx.near ? !!ctx.near.bigreef : false;
     const n = ctx.g > 0.5 && Math.random() < 0.5 ? 3 : 2;
     const rule = { species: n }; let key = n === 2 ? 'Two species in one frame' : 'Three species in one frame', title = n === 2 ? 'Two of a kind' : 'Three in one frame';
     if (reef && Math.random() < 0.7) { rule.lm = ['bigreef']; key += ' at the big reef'; title = n === 2 ? 'Reef company' : 'Reef crowd'; }
-    return { text: key, tspec: { key: title, p: {} }, rule, base: 25 + 20 * n, d: 0.2 + 0.2 * (n - 2) + (rule.lm ? 0.2 : 0), clients: ['magazine', 'aquarium'], flav: 'duo', var: key };
+    return { text: key, tspec: { key: title, p: {} }, rule, d: 0.2 + 0.2 * (n - 2) + (rule.lm ? 0.2 : 0), clients: ['magazine', 'aquarium'], flav: 'duo', var: key };
   } },
   pair: { w: 1.5, make(ctx) {
     const pool = accessible(ctx).filter((s) => (s.habitat === 'reef' || s.habitat === 'open') && !(s.len && s.len[0] > 6));
@@ -277,27 +278,25 @@ const TEMPLATES = {
     if (!b) return null;
     const [x, y] = a.name < b.name ? [a, b] : [b, a];
     return { spec: { key: '{a} and {b} together in one frame', p: { a: x.name, b: y.name }, sp: { a: x.id, b: y.id } }, tspec: { key: '{a} and {b}', p: { a: x.name, b: y.name }, sp: { a: x.id, b: y.id } },
-      rule: { all: [x.id, y.id], sharp: true }, base: (typical(x, 0.15) + typical(y, 0.15)) * 1.15, d: 0.3 + 0.3 * Math.max(rarity(x), rarity(y)), clients: ['aquarium', 'magazine'], flav: 'pair', var: x.id + '+' + y.id };
+      rule: { all: [x.id, y.id], sharp: true }, d: 0.3 + 0.3 * Math.max(rarity(x), rarity(y)), clients: ['aquarium', 'magazine'], flav: 'pair', var: x.id + '+' + y.id };
   } },
   school: { w: 2, make(ctx) {
     const n = [20, 30, 40, 60][Math.min(3, Math.floor(ctx.g * 3.2 + Math.random() * 1.2))];
-    return { spec: { key: 'A school of at least {n} fish, sharp', p: { n } }, tspec: { key: 'School of {n}', p: { n } }, rule: { school: n, sharp: true }, base: 10 + 0.5 * n, d: n / 90, clients: ['aquarium', 'magazine'], flav: 'school', var: 'school' + n };
+    return { spec: { key: 'A school of at least {n} fish, sharp', p: { n } }, tspec: { key: 'School of {n}', p: { n } }, rule: { school: n, sharp: true }, d: n / 90, clients: ['aquarium', 'magazine'], flav: 'school', var: 'school' + n };
   } },
   rareDeep: { w: 1.4, make(ctx) {
     const rare = BESTIARY.filter((s) => s.rare && s.min + 2 <= ctx.maxDepth && !HABITAT_SPECIAL.has(s.habitat));
     let depth = clamp(r5(ctx.maxDepth * (0.5 + 0.25 * ctx.g)), 20, 70);
     while (depth > 15 && !rare.some((s) => s.max >= depth + 2 && s.min <= depth)) depth -= 5;
     if (depth < 15 || !rare.length) return null;
-    // median pearls of a decently framed picture of a rare animal that lives that deep
-    const here = rare.filter((s) => s.max >= depth + 2 && s.min <= depth).map((s) => typical(s, 0.25)).sort((a, b) => a - b), mid = here[Math.floor(here.length / 2)];
-    if (!here.length) return null;
-    return { spec: { key: 'A rare animal below {depth} m', p: { depth } }, tspec: { key: 'Rare below {depth} m', p: { depth } }, rule: { rare: true, minDepth: depth }, base: mid, d: 0.25 + 0.6 * depth / ctx.maxDepth, clients: ['station'], flav: 'rare', var: 'rare' + depth };
+    if (!rare.some((s) => s.max >= depth + 2 && s.min <= depth)) return null;
+    return { spec: { key: 'A rare animal below {depth} m', p: { depth } }, tspec: { key: 'Rare below {depth} m', p: { depth } }, rule: { rare: true, minDepth: depth }, d: 0.25 + 0.6 * depth / ctx.maxDepth, clients: ['station'], flav: 'rare', var: 'rare' + depth };
   } },
   deep: { w: 1.2, make(ctx) {
     if (ctx.maxDepth < 40) return null;
     const depth = clamp(r5(ctx.maxDepth * (0.55 + 0.25 * Math.random())), 25, ctx.maxDepth - 8);
     if (!BESTIARY.some((s) => s.max >= depth + 2 && s.min <= depth && !HABITAT_SPECIAL.has(s.habitat))) return null;
-    return { spec: { key: 'Any animal below {depth} m, sharp', p: { depth } }, tspec: { key: 'Down to {depth} m', p: { depth } }, rule: { animal: 0.06, minDepth: depth, sharp: true }, base: 25 + depth, d: 0.2 + 0.6 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'deep', var: 'deep' + depth };
+    return { spec: { key: 'Any animal below {depth} m, sharp', p: { depth } }, tspec: { key: 'Down to {depth} m', p: { depth } }, rule: { animal: 0.06, minDepth: depth, sharp: true }, d: 0.2 + 0.6 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'deep', var: 'deep' + depth };
   } },
   landmark: { w: 1.8, make(ctx) {
     let types;
@@ -306,44 +305,44 @@ const TEMPLATES = {
     types = types.filter((k) => LM_TEXT[k]);
     if (!types.length) return null;
     const tp = wpick(types, (k) => (ctx.recent || []).includes('lm:' + k) ? 0.15 : 1), [text, title] = LM_TEXT[tp];
-    return { text, tspec: { key: title, p: {} }, rule: { lm: [tp], sharp: true }, base: 15 + 3 * LM_VALUE[tp], d: 0.25 + 0.5 * LM_VALUE[tp] / 12, clients: ['station', 'magazine'], flav: 'landmark', var: 'lm:' + tp };
+    return { text, tspec: { key: title, p: {} }, rule: { lm: [tp], sharp: true }, d: 0.25 + 0.5 * LM_VALUE[tp] / 12, clients: ['station', 'magazine'], flav: 'landmark', var: 'lm:' + tp };
   } },
   calf: { w: 0.7, make(ctx) {
     const wh = BESTIARY.filter((s) => (s.id === 'humpback' || s.id === 'blue') && s.min + 2 <= ctx.maxDepth);
     if (!wh.length) return null;
-    return { text: 'A whale mother and her calf', tspec: { key: 'Mother and calf', p: {} }, rule: { calf: true }, base: 300, d: 0.6, clients: ['station', 'magazine'], flav: 'whale', var: 'calf' };
+    return { text: 'A whale mother and her calf', tspec: { key: 'Mother and calf', p: {} }, rule: { calf: true }, d: 0.6, clients: ['station', 'magazine'], flav: 'whale', var: 'calf' };
   } },
   pod: { w: 1, make(ctx) {
     const sp = pickOne(BESTIARY.filter((s) => (s.id === 'dolphin' || s.id === 'orca') && s.min + 2 <= ctx.maxDepth));
     if (!sp) return null;
     const n = sp.id === 'dolphin' ? 4 + Math.floor(ctx.g * 3) : 3, dol = sp.id === 'dolphin';
     return { spec: { key: dol ? 'Dolphins: at least {n} together in one frame' : 'Orcas: at least {n} together in one frame', p: { n } }, tspec: { key: dol ? 'Dolphin pod' : 'Orca pod', p: {} }, rule: { pod: { sp: sp.id, n }, sharp: true },
-      base: typical(sp, 0.2) * (1 + 0.5 * Math.log2(n)), d: 0.45 + 0.3 * rarity(sp), clients: ['magazine', 'aquarium'], flav: 'pod', var: sp.id + 'pod' };
+      d: 0.45 + 0.3 * rarity(sp), clients: ['magazine', 'aquarium'], flav: 'pod', var: sp.id + 'pod' };
   } },
-  hunt: { w: 1, make() { return { text: 'A predator and its prey in one frame', tspec: { key: 'Hunter and hunted', p: {} }, rule: { predator: true, sharp: true }, base: 60, d: 0.55, clients: ['aquarium', 'station'], flav: 'hunt', var: 'hunt' }; } },
+  hunt: { w: 1, make() { return { text: 'A predator and its prey in one frame', tspec: { key: 'Hunter and hunted', p: {} }, rule: { predator: true, sharp: true }, d: 0.55, clients: ['aquarium', 'station'], flav: 'hunt', var: 'hunt' }; } },
   glow: { w: 0.9, make(ctx) {
     const sp = BESTIARY.filter((s) => (s.glow || s.biolum) && s.min + 2 <= ctx.maxDepth);
     if (!sp.length) return null;
-    return { text: 'Glowing animals in the dark: lamps off, in the frame', tspec: { key: 'Lights in the dark', p: {} }, rule: { dark: true, glow: 6, sharp: true }, base: 45, d: 0.5, clients: ['station', 'magazine'], flav: 'glow', var: 'glow' };
+    return { text: 'Glowing animals in the dark: lamps off, in the frame', tspec: { key: 'Lights in the dark', p: {} }, rule: { dark: true, glow: 6, sharp: true }, d: 0.5, clients: ['station', 'magazine'], flav: 'glow', var: 'glow' };
   } },
-  scenic: { w: 0.9, make() { return { text: 'Light rays falling over a coral reef', tspec: { key: 'Reef in the rays', p: {} }, rule: { scenic: { coral: 8, rays: 2 } }, base: 40, d: 0.3, clients: ['magazine'], flav: 'scenic', var: 'scenic' }; } },
+  scenic: { w: 0.9, make() { return { text: 'Light rays falling over a coral reef', tspec: { key: 'Reef in the rays', p: {} }, rule: { scenic: { coral: 8, rays: 2 } }, d: 0.3, clients: ['magazine'], flav: 'scenic', var: 'scenic' }; } },
   lamp: { w: 1.1, make(ctx) {
     if (!ctx.gear.lamp) return null;
     const night = Math.random() < 0.5, depth = clamp(r5(ctx.maxDepth * 0.4), 20, 40);
     const rule = night ? { lit: true, phases: ['night'], animal: 0.08, sharp: true } : { lit: true, minDepth: depth, animal: 0.08, sharp: true };
     return night
-      ? { text: 'An animal in your lamplight, at night', tspec: { key: 'Lamplight at night', p: {} }, rule, base: 30, d: 0.35, clients: ['station', 'magazine'], flav: 'lamp', var: 'lampnight' }
-      : { spec: { key: 'An animal in your lamplight below {depth} m', p: { depth } }, tspec: { key: 'Lamplight below {depth} m', p: { depth } }, rule, base: 30 + depth, d: 0.35 + 0.3 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'lamp', var: 'lampdeep' };
+      ? { text: 'An animal in your lamplight, at night', tspec: { key: 'Lamplight at night', p: {} }, rule, d: 0.35, clients: ['station', 'magazine'], flav: 'lamp', var: 'lampnight' }
+      : { spec: { key: 'An animal in your lamplight below {depth} m', p: { depth } }, tspec: { key: 'Lamplight below {depth} m', p: { depth } }, rule, d: 0.35 + 0.3 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'lamp', var: 'lampdeep' };
   } },
   strobe: { w: 1.1, make(ctx) {
     if (!ctx.gear.strobe) return null;
     const depth = clamp(r5(ctx.maxDepth * 0.4), 20, 45);
-    return { spec: { key: 'An animal lit by the strobe below {depth} m', p: { depth } }, tspec: { key: 'Flash below {depth} m', p: { depth } }, rule: { strobe: true, minDepth: depth, animal: 0.1, sharp: true }, base: 35 + depth, d: 0.4 + 0.3 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'strobe', var: 'strobe' };
+    return { spec: { key: 'An animal lit by the strobe below {depth} m', p: { depth } }, tspec: { key: 'Flash below {depth} m', p: { depth } }, rule: { strobe: true, minDepth: depth, animal: 0.1, sharp: true }, d: 0.4 + 0.3 * depth / ctx.maxDepth, clients: ['station', 'magazine'], flav: 'strobe', var: 'strobe' };
   } },
   zoom: { w: 1.1, make(ctx) {
     if (ctx.gear.zoom < 2) return null;
     const z = ctx.gear.zoom >= 4 && Math.random() < 0.5 ? 4 : 2;
-    return { spec: { key: 'An animal photographed with the {z}\u00D7 zoom lens, sharp', p: { z } }, tspec: { key: 'Long lens {z}\u00D7', p: { z } }, rule: { zoom: z, animal: 0.1, sharp: true }, base: 35, d: 0.3 + 0.1 * z / 4, clients: ['station', 'magazine'], flav: 'zoom', var: 'zoom' + z };
+    return { spec: { key: 'An animal photographed with the {z}\u00D7 zoom lens, sharp', p: { z } }, tspec: { key: 'Long lens {z}\u00D7', p: { z } }, rule: { zoom: z, animal: 0.1, sharp: true }, d: 0.3 + 0.1 * z / 4, clients: ['station', 'magazine'], flav: 'zoom', var: 'zoom' + z };
   } },
 };
 
@@ -366,7 +365,7 @@ export function generate(game, have = [], extra = {}) {
     const lines = (FLAVOR[m.flav] || {})[client];
     const flavor = lines && Math.random() < 0.7 ? pickOne(lines) : pickOne(CLIENTS[client].lines);
     return { id: now.toString(36) + Math.random().toString(36).slice(2, 6), kind: key, var: m.var, client, flavor, text, spec: m.spec, tspec: m.tspec, rule: m.rule,
-      reward: pay(m.base, m.d), created: now, status: 'open' };
+      bonus: pay(m.d), created: now, status: 'open' };
   }
   return null;
 }

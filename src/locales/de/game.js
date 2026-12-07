@@ -33,7 +33,9 @@ registerStrings('de', {
   '◎ {n} pearls': '◎ {n} Perlen',
   'Upgrades are fitted to this submarine only; they do not move to another sub.':
     'Aufrüstungen werden nur in dieses U-Boot eingebaut und wandern nicht auf ein anderes.',
-  'Everything on the {sub} costs ×{mult} (consumables too).': 'Auf {sub} kostet alles das {mult}-Fache (auch Verbrauchsmaterial).',
+  'Equipment on the {sub} costs ×{mult} (the repair kit costs the same everywhere).': 'Ausrüstung auf {sub} kostet das {mult}-Fache (das Reparaturset kostet überall gleich viel).',
+  'An upgrade already fitted to another sub costs half.': 'Eine Aufrüstung, die schon auf einem anderen U-Boot verbaut ist, kostet nur die Hälfte.',
+  'Half price: already fitted to {sub}': 'Halber Preis: schon auf der {sub} verbaut',
   'Hull & drive': 'Rumpf & Antrieb',
   'Lights & lenses': 'Licht & Linsen',
   'Instruments': 'Instrumente',
@@ -309,8 +311,9 @@ registerStrings('de', {
   '\u201C{text}\u201D': '\u201E{text}\u201C',
   'Photographed \u2013 sell that snapshot to collect it.': 'Fotografiert \u2013 verkaufe diesen Schnappschuss, um ihn einzulösen.',
   'Not now': 'Jetzt nicht',
-  'Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive while you dive.':
-    'Anfragen für Fotos. Mach ein passendes Bild und verkaufe genau dieses Bild, um den Bonus einzulösen. Keine Eile \u2013 neue Anfragen treffen ein, während du tauchst.',
+  'Requests for photographs. Take a picture that fits, then sell that very picture: the percentage on the card is added to its price, so your best shot earns the most. No hurry \u2013 new requests arrive while you dive.':
+    'Anfragen für Fotos. Mach ein passendes Bild und verkaufe genau dieses Bild: Der Prozentsatz auf der Karte wird auf seinen Preis aufgeschlagen, dein bestes Foto bringt also am meisten. Keine Eile \u2013 neue Anfragen treffen ein, während du tauchst.',
+  '+{n} %': '+{n} %',
   'No requests yet \u2013 they arrive while you dive': 'Noch keine Aufträge \u2013 sie treffen ein, während du tauchst',
   "There's a new request: {title}": 'Es gibt einen neuen Auftrag: {title}',
   // short titles (card heading, sale message)

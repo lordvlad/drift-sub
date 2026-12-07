@@ -178,7 +178,7 @@ export class AlbumUI {
   download(rec) { download(rec); }
   async sell() {
     const rec = this.items[this.cur]; if (!rec) return;
-    const bonus = rec.bonus || 0, v = this.wallet.price(rec) + bonus;   // bonus: commission payment attached to this snapshot (src/features/commissions.js)
+    const price = this.wallet.price(rec), bonus = this.commissionBonus ? this.commissionBonus(rec, price) : 0, v = price + bonus;   // bonus: commission payment, a fraction of this snapshot's price (set by src/features/commissions.js)
     this.wallet.add(v); this.wallet.markSold(rec.key); await this.store.remove(rec.id);
     const next = Math.min(this.cur, this.items.length - 2);
     await this.refresh(); next >= 0 ? this.show(next) : this.closeViewer();

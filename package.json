@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/main.js --outdir dist --minify --target browser --env=PUBLIC_* && cp index.html dist/index.html && cp -r public/. dist/",
+    "build": "PUBLIC_VERSION=${PUBLIC_VERSION:-$(git describe --tags --always 2>/dev/null)} bun build src/main.js --outdir dist --minify --target browser --env=PUBLIC_* && cp index.html dist/index.html && cp -r public/. dist/",
     "dev": "bun run build && bun serve.js",
     "start": "bun serve.js",
     "android": "bun android/build.ts",

@@ -22,12 +22,15 @@ function inView(camera, x, y, z, out) {
 }
 
 const PRICE = 3.4;
+/** pearls every recognised animal is worth on top of its species value (keeps a sardine from being worth ~nothing next to a whale: the spread is ~40x, not ~130x) */
+const FLOOR = 18;
 /** base value of a landmark that fills the frame (rare named wrecks: 12; unlisted rock formations: 4) */
 const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */
-export const fillCurve = (frac) => 1 - Math.exp(-Math.pow(frac / 0.5, 2.2));
+export const fillCurve = (frac, len) => 1 - Math.exp(-Math.pow(frac / (len == null ? 0.5 : clamp(0.25 + 0.04 * len, 0.3, 0.6)), 2.2));
+// the half-credit point depends on body length `len` (m): a small fish earns full credit at ~30% of the frame, a whale needs ~60% (no `len`: 50%)
 
 /** Composition 0..1 of a subject at NDC (x, y): dead centre scores well, rule-of-thirds power points and thirds lines nearly as well, the frame edge poorly. */
 export function composition(x, y) {
@@ -46,25 +49,25 @@ export function scorePhoto(ctx) {
   camera.updateMatrixWorld(true);
   const cp = camera.position, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
   const seen = new Map();
-  const see = (sp, kind, len, x, y, z, maxDist, minFrac) => {
+  const see = (sp, kind, len, x, y, z, maxDist, minFrac, key = sp.id) => {
     const d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
     if (d > maxDist || d < 0.5) return false;
     const frac = len / d / tanH;
     if (frac < minFrac) return false;
     const n = inView(camera, x, y, z, tmp); if (!n) return false;
-    let e = seen.get(sp.id); if (!e) seen.set(sp.id, e = { sp, kind, count: 0, frac: 0, cent: 0, cx: 0, cy: 0, x0: 9, x1: -9, y0: 9, y1: -9 });
-    e.count++; e.cx += n.x; e.cy += n.y; e.frac = Math.max(e.frac, frac); e.cent += composition(n.x, n.y);
+    let e = seen.get(key); if (!e) seen.set(key, e = { sp, kind, count: 0, frac: 0, len: 0, cent: 0, cx: 0, cy: 0, x0: 9, x1: -9, y0: 9, y1: -9 });
+    e.count++; e.cx += n.x; e.cy += n.y; e.frac = Math.max(e.frac, frac); e.len = Math.max(e.len, len); e.cent += composition(n.x, n.y);
     if (n.x < e.x0) e.x0 = n.x; if (n.x > e.x1) e.x1 = n.x; if (n.y < e.y0) e.y0 = n.y; if (n.y > e.y1) e.y1 = n.y;
     return true;
   };
 
   // ---- animals ----
-  for (const sw of fauna.swarms) {
-    if (!sw.active) continue;
+  fauna.swarms.forEach((sw, si) => {   // every school is priced on its own (key per swarm), not merged with another school of the same species
+    if (!sw.active) return;
     v.set(sw.c.x, sw.c.y, sw.c.z);
-    if (Math.hypot(v.x - cp.x, v.z - cp.z) > 140 || occluded(field, cp, v)) continue;
-    for (let i = 0; i < sw.n; i++) see(sw.sp, 'fish', FISH_LEN * sw.SZ[i], sw.P[i * 3], sw.P[i * 3 + 1], sw.P[i * 3 + 2], 110, 0.006);
-  }
+    if (Math.hypot(v.x - cp.x, v.z - cp.z) > 140 || occluded(field, cp, v)) return;
+    for (let i = 0; i < sw.n; i++) see(sw.sp, 'fish', FISH_LEN * sw.SZ[i], sw.P[i * 3], sw.P[i * 3 + 1], sw.P[i * 3 + 2], 110, 0.006, `${sw.sp.id}#${si}`);
+  });
   for (const s of fauna.sharks) {
     if (!s.active) continue;
     v.copy(s.pos); if (occluded(field, cp, v)) continue;
@@ -140,20 +143,20 @@ export function scorePhoto(ctx) {
   const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame
   const lightAt = (x, y, frac) => sampleLuma ? 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient) : 1;
-  const sharp = 1 - 0.95 * Math.pow(clamp((blur - 0.04) / 0.76, 0, 1), 0.7);   // blur 0.1 costs ~25%, 0.3 about half, a smear almost everything
-  const items = []; let animals = 0, reef = 0, best = 0, qualified = 0, lightSum = 0, lightN = 0; const names = [];
+  const sharp = Math.max(0.03, Math.pow(1 - clamp((blur - 0.03) / 0.5, 0, 1), 1.5));   // blur 0.1 keeps 80%, 0.2 54%, 0.3 31%, 0.4 13%, a smear almost nothing
+  const items = []; let animals = 0, reef = 0, best = 0, lightSum = 0, lightN = 0; const names = new Set(), qual = new Set();
   for (const e of seen.values()) {
     if (e.kind === 'calf') continue;
-    names.push(e.sp.name);
+    names.add(e.sp.name);
     const n = e.count, comp = e.cent / n, over = e.frac > 1.2 ? 1 / (1 + (e.frac - 1.2) * 0.7) : 1;
-    let fill = fillCurve(e.frac);
+    let fill = fillCurve(e.frac, e.len);
     if (n >= 3) {   // a school or pod counts by the area it covers, not by the size of its smallest member
       const cover = Math.sqrt(Math.max(0, e.x1 - e.x0) * Math.max(0, e.y1 - e.y0)) / 2;
       fill = Math.max(fill, 0.8 * fillCurve(cover * 0.8) * clamp(Math.log2(n) / 4, 0.25, 1));
     }
-    fill *= over; best = Math.max(best, fill); if (fill >= 0.12) qualified++;
+    fill *= over; best = Math.max(best, fill); if (fill >= 0.12) qual.add(e.sp.id);
     const lightF = lightAt(e.cx / n, e.cy / n, e.frac), centF = 0.55 + 0.45 * comp, groupF = 1 + 0.5 * Math.log2(Math.min(n, 64));
-    const amt = e.sp.value * (e.kind === 'fish' ? 1.5 : 1) * PRICE * fill * centF * groupF * lightF * sharp;   // small schooling fish start 50% higher
+    const amt = (FLOOR + e.sp.value * (e.kind === 'fish' ? 1.5 : 1) * PRICE) * fill * centF * groupF * lightF * sharp;   // small schooling fish start 50% higher; the floor lifts small subjects
     animals += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
   }
@@ -190,13 +193,14 @@ export function scorePhoto(ctx) {
   for (const l of landmarks.slice(0, 3)) {
     const over = l.frac > 1.2 ? 1 / (1 + (l.frac - 1.2) * 0.7) : 1, fill = fillCurve(l.frac) * over;
     if (fill < 0.05) continue;
-    const amt = (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
+    const amt = (20 + (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
     scenic += amt; best = Math.max(best, fill); items.push([`Landmark (${l.type})`, amt]);
   }
   animals += scenic;
   let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
   const gate = smooth(0.05, 0.3, best);
-  if (qualified >= 2) { const m = Math.min(1.75, 1 + 0.15 * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
+  const qualified = qual.size;
+  if (qualified >= 2) { const m = Math.min(2.2, 1 + 0.3 * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
   if (gate > 0 && coral > 0) { const m = 1 + 0.3 * gate * Math.min(coral, 16) / 16; mult *= m; notes.push([`Coral backdrop (${coral})`, m]); }
   if (gate > 0 && rays > 0 && rayStr > 0.1) { const m = 1 + 0.2 * gate * Math.min(rays, 5) / 5 * Math.min(rayStr, 1); mult *= m; notes.push([`Light rays backdrop (${rays})`, m]); }
   if (gate > 0 && landmarks.length) { const m = 1 + 0.12 * gate * Math.min(landmarks.length, 3); mult *= m; notes.push([`Landmark backdrop (${landmarks[0].type})`, m]); }
@@ -205,7 +209,7 @@ export function scorePhoto(ctx) {
   if (sharp < 0.97) items.push(['Motion blur', null, sharp]);
   if (lightF < 0.95) items.push(['Poor light', null, lightF]);
   if (ph === 'morning' || ph === 'dawn' || ph === 'evening') { total *= 1.1; items.push(['Golden hour', null, 1.1]); }
-  if (depth >= 40) { total *= 1.1; items.push(['Deep dive', null, 1.1]); }
+  if (depth > 10) { const m = 1 + Math.min(0.5, 0.006 * (depth - 10)); total *= m; items.push(['Deep dive', null, m]); }   // x1.18 at 40 m, x1.3 at 60 m, x1.48 at 90 m: deeper subs and hulls pay back
   if (damage > 0.04) { const m = Math.max(0.15, 1 - 1.8 * damage); total *= m; items.push(['Cracked lens', null, m]); }
   const value = Math.max(1, Math.round(total));
   // composition fingerprint: species + rough group size + which third of the frame + scenery buckets + depth band + light
@@ -227,7 +231,7 @@ export function scorePhoto(ctx) {
     calf, phase: ph, depth: Math.round(depth), profile, biome, biomes, landmarks, flora, rays, coral, weed, blur: r2(blur), damage: r2(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, light: r2(lightF),
   };
   return {
-    value, key, species: names, shot,
+    value, key, species: [...names], shot,
     spots: [...seen.values()].filter((e) => e.kind !== 'calf').map((e) => ({ id: e.sp.id, x: e.cx / e.count, y: e.cy / e.count, frac: e.frac, school: e.count > 3 })),
     items: items.map(([label, amt, m]) => m ? [label, '×' + m.toFixed(2)] : [label, '+' + Math.round(amt)]),
   };

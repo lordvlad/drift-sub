@@ -1,8 +1,8 @@
 /**
  * Commissions board: photo requests (aquarium / magazine / research station) that arrive while you dive.
  * You start with none; one new request arrives for every 5 minutes of real dive time (panels open do not count), up to SLOTS open at a time.
- * The accumulated time persists, so it continues across sessions. A snapshot that satisfies a request is flagged `rec.commission = id` and carries
- * `rec.bonus`: an ABSOLUTE pearl bonus fixed by the request's difficulty (see commission-gen.js `pay`), paid by AlbumUI.sell() when THAT snapshot is
+ * The accumulated time persists, so it continues across sessions. EVERY snapshot that satisfies a request is flagged `rec.commission = id` (a burst of matching shots all qualify);
+ * the request's RELATIVE bonus (a fraction of the sale price, see commission-gen.js `pay`) is paid on top of the price by AlbumUI.sell() (`album.commissionBonus`) for the ONE of them that is
  * sold (never shown as a price before). A request never expires; "Not now" and finished ones free their slot, and the timer starts again.
  * State persists in localStorage 'drift-commissions' (older saves keep their open requests). See commission-gen.js for the generator and the matching rules.
  */
@@ -10,7 +10,7 @@ import { addPanel, addTool, registerIcons } from '../ui.js';
 import { mountPanel } from '../ui/index.js';
 import { bus } from '../bus.js';
 import { t } from '../i18n.js';
-import { generate, matches, SLOTS, commissionTitle } from './commission-gen.js';
+import { generate, matches, migrate, SLOTS, commissionTitle } from './commission-gen.js';
 import { Commissions } from './commissions-view.jsx';
 
 const KEY = 'drift-commissions';
@@ -20,7 +20,7 @@ export const EVERY = 300;
 let st = { slots: [], recent: [], acc: 0 };
 try {
   const j = JSON.parse(localStorage.getItem(KEY) || 'null');
-  if (j && Array.isArray(j.slots)) st = { slots: j.slots.filter(Boolean).slice(0, SLOTS), recent: Array.isArray(j.recent) ? j.recent.slice(-12) : [], acc: +j.acc || 0 };
+  if (j && Array.isArray(j.slots)) st = { slots: j.slots.filter(Boolean).slice(0, SLOTS).map(migrate), recent: Array.isArray(j.recent) ? j.recent.slice(-12) : [], acc: +j.acc || 0 };
 } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 
@@ -60,10 +60,10 @@ export default {
     };
     /** "Not now": the request goes away; the next one arrives with the clock */
     const decline = (i) => { st.slots.splice(i, 1); save(); changed(); };
-    /** A fulfilled commission whose snapshot is gone (deleted instead of sold) is offered again. */
+    /** A fulfilled commission none of whose flagged snapshots is left (deleted instead of sold) is offered again. */
     const validate = async () => {
-      const ids = new Set((await store.list()).map((r) => r.id)); let ch = false;
-      for (const c of st.slots) if (c.status === 'done' && !ids.has(c.rec)) { c.status = 'open'; delete c.rec; ch = true; }
+      const flagged = new Set((await store.list()).map((r) => r.commission).filter(Boolean)); let ch = false;
+      for (const c of st.slots) if (c.status === 'done' && !flagged.has(c.id)) { c.status = 'open'; ch = true; }
       if (ch) save();
       return ch;
     };
@@ -71,9 +71,9 @@ export default {
       const sh = shot || rec.shot;
       if (!sh || rec.commission) return null;
       let best = null;
-      for (const c of st.slots) if (c.status === 'open' && matches(c.rule, sh) && (!best || c.reward > best.reward)) best = c;
+      for (const c of st.slots) if (matches(c.rule, sh) && (!best || c.bonus > best.bonus)) best = c;
       if (!best) return null;
-      best.status = 'done'; best.rec = rec.id; rec.commission = best.id; rec.bonus = best.reward; save();
+      best.status = 'done'; rec.commission = best.id; save();
       store.update(rec).catch(() => {});
       bus.emit('commission', { commission: best, rec });
       changed();
@@ -93,6 +93,8 @@ export default {
     store.ready.then(validate);
     addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
     game.album.commissionTitle = (rec) => { const c = st.slots.find((x) => x && x.id === rec.commission); return c ? commissionTitle(c) : ''; };
+    /** pearls the commission adds when `rec` is sold for `price` (0 when the request is gone, e.g. an earlier shot of the burst already collected it) */
+    game.album.commissionBonus = (rec, price) => { const c = st.slots.find((x) => x && x.id === rec.commission && x.status === 'done'); return c ? Math.max(1, Math.round(price * c.bonus)) : 0; };
     game.commissions = api;
   },
   update(dt, game) { if (game.commissions) game.commissions.update(dt); },

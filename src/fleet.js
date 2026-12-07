@@ -12,8 +12,10 @@ export const SUBS = {
 };
 export const SUB_IDS = Object.keys(SUBS);
 
-/** Every item price on a sub is multiplied by that sub's factor (consumables too). */
-export const PRICE_MULT = { lemon: 1, manta: 1.5, barracuda: 2, squid: 3 };
+/** Equipment on a sub is multiplied by that sub's factor; the repair kit (a consumable) always costs the same on every sub. */
+export const PRICE_MULT = { lemon: 1, manta: 1.15, barracuda: 1.3, squid: 1.5 };
+/** An item already fitted to another sub costs this much of the normal price on the next one (not for consumables, not for shared items). */
+export const REBUY_FACTOR = 0.5;
 export const BASE_ALBUM = 100;
 export const BASE_GALLERY = 6;
 /** total extra dive depth (m) of hull strengthener I / II; the deep-diving Squid gets more */
@@ -99,11 +101,17 @@ export class Fleet {
   nextExtension(kind) { return ITEMS.find((i) => i.shared && i.id.startsWith(kind) && !this.shared.includes(i.id)); }
   /** Gallery wall: 6 frames plus the extensions bought (applies to every submarine). */
   galleryFrames() { return BASE_GALLERY + ITEMS.reduce((n, i) => n + (i.shared && i.frames && this.shared.includes(i.id) ? i.frames : 0), 0); }
-  /** Effective pearl price of an item on a sub: base x the sub's factor; the repair kit scales with its hull damage (0.3 .. 2.0 x base). */
+  /** The other sub an item is already fitted to (first in fleet order), or '' when none; consumables and shared items never count. */
+  fittedElsewhere(id, sub = this.active) {
+    const it = ITEM[id]; if (!it || it.consumable || it.shared) return '';
+    return SUB_IDS.find((s) => s !== sub && this.has(id, s)) || '';
+  }
+  /** Effective pearl price of an item on a sub: base x the sub's factor (x0.5 when already fitted to another sub); the repair kit scales with its hull damage (0.3 .. 2.0 x base) and has no sub factor. */
   priceOf(id, sub = this.active) {
     const it = ITEM[id]; if (!it) return 0;
     const base = id === 'repair' ? it.price * (0.3 + 1.7 * this.damageOf(sub)) : it.price;
-    return Math.max(1, Math.round(base * (it.shared ? 1 : PRICE_MULT[sub] || 1)));   // album / gallery extensions are common to all subs: one price
+    const mult = it.shared || it.consumable ? 1 : (PRICE_MULT[sub] || 1) * (this.fittedElsewhere(id, sub) ? REBUY_FACTOR : 1);   // album / gallery extensions are common to all subs: one price
+    return Math.max(1, Math.round(base * mult));
   }
   damageOf(sub = this.active) { return sub === this.active && this.sub ? this.sub.damage : this.damage[sub] || 0; }
 

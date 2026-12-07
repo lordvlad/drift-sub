@@ -26,7 +26,7 @@ function Card({ c, onDecline }) {
       <div class="creq">{commissionText(c)}</div>
       <div class="cflav">{t('\u201C{text}\u201D', { text: flavorText(c) })}</div>
       <div class="cfoot">
-        <span class="gold">{t('+\u25CE {n}', { n: c.reward.toLocaleString(locale()) })}</span>
+        <span class="gold">{t('+{n} %', { n: Math.round(c.bonus * 100) })}</span>
         {done
           ? <span>{t('Photographed \u2013 sell that snapshot to collect it.')}</span>
           : <><span class="sp"></span><button class="decline" onClick={onDecline}>{t('Not now')}</button></>}
@@ -39,7 +39,7 @@ function Requests({ api }) {
   const slots = api.state.slots;
   return (
     <>
-      <p class="cintro">{t('Requests for photographs. Take a picture that fits, then sell that very picture to collect the bonus. No hurry \u2013 new requests arrive while you dive.')}</p>
+      <p class="cintro">{t('Requests for photographs. Take a picture that fits, then sell that very picture: the percentage on the card is added to its price, so your best shot earns the most. No hurry \u2013 new requests arrive while you dive.')}</p>
       {slots.length ? slots.map((c, i) => <Card key={c.id} c={c} onDecline={() => api.decline(i)} />) : <p class="cempty">{t('No requests yet \u2013 they arrive while you dive')}</p>}
     </>
   );

@@ -3,6 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    tags: ['v*']   # rebuild on a release tag so the page shows the bare tag, not tag+commit
   workflow_dispatch:
 
 permissions:
@@ -19,9 +20,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags for git describe
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: PUBLIC_VERSION="$(node -p "require('./package.json').version")+${GITHUB_SHA::7}" bun run build
+      - run: bun run build   # version: git describe --tags (the tag itself, or tag-N-g<hash> after it)
 
       - uses: actions/setup-java@v4
         with:

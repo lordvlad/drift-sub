@@ -48,6 +48,7 @@ function Item({ game, sub, it }) {
     else if (why === 'undamaged') state = t('Hull is undamaged');
     else if (why === 'locked') state = t('Locked during the canyon run');
     else if (it.id === 'repair') state = t('Hull damage {n}%', { n: Math.round(fleet.damageOf(sub) * 100) });
+    if (it.id !== 'repair') { const other = fleet.fittedElsewhere(it.id, sub); if (other) state = (state ? state + ' · ' : '') + t('Half price: already fitted to {sub}', { sub: SUBS[other].name }); }
     const buy = () => {
       const r = fleet.buyItem(it.id, wallet, sub), here = sub === fleet.active;
       if (r.ok) game.toast(it.consumable
@@ -64,7 +65,7 @@ function Equipment({ game, sub }) {
   const name = SUBS[sub].name, mult = PRICE_MULT[sub] || 1;
   return (
     <>
-      <p class="snote">{t('Upgrades are fitted to this submarine only; they do not move to another sub.') + (mult !== 1 ? ' ' + t('Everything on the {sub} costs ×{mult} (consumables too).', { sub: name, mult: fmt(mult) }) : '')}</p>
+      <p class="snote">{t('Upgrades are fitted to this submarine only; they do not move to another sub.') + (mult !== 1 ? ' ' + t('Equipment on the {sub} costs ×{mult} (the repair kit costs the same everywhere).', { sub: name, mult: fmt(mult) }) : '') + ' ' + t('An upgrade already fitted to another sub costs half.')}</p>
       {GROUPS.filter((g) => g !== 'Album').map((group) => (
         <Fragment key={group}>
           <h3 class="sgroup">{t(group)}</h3>
