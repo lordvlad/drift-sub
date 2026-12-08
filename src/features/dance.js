@@ -277,7 +277,7 @@ function glow(dt) {
 function idle(dt, g) {
   S.cool = Math.max(0, S.cool - dt);
   const sub = g.sub;
-  const ok = S.cool <= 0 && g.lampLevel > CFG.lampMin && !g.viewfinder && started() && !panelOpen();
+  const ok = S.cool <= 0 && g.lampLevel > CFG.lampMin && !g.viewfinder && !g.detached && started() && !panelOpen();
   if (ok && jellyInBeam(sub)) { S.hold += dt; S.miss = 0; }
   else if (ok && S.hold > 0 && (S.miss += dt) <= CFG.grace) { /* a short flicker: keep the timer */ }
   else { S.hold = 0; S.miss = 0; }

@@ -36,13 +36,13 @@ export class HydrophoneHud {
     const n = this.contacts[0];
     this.pingT -= dt;
     if (n && this.pingT <= 0) {
-      const d = Math.hypot(n.x - g.sub.pos.x, n.y - g.sub.pos.y, n.z - g.sub.pos.z), near = clamp(1 - d / 250, 0, 1);
+      const d = Math.hypot(n.x - g.active.pos.x, n.y - g.active.pos.y, n.z - g.active.pos.z), near = clamp(1 - d / 250, 0, 1);
       this.pingT = 1.1 + (1 - near) * 2.6;
-      if (g.audio.ping) g.audio.ping(Math.sin(relBearing(g.sub, n.x, n.z)), 0.03 + 0.07 * near, KIND_PITCH[n.kind] || 130, 0.5);
+      if (g.audio.ping) g.audio.ping(Math.sin(relBearing(g.active, n.x, n.z)), 0.03 + 0.07 * near, KIND_PITCH[n.kind] || 130, 0.5);
     }
   }
   draw() {
-    const { cx: c, W, H, game: g } = this, sub = g.sub;
+    const { cx: c, W, H, game: g } = this, sub = g.active;
     c.clearRect(0, 0, W, H);
     const ax = (u) => W / 2 + u * (W / 2 - 14), ay = (u) => 18 + 13 * u * u;
     c.lineCap = 'round';
@@ -92,7 +92,7 @@ export class Sonar {
   }
   get ready() { return this.cool <= 0; }
   ping() {
-    const g = this.game, s = g.sub;
+    const g = this.game, s = g.active;
     if (this.cool > 0) return false;
     this.cool = SONAR.cooldown; this.t = 0;
     this.contacts = collectContacts(g, { range: SONAR.range, landmarks: true, max: 40 });
@@ -117,7 +117,7 @@ export class Sonar {
     this.draw(t);
   }
   draw(t) {
-    const { cx: c, S, game: g } = this, sub = g.sub, R = S / 2 - 6, mid = S / 2;
+    const { cx: c, S, game: g } = this, sub = g.active, R = S / 2 - 6, mid = S / 2;
     const fx = sub.fwd.x, fz = sub.fwd.z, fl = Math.hypot(fx, fz) || 1, hx = fx / fl, hz = fz / fl;   // heading; right = (-hz, hx)
     c.clearRect(0, 0, S, S);
     c.fillStyle = 'rgba(3,24,36,.58)'; c.beginPath(); c.arc(mid, mid, R + 3, 0, 6.2832); c.fill();

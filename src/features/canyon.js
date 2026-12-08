@@ -289,6 +289,7 @@ function update(dt, g) {
 
   if (S.phase === 'idle') {
     if (g.fleet.repairLock) g.fleet.repairLock = false;   // safety net: nothing else may keep repairs locked
+    if (g.detached) return;   // the main sub idles while the mini sub is out: no run starts
     for (const c of S.near) {
       if (c.dist > CFG.markRange || S.cool.has(c.id)) continue;
       if (Math.abs(x - c.x0) > 80 || Math.abs(z - c.z0) > 80) continue;

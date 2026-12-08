@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildMini } from './models/sub-mini.js';
 import { installDecals } from './decals.js';
 import { buildSquid } from './models/sub-squid.js';
 import { buildManta } from './models/sub-manta.js';
@@ -127,3 +128,6 @@ function barracudaModel() { return buildBarracuda({ makeProp, makeLamps, finishM
 
 /** Squid: a research sub built as a squid (src/models/sub-squid.js): eyes as viewports, eight curling arms + two feeding tentacles, rhombic fins, siphon prop duct. ~3.5 m. */
 function squidModel() { return buildSquid({ makeProp, makeLamps, finishModel }); }
+
+/** Mini sub (the equipment item, src/minisub.js): a small camera drone, same model contract as the submarines. ~0.95 m, radius 0.25 m. */
+export function createMiniModel() { return buildMini({ makeProp, makeLamps, finishModel }); }

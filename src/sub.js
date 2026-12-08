@@ -100,12 +100,12 @@ export class Sub {
     ay -= v.y * 0.5 * (inRise !== 0 ? 0 : 0.3);   // a touch of extra vertical damping when hovering
     if (this.pinned) { ax = -v.x * 4; ay = -v.y * 4; az = -v.z * 4; }   // held in place: brake whatever drift is left
 
-    // ground cushion + contact
-    const gh = field.heightAt(this.pos.x, this.pos.z);
+    // ground cushion + contact (stats.cushion: how far above the seabed the soft push starts; a mini drone gets a short one so it fits narrow gaps)
+    const gh = field.heightAt(this.pos.x, this.pos.z), CU = this.stats.cushion ?? 2.5;
     const R = this.radius, clear = this.pos.y - gh - R;
-    if (clear < 2.5) {
+    if (clear < CU) {
       const n = field.normalAt(this.pos.x, this.pos.z, [0, 0, 0]);
-      const push = (2.5 - clear) * 2.2;
+      const push = (CU - clear) * 2.2;
       ax += n[0] * push; ay += n[1] * push; az += n[2] * push;
       // the cushion usually softens a landing, but ploughing into the seabed still thumps the hull
       const vin = v.x * n[0] + v.y * n[1] + v.z * n[2];

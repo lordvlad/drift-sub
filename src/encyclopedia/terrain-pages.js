@@ -24,15 +24,14 @@ function lm(shot, type, maxD, minF = 0) {
   return best && { x: best.x, y: best.y, frac: Math.min(1, Math.max(0.15, best.frac)) };
 }
 
-/** a big reef the camera is inside of, or null (needs the raw feature for the lagoon / maze flags) */
-function reefAround(game) {
-  const p = game.sub.pos;
+/** a big reef the camera is inside of, or null (needs the raw feature for the lagoon / maze flags); p = where the picture was taken */
+function reefAround(game, p) {
   for (const f of game.field.featuresNear(p.x, p.z, 0)) if (f.type === 'bigreef' && Math.hypot(f.x - p.x, f.z - p.z) < f.r) return f;
   return null;
 }
 
 /**
- * id -> (shot, bio, ctx) => { x, y, frac } | null.   ctx = { game, depth (m), up (camera height above the seabed, m) }
+ * id -> (shot, bio, ctx) => { x, y, frac } | null.   ctx = { game, pos (where the picture was taken), depth (m), up (camera height above the seabed, m) }
  * Keep in step with `criterion` in src/data/terrain-sheets.js.
  */
 export const RULES = {
@@ -60,13 +59,13 @@ export const RULES = {
   cave: (s) => lm(s, 'cave', 50, 0.1),
   // reefs
   bigreef: (s) => lm(s, 'bigreef', 160, 0.3),
-  lagoon: (s, b, c) => { const f = reefAround(c.game); return f && f.f.lagoon && Math.hypot(f.x - c.game.sub.pos.x, f.z - c.game.sub.pos.z) < f.r * 0.9 ? WHOLE : null; },
-  maze: (s, b, c) => { const f = reefAround(c.game); return f && f.f.maze ? WHOLE : null; },
+  lagoon: (s, b, c) => { const f = reefAround(c.game, c.pos); return f && f.f.lagoon && Math.hypot(f.x - c.pos.x, f.z - c.pos.z) < f.r * 0.9 ? WHOLE : null; },
+  maze: (s, b, c) => { const f = reefAround(c.game, c.pos); return f && f.f.maze ? WHOLE : null; },
   // areas
   open: (s, b, c) => (b.open >= 0.55 && c.up >= 14 && c.depth > 12 ? WHOLE : null),
   sandplain: (s, b, c) => (b.open >= 0.45 && b.meadow < 0.3 && c.up <= 9 && c.depth > 10 && (s.coral || 0) < 6 ? WHOLE : null),
   reefflat: (s, b) => (b.reef >= 0.45 && b.bigreef < 0.3 && (s.coral || 0) >= 6 ? WHOLE : null),
-  meadow: (s, b, c) => (c.up <= 15 && c.game.field.meadowAt(c.game.sub.pos.x, c.game.sub.pos.z) >= 0.3 ? WHOLE : lm(s, 'meadow', 70, 0.25) && WHOLE),
+  meadow: (s, b, c) => (c.up <= 15 && c.game.field.meadowAt(c.pos.x, c.pos.z) >= 0.3 ? WHOLE : lm(s, 'meadow', 70, 0.25) && WHOLE),
   deepdark: (s, b) => (b.deep >= 0.6 && s.depth >= 40 ? WHOLE : null),
   trenchfloor: (s, b) => (b.trench >= 0.5 && s.depth >= 40 ? lm(s, 'trench', 60) && WHOLE : null),
 };
@@ -74,7 +73,7 @@ export const RULES = {
 /** every terrain page this shot qualifies for: [[id, { x, y, frac }], ...] */
 export function terrainHits(shot, game) {
   const bio = new Proxy(shot.biomes || {}, { get: (o, k) => o[k] || 0 });
-  const p = game.sub.pos, ctx = { game, depth: shot.depth, up: p.y - game.field.heightAt(p.x, p.z) };
+  const e = shot.eye, p = e ? { x: e[0], y: e[1], z: e[2] } : game.active.pos, ctx = { game, pos: p, depth: shot.depth, up: p.y - game.field.heightAt(p.x, p.z) };   // shot.eye: the camera's own position (the mini sub may be home again by the time the picture is stored)
   const hits = [];
   for (const id in RULES) { const at = RULES[id](shot, bio, ctx); if (at) hits.push([id, at]); }
   return hits;

@@ -12,7 +12,7 @@ const BIG_KINDS = new Set(['big', 'pod', 'whale', 'giantsquid']);
  * (or are at least 8 m long). Landmarks (field.featuresNear, when the terrain provides it) are added when `landmarks` is set.
  */
 export function collectContacts(game, { range = 120, bigOnly = false, landmarks = false, max = 48 } = {}) {
-  const { fauna, sub, field } = game, out = [], px = sub.pos.x, py = sub.pos.y, pz = sub.pos.z;
+  const { fauna, active: sub, field } = game, out = [], px = sub.pos.x, py = sub.pos.y, pz = sub.pos.z;
   const push = (name, kind, big, x, y, z, count = 1, len = 0) => {
     const d = Math.hypot(x - px, y - py, z - pz);
     if (d > range || d < 1) return;

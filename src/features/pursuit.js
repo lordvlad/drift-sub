@@ -223,7 +223,7 @@ function update(dt, g) {
   if (S.pend) tickPending(dt);
   if (S.phase === 'idle') {
     S.cool = Math.max(0, S.cool - dt);
-    if (S.cool > 0 || !started() || panelOpen()) { follower.reset(); return; }
+    if (S.cool > 0 || !started() || panelOpen() || g.detached) { follower.reset(); return; }   // (no chase starts while the mini sub is out)
     const hit = follower.update(dt, sub, g.pelagic.schools);
     if (hit) start(hit);
     return;

@@ -6,6 +6,7 @@ import { buildDecorTemplates } from './models/flora.js';
 import { Terrain, CS } from './terrain.js';
 import { makeTerrainMaterial, makeDecorMaterial, shared } from './materials.js';
 import { Sub } from './sub.js';
+import { MiniSub } from './minisub.js';
 import { createSubModel } from './subs.js';
 import { Fleet, SUBS } from './fleet.js';
 import { Bubbles, Snow, Shafts, Surface } from './effects.js';
@@ -90,6 +91,9 @@ const modelOf = (id) => models[id] ||= createSubModel(id);
 let subModel = modelOf(fleet.active); scene.add(subModel.group);
 const sub = new Sub(subModel); fleet.bind(sub);
 let fst = fleet.stats(); sub.setStats(fst);   // effective stats of the active sub (upgrades included)
+/** the mini sub (equipment item, src/minisub.js) and the sub the player is flying right now: `act` is the mini while it is detached, else `sub`. Everything that looks at "where the player is" (camera, snapshots, fauna, terrain, audio, depth) uses `act`. */
+const mini = new MiniSub({ scene, say: (m) => notify(m), el: $('miniLever'), knob: $('mlKnob') });
+let act = sub, seenAct = sub;
 const bubbles = new Bubbles(scene), snow = new Snow(scene), shafts = new Shafts(scene), surface = new Surface(scene);
 const quality = matchMedia('(pointer: coarse)').matches ? 0.7 : 1;
 const fauna = new Fauna(scene, field, quality);
@@ -265,6 +269,7 @@ const vfCross = $('vfCross');
 
 function setViewfinder(on) {
   if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
+  if (!on && mini.on) recallMini();   // leaving the camera view always calls the mini sub back first
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
   if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
   if (on && !localStorage.getItem('drift-vf-hint')) { try { localStorage.setItem('drift-vf-hint', '1'); } catch {} setTimeout(() => say('Hold the camera steady for a clear shot: the ring turns red while you move.', 7000), 600); }
@@ -275,6 +280,47 @@ $('vfExit').addEventListener('click', () => setViewfinder(false));
 $('vfAlbum').addEventListener('click', () => { setViewfinder(false); album.open(); });
 $('vfLamp').addEventListener('click', (e) => { cycleLamps(); e.currentTarget.blur(); });
 $('vfZoom').addEventListener('click', (e) => { stepZoom(0); e.currentTarget.blur(); });
+
+// ---------- mini sub: detach from the camera view, fly it, call it back ----------
+const flashScreen = () => { const fl = $('flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go'); };
+const miniBtn = $('vfMini');
+const miniIcon = () => ib(miniBtn, mini.on ? 'miniReturn' : 'miniDetach', mini.on ? 'Return mini sub (G)' : 'Detach mini sub (G)');
+miniIcon();
+/** the hidden mini games work on the main sub, which is held in place while the mini is out: stop whichever is running */
+function stopGames() {
+  const { pursuit, dance, canyon } = game;
+  if (pursuit && pursuit.S.phase !== 'idle') pursuit.cancel();
+  if (dance && dance.S.phase !== 'idle') dance.cancel('mini');
+  if (canyon) { const ph = canyon.S.phase; if (ph === 'run') canyon.finish('cancel'); else if (ph === 'rise') canyon.release(); else if (ph !== 'idle') canyon.abort('mini'); }
+}
+function detachMini() {
+  if (mini.on || !fst.mini || !vf || !started || panelOpen() || album.isOpen || submarineOpen()) return false;
+  stopGames();
+  input.lever = 0; sub.throttle = 0; sub.pinned = true;   // the main sub idles: engines off, it drifts to rest, lamps keep their state
+  mini.launch(sub, fst.hasLamp);
+  act = mini.sub; miniIcon(); flashScreen();
+  if (!localStorage.getItem('drift-mini-hint')) { try { localStorage.setItem('drift-mini-hint', '1'); } catch {} say('Mini sub: use the lever (or W/S) for thrust, swipe anywhere to steer', 6000); }
+  return true;
+}
+/** snap back into the main sub (the camera view of the main sub stays on); `fx`: the quick flash */
+function recallMini(fx = true) {
+  if (!mini.on) return false;
+  mini.recall(); act = sub; sub.pinned = false; input.lever = 0; miniIcon();
+  if (fx) flashScreen();
+  return true;
+}
+const toggleMini = () => (mini.on ? recallMini() : detachMini());
+miniBtn.addEventListener('click', (e) => { toggleMini(); e.currentTarget.blur(); });
+/** compile the shader variants of the extra lamp lights once (when the item is owned), so the first launch does not hitch */
+let miniWarmed;
+function warmMini() {
+  if (miniWarmed === fst.hasLamp) return; miniWarmed = fst.hasLamp;
+  setTimeout(() => {
+    if (mini.on) return;
+    try { mini.addToScene(fst.hasLamp); renderer.compile(scene, camera); } catch { /* compile is only a warm-up */ }
+    if (!mini.on && mini.model) scene.remove(mini.model.group);
+  }, 2500);
+}
 let wheelT = 0;
 let chaseK = +localStorage.getItem('drift-cam-dist') || 1;   // chase-camera distance factor, set with the wheel in the sub view
 addEventListener('wheel', (e) => {
@@ -297,30 +343,37 @@ addEventListener('keydown', (e) => {
   else if (vf && (e.code === 'Enter' || e.code === 'Space')) wantSnap = true;
   else if (vf && (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+')) stepZoom(1);
   else if (vf && (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-')) stepZoom(-1);
+  else if (vf && e.code === 'KeyG') toggleMini();
 });
 // while framing a shot the sub may turn but never accelerates
 const vfInput = {
   get thrust() { return 0; }, get turn() { return input.turn / zoom; }, rise: 0, strafe: 0, boost: false,   // while framing a shot the sub never moves sideways either
   get sens() { return input.sens * 0.55 / zoom; }, takeLookX: () => input.takeLookX(), takeLookY: () => input.takeLookY(),
 };
+/** flying the mini sub: thrust from its lever (or W / S), swipes / mouse steer, R / F rise and dive; `thr` is set each frame (after the range limit) */
+const miniInput = {
+  thr: 0, get thrust() { return this.thr; }, get turn() { return input.turn / zoom; }, get rise() { return input.rise; }, strafe: 0, boost: false,
+  get sens() { return input.sens * 0.6 / zoom; }, takeLookX: () => input.takeLookX(), takeLookY: () => input.takeLookY(),
+};
 const snapCam = new THREE.PerspectiveCamera(VF_FOV, 1, 0.1, 320), q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _eul = new THREE.Euler(0, 0, 0, 'YXZ'), _vq = new THREE.Quaternion(), _vp = new THREE.Vector3();
 /** the sub's eye: front viewport, level horizon, looking where the nose points */
 function vfPose(pos, quat) {
-  pos.copy(sub.pos).addScaledVector(sub.fwd, 1.0); pos.y += 0.12;
-  quat.setFromEuler(_eul.set(-sub.pitch, sub.yaw, 0)).multiply(q180);
+  if (act === sub) pos.copy(sub.pos).addScaledVector(sub.fwd, 1.0); else pos.copy(act.pos).addScaledVector(act.fwd, 0.33);   // the mini's eye is its nose dome
+  pos.y += act === sub ? 0.12 : 0.03;
+  quat.setFromEuler(_eul.set(-act.pitch, act.yaw, 0)).multiply(q180);
 }
 const blobOf = (cv, q) => new Promise((res) => cv.toBlob(res, 'image/jpeg', q));
 /** Motion blur of a shot taken right now: amount 0..1 (prices the shot) plus the smear vector in frame heights (dx, dy) and radial scale. */
 function motionBlur(fovDeg) {
-  const fovR = THREE.MathUtils.degToRad(fovDeg), ex = 0.05 / fovR, v = sub.vel;   // ~1/20 s exposure; narrow lenses (zoom) magnify every shake
-  const lat = v.x * -Math.cos(sub.yaw) + v.z * Math.sin(sub.yaw);
+  const fovR = THREE.MathUtils.degToRad(fovDeg), ex = 0.05 / fovR, v = act.vel;   // ~1/20 s exposure; narrow lenses (zoom) magnify every shake
+  const lat = v.x * -Math.cos(act.yaw) + v.z * Math.sin(act.yaw);
   const lvl = fst.stabilizer, stab = lvl >= 2 ? 0.06 : lvl ? 0.4 : 1;   // image stabilizer: Mk I halves the shake, Mk II all but removes it
-  let dx = (sub.yawRate - lat / 12) * ex * stab, dy = (sub.pitchRate + v.y / 12) * ex * stab;   // scene moves opposite to the sub; nearby subject ~12 m
-  const sp = clamp((sub.speed - (lvl >= 2 ? 1.6 : 0.5)) / 6, 0, 1) * (lvl >= 2 ? 0.2 : lvl ? 0.6 : 1), len = Math.hypot(dx, dy);
+  let dx = (act.yawRate - lat / 12) * ex * stab, dy = (act.pitchRate + v.y / 12) * ex * stab;   // scene moves opposite to the sub; nearby subject ~12 m
+  const sp = clamp((act.speed - (lvl >= 2 ? 1.6 : 0.5)) / 6, 0, 1) * (lvl >= 2 ? 0.2 : lvl ? 0.6 : 1), len = Math.hypot(dx, dy);
   const raw = Math.hypot(len / 0.04, sp * 0.9), amount = clamp((raw - 0.08) / 0.92, 0, 1);
   const k = len > 1e-6 ? Math.min(0.08, len * 1.2 + sp * 0.02) / len : 0;
-  return { amount, dx: dx * k, dy: dy * k, zoom: clamp(sub.vf * 0.012, -0.05, 0.06) * (amount > 0 ? 1 : 0) };
+  return { amount, dx: dx * k, dy: dy * k, zoom: clamp(act.vf * 0.012, -0.05, 0.06) * (amount > 0 ? 1 : 0) };
 }
 /**
  * One GPU pass between the snapshot render and the readback: averages N shifted / scaled copies of the frame (directional + radial motion smear,
@@ -373,7 +426,7 @@ function captureSnapshot() {
     rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
   }
   // camera at the sub's viewport, looking where the sub points
-  const g = subModel.group; g.updateMatrixWorld(true);
+  const g = (mini.on ? mini.model : subModel).group; g.updateMatrixWorld(true);   // the eye's own model (the main sub stays in the picture while the mini is out)
   snapCam.fov = zoomFov(zoom); snapCam.aspect = w / h; snapCam.updateProjectionMatrix(); lastShot = { fov: snapCam.fov, zoom };
   vfPose(snapCam.position, snapCam.quaternion); snapCam.updateMatrixWorld(true);
   // hide the sub's own meshes (lights stay on); point sizes/uniforms are re-aimed at the snapshot camera
@@ -386,11 +439,12 @@ function captureSnapshot() {
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;
   bubbles.uScale.value = oldB; snow.u.uScale.value = oldS;
-  const blur = motionBlur(snapCam.fov), damage = sub.damage;
+  const blur = motionBlur(snapCam.fov), damage = act.damage;
   const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(smearPass(rt, w, h, blur), 0, 0, w, h, buf);   // smeared (moving sub) and flipped on the GPU
-  const meta = `${(-sub.pos.y).toFixed(0)} m deep · ${daylight.phase} · ${weather.state} seas`;
-  const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -sub.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active,
+  const meta = `${(-act.pos.y).toFixed(0)} m deep · ${daylight.phase} · ${weather.state} seas`;
+  const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active,
     lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe, sampleLuma: lumaSampler(buf, w, h) });
+  score.shot.eye = [act.pos.x, act.pos.y, act.pos.z];   // where the picture was taken (read by the terrain pages after the shot is stored)
   return { buf, w, h, meta, score, damage, t: Date.now(), zoom };
 }
 async function finishSnapshot({ buf, w, h, meta, score, damage, t, zoom: shotZoom }) {
@@ -492,9 +546,9 @@ function buildGauge(maxD) {
   }
 }
 function updateGauge() {
-  const d = clamp(-sub.pos.y, 0, gaugeMax);
+  const d = clamp(-act.pos.y, 0, gaugeMax);
   const yb = rulerY(1 - d / gaugeMax); gMark.style.bottom = yb + 'px'; gMark.style.right = (rulerEdge(yb, false) + 6) + 'px';
-  const txt = d.toFixed(1), red = sub.limit > 0.01;
+  const txt = d.toFixed(1), red = act.limit > 0.01;
   if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm' }
   gauge.classList.toggle('red', red);
   // dim the gauge with the surroundings: bright in sunlit water, quiet in the dark depths (full strength when the limit warning is red)
@@ -510,6 +564,7 @@ function applyFleet() {
   input.setLateral(fst.lateral);
   if (lampMode === 'red' && !fst.redLight) { lampMode = 'on'; lampLabel(); }
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
+  miniBtn.hidden = !fst.mini; if (!fst.mini) recallMini(false); else warmMini();
   $('vfZoom').hidden = fst.zoomLevels.length < 2; zoom = clamp(zoom, ...zoomRange()); zoomLabel();
   setIntroText(input.touchUI);
 }
@@ -517,6 +572,7 @@ const note = (m) => submarineOpen() ? toast(m) : say(m);   // the quiet line sit
 /** Swap the active submarine: new model in place (position, heading and velocity kept), new stats, items and damage. */
 function swapSub(id) {
   if (id === fleet.active || !fleet.owns(id)) return false;
+  recallMini(false);   // the mini sub comes home before the main sub is swapped
   const to = SUBS[id], limit = fleet.stats(id).maxDepth * (1 - 0.6 * fleet.damageOf(id));
   if (-sub.pos.y > limit - 3) { note(tr('too deep for {name} — rise first', { name: to.name })); return false; }
   const old = subModel; old.setHidden(false); old.setLamps(0); scene.remove(old.group);
@@ -579,15 +635,23 @@ function frame(now) {
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');   // encyclopedia buttons and tabs carry their own data-key
-    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T');
+    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T'); mark('#vfMini', 'G'); mark('#miniLever', 'W S');
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
-  sub.update(dt, inp, terrain, field, fauna);
-  if (sub.bumped) { sub.bumped = false; if (Math.abs(input.lever) > 0.02) { input.lever = 0; say('bump – engine stopped'); } }
-  terrain.update(sub.pos.x, sub.pos.z, 1);
+  // the main sub idles (pinned, engines off) while the mini is out; the player's sub (`act`) drives fauna, terrain, bubbles and audio
+  sub.update(dt, mini.on ? idleInput : inp, terrain, field, fauna);
+  if (mini.on) {
+    mini.sub.ceil = sub.ceil; miniInput.thr = mini.guide(sub, started ? mini.thrustOf(input) : 0);
+    mini.sub.update(dt, miniInput, terrain, field, fauna); mini.wall(sub);
+  }
+  act = mini.on ? mini.sub : sub;
+  if (act !== seenAct) { seenAct = act; seenHits = act.hitCount; }
+  if (act.bumped) { act.bumped = false; if (Math.abs(input.lever) > 0.02) { input.lever = 0; say('bump – engine stopped'); } }
+  if (sub.bumped) sub.bumped = false;
+  terrain.update(act.pos.x, act.pos.z, 1);
   fauna.profile = fleet.active;
-  fauna.update(dt, sub, daylight.phase);
-  bubbles.update(dt, t, sub.propPos, sub);
+  fauna.update(dt, act, daylight.phase);
+  bubbles.update(dt, t, act.propPos, act);
 
   // camera: lags the sub's heading, pulls back with speed
   cam.yaw = angLerp(cam.yaw, sub.yaw, 1 - Math.exp(-dt * 2.2));
@@ -614,7 +678,7 @@ function frame(now) {
     vfPose(_vp, _vq);
     camera.position.lerp(_vp, vfBlend); camera.quaternion.slerp(_vq, vfBlend);
   }
-  subModel.setHidden(vfBlend > 0.75);
+  if (mini.on) { subModel.setHidden(false); mini.model.setHidden(vfBlend > 0.75); } else subModel.setHidden(vfBlend > 0.75);   // the eye's own hull is hidden; the main sub stays visible while the mini is out
   vfFovNow += (zoomFov(zoom) - vfFovNow) * (1 - Math.exp(-dt * 10));
   const fov = baseFov + (vfFovNow - baseFov) * vfBlend;
   if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -632,14 +696,15 @@ function frame(now) {
 
   weather.update(dt);
   updateWater(camera.position.y, dt);
+  if (mini.on) mini.tick(t, fst.hasLamp ? lampLevel : 0, lampMode === 'red' && fst.redLight, input);
   surface.follow(camera.position);
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position);
-  audio.update(dt, sub, fauna.whaleLevel);
+  audio.update(dt, act, fauna.whaleLevel);
   if (wantSnap) {
     { wantSnap = false;
     if (started && vf && vfBlend > 0.95 && !snapBusy && snapPending < 3 && !album.isOpen) {
       // only the render + readback block the shutter; encoding / storing / page crops run in the background, one shot after another
-      snapBusy = true; const fl = $('flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+      snapBusy = true; flashScreen();
       const shot = captureSnapshot();
       snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);
       snapPending++; snapQueue = snapQueue.then(() => finishSnapshot(shot)).catch((e) => console.warn('snapshot failed', e)).finally(() => { snapPending--; });
@@ -649,16 +714,16 @@ function frame(now) {
 
   updateGauge();
   // damage feedback: red glow growing from the screen edges (no health bar), thump + shake on impact
-  if (sub.hitCount !== seenHits) { seenHits = sub.hitCount; audio.thud(sub.hitSev); }
-  const glow = clamp(sub.damage * 1.6 + sub.hurtFlash * 0.55 + sub.scrape * 0.12, 0, 1);
-  { const hs = (glow * (sub.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(2); if (hs !== hurtS) { hurtS = hs; hurtEl.style.opacity = hs; } }
-  if (sub.hurtFlash > 0.02) { const k = sub.hurtFlash * sub.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
-  if (vf) { const q = Math.round(sub.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, sub.damage); } }
+  if (act.hitCount !== seenHits) { seenHits = act.hitCount; audio.thud(act.hitSev); }
+  const glow = clamp(act.damage * 1.6 + act.hurtFlash * 0.55 + act.scrape * 0.12, 0, 1);
+  { const hs = (glow * (act.damage > 0.4 ? 0.9 + 0.1 * Math.sin(t * 2.4) : 1)).toFixed(2); if (hs !== hurtS) { hurtS = hs; hurtEl.style.opacity = hs; } }
+  if (act.hurtFlash > 0.02) { const k = act.hurtFlash * act.hurtFlash * 0.12; camera.position.x += (Math.random() - 0.5) * k; camera.position.y += (Math.random() - 0.5) * k; }
+  if (vf) { const q = Math.round(act.damage * 100) + ':' + innerWidth + 'x' + innerHeight; if (q !== crackKey) { crackKey = q; const c = $('vfCracks'); c.width = innerWidth; c.height = innerHeight; drawCracks(c.getContext('2d'), c.width, c.height, act.damage); } }
   if (vf) {
     if (fst.zoomLevels !== zgLv) { zgLv = fst.zoomLevels; layoutZoomGauge(); }
     const ky = q05(ZG_PAD + zoomFrac(zoom) * (ZG_H - 2 * ZG_PAD)); if (ky !== zgKnobY) { zgKnobY = ky; zgKnob.style.bottom = ky + 'px'; }
     const zs = zoomText(zoom) + '×'; if (zs !== zgValS) { zgValS = zs; $('zgVal').textContent = zs; }
-    if (hudTick) { const ds = tr('{d} m · {phase}', { d: (-sub.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); if (ds !== vfDepthS) { vfDepthS = ds; $('vfDepth').textContent = ds; } }
+    if (hudTick) { const ds = tr('{d} m · {phase}', { d: (-act.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); if (ds !== vfDepthS) { vfDepthS = ds; $('vfDepth').textContent = ds; } }
   }
   { // speed ruler hugging the throttle lever / joystick; a speaker shows when loud, a thermometer when the motor is hot
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
@@ -690,13 +755,15 @@ resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
 const game = { THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
-  get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; } };
+  get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; },
+  /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */
+  get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini };
 window.__game = game;
 for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });
 window.__sim = { smearPass, get snapPending() { return snapPending; },
   bestiary, encyclopedia, drawCracks, setViewfinder, scorePhoto, album, wallet, store, weather, sub, fauna, terrain, field, camera, scene, input, renderer, seed,
-  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur,
+  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur, mini, detachMini, recallMini, get act() { return act; },
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },
 };
 

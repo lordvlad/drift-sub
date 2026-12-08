@@ -133,7 +133,7 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     strobeAmb = new game.THREE.AmbientLight(0xe8f6ff, 0); strobePt = new game.THREE.PointLight(0xffffff, 0, 90, 1.4);
     addEventListener('keydown', (e) => {
       if (e.repeat || panelOpen()) return;
-      if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyT') pingSonar(); else if (e.code === 'KeyR' && game.viewfinder) toggleStrobe();
+      if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyT') pingSonar(); else if (e.code === 'KeyR' && game.viewfinder && !game.detached) toggleStrobe();   // while the mini sub is out R is rise
     });
     game.bus.on('capture', onCapture);
     game.fleet.onChange(apply);

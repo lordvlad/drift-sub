@@ -49,6 +49,7 @@ export const ITEMS = [
   { id: 'strobe', group: 'Lights & lenses', name: 'Strobe light',       price: 9000, effect: 'A toggle in the viewfinder: the shutter fires a bright flash that lights a dark shot (2 s to recharge).' },
   { id: 'hydro',  group: 'Instruments', name: 'Hydrophone',             price: 8000, effect: 'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.' },
   { id: 'sonar',  group: 'Instruments', name: 'Sonar ping',             price: 12000, effect: 'A ping button (12 s to recharge): a gentle ring sweeps out and a small radar shows animals and landmarks within 120 m for 6 s.' },
+  { id: 'minisub', group: 'Instruments', name: 'Mini sub',              price: 12000, effect: 'A small camera drone you can detach from the camera view (G): fly it up to 120 m from your sub, take pictures from its point of view, and call it back with one tap.' },
   { id: 'album1', group: 'Album', shared: true, slots: 50,  name: 'Album expansion I',   price: 3500,  effect: '+50 album slots (150 total). Applies to all submarines.' },
   { id: 'album2', group: 'Album', shared: true, slots: 100, name: 'Album expansion II',  price: 9000,  requires: 'album1', effect: '+100 album slots (250 total). Applies to all submarines.' },
   { id: 'album3', group: 'Album', shared: true, slots: 200, name: 'Album expansion III', price: 22000, requires: 'album2', effect: '+200 album slots (450 total). Applies to all submarines.' },
@@ -131,7 +132,7 @@ export class Fleet {
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),
-      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'),
+      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'),
     };
   }
 
