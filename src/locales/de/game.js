@@ -99,7 +99,7 @@ registerStrings('de', {
   'Sonar ping': 'Sonar-Ping',
   'A ping button (12 s to recharge): a gentle ring sweeps out and a small radar shows animals and landmarks within 120 m for 6 s.': `Eine Ping-Taste (12${N}s Ladezeit): Ein sanfter Ring breitet sich aus, und ein kleines Radar zeigt 6${N}s lang Tiere und Orientierungspunkte im Umkreis von 120${N}m.`,
   'Mini sub': 'Mini-U-Boot',
-  'A small camera drone you can detach from the camera view (G): fly it up to 120 m from your sub, take pictures from its point of view, and call it back with one tap.': `Eine kleine Kameradrohne, die du in der Kameraansicht abkoppeln kannst (G): Flieg bis zu 120${N}m von deinem U-Boot weg, fotografiere aus ihrer Sicht und ruf sie mit einem Tipp zurück.`,
+  'A small camera drone you can detach from the camera view (G): fly it up to 40 m from your sub, take pictures from its point of view, and call it back with one tap.': `Eine kleine Kameradrohne, die du in der Kameraansicht abkoppeln kannst (G): Flieg bis zu 40${N}m von deinem U-Boot weg, fotografiere aus ihrer Sicht und ruf sie mit einem Tipp zurück.`,
   'Album expansion I': 'Albumerweiterung I',
   '+50 album slots (150 total). Applies to all submarines.': '+50 Albumplätze (insgesamt 150). Gilt für alle U-Boote.',
   'Album expansion II': 'Albumerweiterung II',
