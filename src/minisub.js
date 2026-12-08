@@ -9,7 +9,7 @@ import { registerIcons } from './icons.js';
  * Range: tethered to the main sub (RANGE m): a weak-signal notice at WEAK of it, thrust fades away from the sub over the last stretch, and a soft
  * wall keeps it inside. Depth limit = the main sub's maximum depth. There is no hull damage model (bumps just stop it).
  */
-export const MINI = { range: 120, weak: 0.85, reach: 2.4 };
+export const MINI = { range: 40, weak: 0.85, reach: 2.4 };
 const STATS = { id: 'mini', name: 'Mini', thrust: 0.36, turn: 1.8, fragility: 0, lateral: false, heatGain: 0, coolRate: 1, cushion: 0.7, maxDepth: 60 };   // thrust 0.36 = about 4 m/s at full lever
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
