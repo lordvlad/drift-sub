@@ -38,8 +38,8 @@ function decalStatus(sub, it) {
 const decalUsable = (sub, it) => { const s = decalStatus(sub, it); return s === 'free' || s === 'owned'; };
 const decalChosen = (sub, mount) => { const id = ((sel[sub] || {}).decals || {})[mount], it = DECALS.find((d) => d.id === id); return it && decalUsable(sub, it) ? it : DECALS[0]; };
 /** the colours decals are inked with: the chosen paint scheme's accent (fg) and trim (bg); `base` is the hull colour (ballast-tank mounts ink with it) */
-function decalColors(sub) {
-  const p = chosen('paint', sub), def = (PAINTS[sub] || [])[0] || {}, c = isDefault(p) ? def : p, base = c.base ?? 0x888888;
+function decalColors(sub, paint) {
+  const p = paint || chosen('paint', sub), def = (PAINTS[sub] || [])[0] || {}, c = isDefault(p) ? def : p, base = c.base ?? 0x888888;
   const shade = (h, k) => { const r = (h >> 16) & 255, g = (h >> 8) & 255, b = h & 255; return ((r * k) << 16 | (g * k) << 8 | (b * k)) & 0xffffff; };
   const lum = (h) => (0.2126 * ((h >> 16) & 255) + 0.7152 * ((h >> 8) & 255) + 0.0722 * (h & 255)) / 255;
   // ink must stand out from the hull: when the paint's accent / trim is too close to the hull colour, fall back to a dark or light ink
@@ -47,9 +47,10 @@ function decalColors(sub) {
   const fg = away(c.accent ?? 0xffffff), bg = c.trim != null && Math.abs(lum(c.trim) - lum(fg)) > 0.15 ? c.trim : dark ? 0x1a3346 : shade(base, 0.45);
   return { fg: hex(fg), bg: hex(bg), hi: '#f4fbff', base: hex(base) };
 }
-function decalsOf(sub) {
+const decalColorsFor = (sub, paint) => decalColors(sub, paint);
+function decalsOf(sub, ov = {}, ovMount = null, inks = null) {
   const out = {};
-  for (const m of DECAL_MOUNTS[sub] || []) { const it = decalChosen(sub, m); if (it.group !== 'none') out[m] = { art: it, colors: decalColors(sub) }; }
+  for (const m of DECAL_MOUNTS[sub] || []) { const it = ovMount === m && ov.decal ? ov.decal : decalChosen(sub, m); if (it.group !== 'none') out[m] = { art: it, colors: inks || decalColors(sub) }; }
   return out;
 }
 
@@ -68,8 +69,8 @@ function chosen(slot, sub) {
 }
 
 /** the model.setPaint() argument for a sub's chosen cosmetics (the default scheme keeps the model's built-in materials) */
-function paintOf(sub) {
-  const p = chosen('paint', sub), l = chosen('lamp', sub), pr = chosen('prop', sub), pc = isDefault(p) ? {} : p;
+function paintOf(sub, ov = {}) {
+  const p = ov.paint || chosen('paint', sub), l = ov.lamp || chosen('lamp', sub), pr = ov.prop || chosen('prop', sub), pc = isDefault(p) ? {} : p;
   return { base: pc.base, trim: pc.trim, accent: pc.accent, lamp: l.color, prop: pr.color };
 }
 /** push the active sub's chosen cosmetics into its 3D model */
@@ -79,7 +80,11 @@ function apply() {
   if (m.setDecals) m.setDecals(decalsOf(game.fleet.active));
 }
 /** the live preview's view of a sub: model paint, decals and headlight lamps (SkinsView pushes this into its 3D preview) */
-function previewOf(sub) { return { paint: paintOf(sub), decals: decalsOf(sub), lamps: game.fleet.has('lamp', sub) ? 1 : 0 }; }
+/** ov: an item being looked at before it is bought / applied ({ paint | lamp | prop | decal, mount }): shown on the model without changing the choice */
+function previewOf(sub, ov = {}) {
+  const paint = paintOf(sub, ov), lampOn = game.fleet.has('lamp', sub) || !!ov.lamp;
+  return { paint, decals: decalsOf(sub, ov, ov.mount, ov.paint ? decalColorsFor(sub, ov.paint) : null), lamps: lampOn ? 1 : 0 };
+}
 
 function equip(slot, sub, it) { (sel[sub] ||= {})[slot] = it.id; save(); if (sub === game.fleet.active) apply(); bus.emit('wardrobe'); }
 
@@ -88,15 +93,15 @@ function buyDecal(sub, mount, it) {
   if (decalStatus(sub, it) !== 'buy') return;   // festive decals are only on sale in season
   const price = priceFor(sub, it.cost);
   if (!wallet.spend(price)) { game.toast('not enough pearls'); return; }
-  (owned[sub] ||= []).push(dkey(it)); equipDecal(sub, mount, it);
-  game.toast(sub === game.fleet.active ? t('{item} fitted · ◎ {price}', { item: t(it.name), price: fmt(price) }) : t('{item} fitted on {sub} · ◎ {price}', { item: t(it.name), sub: SUBS[sub].name, price: fmt(price) }));
+  (owned[sub] ||= []).push(dkey(it)); save(); bus.emit('wardrobe');   // bought, not fitted: "Apply" is the next tap
+  game.toast(t('{item} bought · ◎ {price}', { item: t(it.name), price: fmt(price) }));
 }
 
 function buy(slot, sub, it) {
   const price = priceFor(sub, it.cost);
   if (!wallet.spend(price)) { game.toast('not enough pearls'); return; }
-  (owned[sub] ||= []).push(keyOf(slot, it)); equip(slot, sub, it);
-  game.toast(sub === game.fleet.active ? t('{item} fitted · ◎ {price}', { item: t(it.name), price: fmt(price) }) : t('{item} fitted on {sub} · ◎ {price}', { item: t(it.name), sub: SUBS[sub].name, price: fmt(price) }));
+  (owned[sub] ||= []).push(keyOf(slot, it)); save(); bus.emit('wardrobe');   // bought, not fitted: "Apply" is the next tap
+  game.toast(t('{item} bought · ◎ {price}', { item: t(it.name), price: fmt(price) }));
 }
 
 export const wardrobe = {

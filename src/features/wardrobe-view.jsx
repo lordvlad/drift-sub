@@ -4,7 +4,7 @@
  * bus 'wardrobe', pearl changes emit 'wallet', fleet changes 'fleet' and a swap 'swap'; any of them re-renders this view.
  * <SkinsView sub="lemon" /> must be mounted only while the tab is shown: unmounting disposes the preview's WebGL context.
  */
-import { useEffect, useReducer, useRef } from 'preact/hooks';
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
 import { t, locale } from '../i18n.js';
 import { addStyle } from '../ui.js';
 import { useBus } from '../ui/index.js';
@@ -23,15 +23,21 @@ addStyle(`.wd-prev{position:sticky;top:var(--sp-tabs-h,0px);z-index:2;padding:6p
 const fmt = (n) => n.toLocaleString(locale());
 const hex = (c) => '#' + (c ?? 0).toString(16).padStart(6, '0');
 
-/** the action button of a card: Fitted / Fit / ◎ price / locked label */
-function Action({ cur, st, price, locked, lockTitle, onFit, onBuy }) {
+/**
+ * the action button of a card: Fitted / Apply (free or bought) / locked label; something still to buy takes two taps: "View" shows it on the
+ * model in the preview, then "◎ price · Buy" (peeked = this card is the one on show), and once bought "Apply" fits it
+ */
+function Action({ cur, st, price, locked, lockTitle, peeked, onPeek, onFit, onBuy }) {
   if (cur) return <button disabled>{t('Fitted')}</button>;
-  if (st === 'free' || st === 'owned') return <button onClick={onFit}>{t('Fit')}</button>;
-  if (st === 'buy') return <button class="primary" disabled={wardrobe.wallet.n < price} onClick={onBuy}>{`\u25CE ${fmt(price)}`}</button>;
+  if (st === 'free' || st === 'owned') return <button onClick={onFit}>{t('Apply')}</button>;
+  if (st === 'buy') {
+    if (!peeked) return <button class="primary" onClick={onPeek}>{t('View')}</button>;
+    return <button class="primary" disabled={wardrobe.wallet.n < price} onClick={onBuy}>{`\u25CE ${fmt(price)} \u00B7 ${t('Buy')}`}</button>;
+  }
   return <button disabled title={lockTitle}>{locked}</button>;
 }
 
-function Slot({ slot, sub }) {
+function Slot({ slot, sub, peek, setPeek }) {
   const cur = wardrobe.chosen(slot, sub);
   return (
     <>
@@ -48,7 +54,8 @@ function Slot({ slot, sub }) {
                   : it.color == null ? <i class="def" /> : <i style={{ background: hex(it.color) }} />}
               </div>
               <div class="wd-name">{t(it.name)}</div>
-              <Action cur={it === cur} st={st} price={priceFor(sub, it.cost)} locked={t('Level {n}', { n: it.level })} onFit={() => wardrobe.equip(slot, sub, it)} onBuy={() => wardrobe.buy(slot, sub, it)} />
+              <Action cur={it === cur} st={st} price={priceFor(sub, it.cost)} locked={t('Level {n}', { n: it.level })} peeked={!!peek && peek.slot === slot && peek.it === it} onPeek={() => setPeek({ slot, it })}
+                onFit={() => { setPeek(null); wardrobe.equip(slot, sub, it); }} onBuy={() => { setPeek(null); wardrobe.buy(slot, sub, it); }} />
             </div>
           );
         })}
@@ -70,7 +77,7 @@ function DecalThumb({ it, col }) {
 
 const decalMount = {};   // sub -> the mount whose decals are being chosen (kept while the app runs, like the tab's choices)
 
-function Decals({ sub, onMount }) {
+function Decals({ sub, onMount, peek, setPeek }) {
   const mounts = DECAL_MOUNTS[sub] || []; if (!mounts.length) return null;
   const mount = mounts.includes(decalMount[sub]) ? decalMount[sub] : mounts[0], cur = wardrobe.decalChosen(sub, mount), col = wardrobe.decalColors(sub);
   const card = (it) => {
@@ -81,7 +88,8 @@ function Decals({ sub, onMount }) {
         <div class="wd-name">{trophy ? wardrobe.speciesName(it.species) : t(it.name)}</div>
         <Action cur={it === cur} st={st} price={priceFor(sub, it.cost)}
           locked={trophy ? '\u2605\u2605\u2605' : t('Level {n}', { n: it.level })} lockTitle={trophy ? t('Earn three stars on this animal\u2019s encyclopedia page') : undefined}
-          onFit={() => wardrobe.equipDecal(sub, mount, it)} onBuy={() => wardrobe.buyDecal(sub, mount, it)} />
+          peeked={!!peek && peek.slot === 'decal' && peek.mount === mount && peek.it === it} onPeek={() => setPeek({ slot: 'decal', mount, it })}
+          onFit={() => { setPeek(null); wardrobe.equipDecal(sub, mount, it); }} onBuy={() => { setPeek(null); wardrobe.buyDecal(sub, mount, it); }} />
       </div>
     );
   };
@@ -91,7 +99,7 @@ function Decals({ sub, onMount }) {
     <>
       <h3>{t('Decals')}</h3>
       <div class="wd-chips">
-        {mounts.map((m) => <button key={m} class={m === mount ? 'on' : ''} onClick={() => { decalMount[sub] = m; onMount(); }}>{t(DECAL_MOUNT_NAMES[m])}</button>)}
+        {mounts.map((m) => <button key={m} class={m === mount ? 'on' : ''} onClick={() => { decalMount[sub] = m; setPeek(null); onMount(); }}>{t(DECAL_MOUNT_NAMES[m])}</button>)}
       </div>
       <div class="wd-grid wd-decals">
         {DECALS.filter((it) => it.group === 'none' || it.group === 'shape').map(card)}
@@ -110,14 +118,16 @@ function Decals({ sub, onMount }) {
 export function SkinsView({ sub }) {
   const [, bump] = useReducer((n) => n + 1, 0);
   useBus(['wardrobe', 'wallet', 'fleet', 'swap', 'stars']);
-  const sig = [...SLOTS.map((s) => wardrobe.chosen(s, sub).id), ...(DECAL_MOUNTS[sub] || []).map((m) => wardrobe.decalChosen(sub, m).id), wardrobe.game.fleet.has('lamp', sub) ? 1 : 0].join();
-  const apply = (api) => { const v = wardrobe.previewOf(sub); api.setPaint(v.paint); api.setDecals(v.decals); api.setLamps(v.lamps); };
+  const [peek, setPeek] = useState(null);   // the item on show in the preview before it is bought: { slot, it } (decals: slot 'decal' + mount)
+  const ov = peek ? (peek.slot === 'decal' ? { decal: peek.it, mount: peek.mount } : { [peek.slot]: peek.it }) : {};
+  const sig = [peek ? peek.slot + ':' + peek.it.id + (peek.mount || '') : '', ...SLOTS.map((s) => wardrobe.chosen(s, sub).id), ...(DECAL_MOUNTS[sub] || []).map((m) => wardrobe.decalChosen(sub, m).id), wardrobe.game.fleet.has('lamp', sub) ? 1 : 0].join();
+  const apply = (api) => { const v = wardrobe.previewOf(sub, ov); api.setPaint(v.paint); api.setDecals(v.decals); api.setLamps(v.lamps); };
   return (
     <>
       <SubPreview class="wd-prev" type={sub} sig={sig} apply={apply} />
       <p class="muted">{t('logbook level {n} · looks only, no effect on performance', { n: levelOf(sub) })}</p>
-      {SLOTS.map((slot) => <Slot key={slot} slot={slot} sub={sub} />)}
-      <Decals sub={sub} onMount={bump} />
+      {SLOTS.map((slot) => <Slot key={slot} slot={slot} sub={sub} peek={peek} setPeek={setPeek} />)}
+      <Decals sub={sub} onMount={bump} peek={peek} setPeek={setPeek} />
     </>
   );
 }
