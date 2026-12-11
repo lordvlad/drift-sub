@@ -18,11 +18,12 @@ export function captureView(game) {
   snapCam.quaternion.setFromEuler(EUL.set(-sub.pitch, sub.yaw, 0)).multiply(Q180); snapCam.updateMatrixWorld(true);
   const hidden = []; game.subModel.group.traverse((o) => { if (o.isMesh && o.visible) { o.visible = false; hidden.push(o); } });
   const ps = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov) / 2), oldB = bubbles.uScale.value, oldS = snow.u.uScale.value;
-  bubbles.uScale.value = ps; snow.u.uScale.value = ps;
+  const pk = game.plankton.u.uScale, oldP = pk.value;
+  bubbles.uScale.value = ps; snow.u.uScale.value = ps; pk.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
   for (const o of hidden) o.visible = true;
-  bubbles.uScale.value = oldB; snow.u.uScale.value = oldS;
+  bubbles.uScale.value = oldB; snow.u.uScale.value = oldS; pk.value = oldP;
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);
   const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(rt, 0, 0, w, h, buf);
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;

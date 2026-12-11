@@ -434,7 +434,7 @@ function captureSnapshot() {
   const ps = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov) / 2), oldB = bubbles.uScale.value, oldS = snow.u.uScale.value;
   bubbles.uScale.value = ps; snow.u.uScale.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
-  const flags = { strobe: false }; bus.emit('capture', { phase: 'before', cam: snapCam, flags });
+  const flags = { strobe: false }; bus.emit('capture', { phase: 'before', cam: snapCam, flags, h });
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;

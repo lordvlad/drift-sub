@@ -29,6 +29,8 @@ Animals are shy. Drive slowly and they let you come close. Rush at them and scho
 
 The light follows your clock: dawn, day, evening and night. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
 
+At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
+
 ## Submarines
 
 | Submarine | Max depth at the start | Notes |

@@ -67,7 +67,7 @@ function pingSonar() {
 const strobeLights = (on) => { if (on) { G.scene.add(strobeAmb); G.scene.add(strobePt); } else { G.scene.remove(strobeAmb); G.scene.remove(strobePt); } };
 /** compile the shader variants with the extra lights once, when the strobe is armed, so the first flash does not hitch */
 function warmStrobe() { strobeLights(true); try { G.renderer.compile(G.scene, G.camera); } catch { /* compile is only a warm-up */ } strobeLights(false); }
-/** main.js emits 'capture' { phase: 'before', cam, flags } right before the snapshot render and { phase: 'after' } right after it */
+/** main.js emits 'capture' { phase: 'before', cam, flags, h } (h: render height in px) right before the snapshot render and { phase: 'after' } right after it */
 function onCapture(e) {
   const fl = $('flash');
   if (e.phase === 'before') {
