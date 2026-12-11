@@ -73,6 +73,7 @@ registerStrings('de', {
   'Sound: off': 'Ton: aus',
   'Fullscreen': 'Vollbild',
   'Hold the camera steady for a clear shot: the ring turns red while you move.': 'Halte die Kamera ruhig für ein scharfes Foto: Der Ring wird rot, solange du dich bewegst.',
+  'Dolphins are riding your bow wave': 'Delfine reiten auf deiner Bugwelle',
   'bump – engine stopped': 'Stoß – Motor aus',
   'Exit fullscreen': 'Vollbild beenden',
   'sound on': 'Ton an',

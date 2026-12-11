@@ -594,6 +594,11 @@ bus.on('hit', () => {   // the first time the hull is damaged: explain what it c
   try { localStorage.setItem('drift-dmg-hint', '1'); } catch {}
   setTimeout(() => say('Damage cracks your camera lens and lowers what your snapshots sell for. Repair the sub in the Submarine window (Equipment tab).', 9000), 700);
 });
+bus.on('bowride', () => {   // the first time dolphins ride the bow wave: one quiet note per install
+  if (localStorage.getItem('drift-bow-hint')) return;
+  try { localStorage.setItem('drift-bow-hint', '1'); } catch {}
+  say('Dolphins are riding your bow wave', 6000);
+});
 const hurtEl = $('hurt'), sgNow = $('sgNow'), sgTicks = $('sgTicks'), sgNoiseI = $('sgNoiseI'), sgTarget = $('sgTarget'), sgHeatI = $('sgHeatI');
 sgNoiseI.innerHTML = svg('soundOn', 26); sgHeatI.innerHTML = svg('thermo', 26);
 function layoutRuler() {

@@ -1,6 +1,6 @@
 /**
  * Tiny event bus shared by all features.
- * Events: 'frame' {dt, t} · 'snapshot' {shot, rec, zoom} (after a snapshot was stored; rec.id set) · 'sold' {rec, price}
+ * Events: 'bowride' (dolphins started riding the sub's bow wave) · 'frame' {dt, t} · 'snapshot' {shot, rec, zoom} (after a snapshot was stored; rec.id set) · 'sold' {rec, price}
  *         'swap' {id} (active submarine changed) · 'hit' {speed, k} (hull impact) · 'dive' {depth} (new max depth reached)
  */
 const handlers = new Map();

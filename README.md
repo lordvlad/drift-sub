@@ -25,7 +25,7 @@ Get the Android app: tap the download icon on the title screen of the web versio
 
 ## The sea
 
-Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow.
+Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow. Cruise steadily and now and then a pod of dolphins swims in to ride the wave at your bow. Boost, turn sharply or come too close and they dart away.
 
 The light follows your clock: dawn, day, evening and night. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
 

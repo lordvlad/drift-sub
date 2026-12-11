@@ -91,6 +91,7 @@ export class Sub {
     if (!mo.overheated && mo.heat >= 1) mo.overheated = true; else if (mo.overheated && mo.heat <= HEAT_RELEASE) mo.overheated = false;
     mo.capK += ((mo.overheated ? HEAT_CAP : 1) - mo.capK) * (1 - Math.exp(-dt * (mo.overheated ? 1.2 : 0.8)));
     const boost = input.boost && !mo.overheated, over = clamp((1 - mo.capK) / (1 - HEAT_CAP), 0, 1);
+    this.boosting = !!boost;   // read by the fauna (dolphins riding the bow wave leave when the sub boosts)
     const thrust = this.throttle * tt * (boost ? 1.6 : 1) * mo.capK;
     const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
     const latK = 1.5 + 0.25 * lm;

@@ -8,6 +8,7 @@ import { humpbackGeometry, blueWhaleGeometry } from './models/whale.js';
 import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
 import { enableBend, enableHead, bendInstance, resetBend, arcBend } from './bend.js';
+import { bus } from './bus.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -449,6 +450,13 @@ class Pod {
     this.YAW = new Float32Array(max); this.PIT = new Float32Array(max);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.yawRate = 0; this.t = 0; this.n = 0;
     this.active = false; this.timer = o.first(); this.fear = 0; this.cur = 0; this.orb = 1;
+    if (o.ride) {   // bow riding (dolphins): per-member agent state for the riders, see rideStart / rideMember
+      this.RM = new Uint8Array(max);   // 0 follows its pod slot, 1 joins the bow, 2 rides, 3 peels off, 4 rejoins the pod, 5 flees
+      this.RV = new Float32Array(max); this.RA = new Float32Array(max); this.RYR = new Float32Array(max); this.RAL = new Float32Array(max); this.RLT = new Float32Array(max);
+      this.RDY = new Float32Array(max); this.RW = new Float32Array(max); this.RPH = new Float32Array(max); this.RTM = new Float32Array(max);
+    }
+    this.rider = false; this.rp = 0; this.rdone = false; this.rt = 0; this.rjt = 0; this.rdur = 0; this.rarr = false; this.rcancel = false; this.rside = 1; this.rsub = null;
+    this.steadyT = 0; this.calm = 1; this.nAg = 0; this.avx = 0; this.avy = 0; this.avz = 0;
   }
   spawn(field, sub) {
     const o = this.o, a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.8, 1.8), d = R(110, 140);
@@ -474,11 +482,13 @@ class Pod {
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cur = 0; this.orb = Math.random() < 0.5 ? 1 : -1; if (this.HD) this.HD.fill(0);
     this.fq = o.beat[0] + this.speed * o.beat[1]; this.mat.userData.u.uFreq.value = this.fq;
+    this.rider = !!o.ride && Math.random() < 1 / 3; this.rp = 0; this.rdone = false; this.steadyT = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0);   // a third of the dolphin pods are riders, decided here so it stays rare and special
   }
   bandY(y, ground) { return bandY(this.sp, y, ground, this.len * 0.5 + 1.5); }
   update(dt, field, sub) {
     const o = this.o; this.t += dt; const t = this.t;
-    const f = alarm(sub, this.pos.x, this.pos.y, this.pos.z, o.shy);
+    if (this.rider) this.rideTick(dt, field, sub);
+    const f = alarm(sub, this.pos.x, this.pos.y, this.pos.z, o.shy) * this.calm;
     this.fear += (f - this.fear) * (1 - Math.exp(-dt * (f > this.fear ? 3 : 0.4)));
     const away = Math.atan2(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
     // the pod swings away in a wide arc: turn rate capped (o.turn rad/s) and eased in with a limited turn acceleration
@@ -492,6 +502,11 @@ class Pod {
       steer = clamp(angDiff(this.yaw, aim), -1, 1) * this.cur * 1.1;
       cruise = this.speed * (1 - 0.5 * this.cur * (1 - clamp((dist - cu.hold) / 40, 0, 1)));
     }
+    if ((this.rp === 1 || this.rp === 2) && sub === this.rsub) {   // riding (and peeling off): the rest of the pod trails the sub 15 m behind and 7 m aside at its speed and does not flee
+      const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), qx = sub.pos.x - hx * 15 + hz * 7 * this.rside - this.pos.x, qz = sub.pos.z - hz * 15 - hx * 7 * this.rside - this.pos.z;
+      steer = clamp(angDiff(this.yaw, Math.atan2(qx, qz)), -1, 1) * 1.1;
+      cruise = clamp(Math.hypot(sub.vel.x, sub.vel.z) + clamp((qx * hx + qz * hz) * 0.15, -2, 2), 1.5, 8);
+    }
     const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2 + steer, -o.turn, o.turn);
     this.yawRate += clamp((target - this.yawRate) * (1 - Math.exp(-dt * (0.5 + this.fear * 0.8))), -o.yawAcc * dt, o.yawAcc * dt);
     const lx = this.pos.x, ly = this.pos.y, lz = this.pos.z;
@@ -499,7 +514,7 @@ class Pod {
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), L = this.len;
     let gA = field.heightAt(this.pos.x, this.pos.z);
     for (const k of [1, 2, 4, 6]) gA = Math.max(gA, field.heightAt(this.pos.x + ax * L * k, this.pos.z + az * L * k));
-    const wantY = this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06)), gA + L * 0.8), gA);
+    const wantY = (this.rp === 1 || this.rp === 2) && sub === this.rsub ? this.bandY(Math.max(sub.pos.y - 1.2, gA + L * 0.8), gA) : this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06)), gA + L * 0.8), gA);
     const dy = clamp((wantY - this.pos.y) * 0.2, -1.2, 2.2);
     const spd = swim(this, dt, cruise, o.burst, o.acc, o.jerk);
     this.fq = easeTo(this.fq, Math.min(o.beat[2], o.beat[0] + spd * o.beat[1]), dt, 1.2);   // tail beat eased: no sudden changes in rhythm
@@ -507,29 +522,38 @@ class Pod {
     this.pitch += (clamp(dy / Math.max(1, spd), -0.35, 0.55) - this.pitch) * (1 - Math.exp(-dt * 1.0));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    this.avx = ax * cp * spd; this.avy = Math.sin(this.pitch) * spd; this.avz = az * cp * spd;
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), k = 1 - Math.exp(-dt * (0.8 + spd * 0.05)), arr = this.mesh.instanceMatrix.array;
     const dlx = this.pos.x - lx, dly = this.pos.y - ly, dlz = this.pos.z - lz;   // members ride along with the leader's motion, then settle softly into their slots (no lag build-up, no jitter)
+    let nAg = 0; const RM = this.RM, guard = this.rp > 0;
     for (let i = 0; i < this.n; i++) {
-      const j = i * 3, ox = this.OFF[j], oy = this.OFF[j + 1], oz = this.OFF[j + 2];
-      const bob = Math.sin(t * o.bob + this.PH[i]) * L * 0.22;
-      const tx = this.pos.x + rx * ox + ax * oz, tz = this.pos.z + rz * ox + az * oz;
-      let ty = this.pos.y + oy + bob;
-      const px = this.P[j], py = this.P[j + 1], pz = this.P[j + 2];
-      this.P[j] += dlx + (tx - px) * k; this.P[j + 2] += dlz + (tz - pz) * k; this.P[j + 1] += dly + (ty - py) * k;
-      const floor = field.heightAt(this.P[j], this.P[j + 2]) + this.SC[i] * 0.2 + 0.6;   // members never touch the seabed
-      if (this.P[j + 1] < floor) this.P[j + 1] = floor;
-      if (this.P[j + 1] > -1.5) this.P[j + 1] = -1.5;
-      const vx = this.P[j] - px, vy = this.P[j + 1] - py, vz = this.P[j + 2] - pz, h = Math.hypot(vx, vz);
-      if (h > 1e-4) {   // heading follows the member's own motion, within 0.5 rad of the leader's and eased
-        const wy = this.yaw + clamp(angDiff(this.yaw, Math.atan2(vx, vz)), -0.5, 0.5);
-        this.YAW[i] += angDiff(this.YAW[i], wy) * (1 - Math.exp(-dt * 4));
-        this.PIT[i] += (clamp(Math.atan2(vy, h), -0.5, 0.5) - this.PIT[i]) * (1 - Math.exp(-dt * 5));
+      const j = i * 3;
+      let roll = this.yawRate;
+      if (RM && RM[i]) { this.rideMember(i, dt, sub, field); nAg++; roll = this.RYR[i]; }
+      else {
+        const ox = this.OFF[j], oy = this.OFF[j + 1], oz = this.OFF[j + 2];
+        const bob = Math.sin(t * o.bob + this.PH[i]) * L * 0.22;
+        const tx = this.pos.x + rx * ox + ax * oz, tz = this.pos.z + rz * ox + az * oz;
+        let ty = this.pos.y + oy + bob;
+        const px = this.P[j], py = this.P[j + 1], pz = this.P[j + 2];
+        this.P[j] += dlx + (tx - px) * k; this.P[j + 2] += dlz + (tz - pz) * k; this.P[j + 1] += dly + (ty - py) * k;
+        const floor = field.heightAt(this.P[j], this.P[j + 2]) + this.SC[i] * 0.2 + 0.6;   // members never touch the seabed
+        if (this.P[j + 1] < floor) this.P[j + 1] = floor;
+        if (this.P[j + 1] > -1.5) this.P[j + 1] = -1.5;
+        if (guard) this.hullGuard(j, this.SC[i], sub);
+        const vx = this.P[j] - px, vy = this.P[j + 1] - py, vz = this.P[j + 2] - pz, h = Math.hypot(vx, vz);
+        if (h > 1e-4) {   // heading follows the member's own motion, within 0.5 rad of the leader's and eased
+          const wy = this.yaw + clamp(angDiff(this.yaw, Math.atan2(vx, vz)), -0.5, 0.5);
+          this.YAW[i] += angDiff(this.YAW[i], wy) * (1 - Math.exp(-dt * 4));
+          this.PIT[i] += (clamp(Math.atan2(vy, h), -0.5, 0.5) - this.PIT[i]) * (1 - Math.exp(-dt * 5));
+        }
       }
-      _pq.setFromEuler(_pe.set(-this.PIT[i], this.YAW[i], -this.yawRate * 0.8));
+      _pq.setFromEuler(_pe.set(-this.PIT[i], this.YAW[i], -roll * 0.8));
       _pm.compose(_pv.set(this.P[j], this.P[j + 1], this.P[j + 2]), _pq, _ps.setScalar(this.SC[i]));
       _pm.toArray(arr, i * 16);
       bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend);   // members arc through turns like the leader
     }
+    this.nAg = nAg;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.HD) {   // heads turn toward the sub (not past the shoulder: a sub behind the member leaves the head straight) and ease back when the curiosity fades
       const hd = o.head, hdA = this.mesh.geometry.attributes.aHead, kk = 1 - Math.exp(-dt * 2.5);
@@ -544,7 +568,119 @@ class Pod {
     }
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 220) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; resetBend(this.mesh); if (this.HD) this.HD.fill(0); }
+  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; this.rp = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0); resetBend(this.mesh); if (this.HD) this.HD.fill(0); }
+  /** a steady cruise nearby arms the ride: speed 2.5 to 6 m/s, no boost, slow heading and pitch change, clear of the seabed and the surface; held for 2.5 s with the pod within 60 m */
+  rideCheck(dt, field, sub) {
+    const d = this.pos.distanceTo(sub.pos);
+    if (d > 75 || this.fear > 0.25 || this.n < 3) { this.steadyT = 0; return; }
+    const f = sub.fwd, gh = Math.max(field.heightAt(sub.pos.x, sub.pos.z), field.heightAt(sub.pos.x + f.x * 12, sub.pos.z + f.z * 12));
+    const steady = sub.speed >= 2.5 && sub.speed <= 6 && !sub.boosting && Math.abs(sub.yawRate) < 0.3 && Math.abs(sub.pitchRate) < 0.3 && Math.abs(sub.vel.y) < 1.6 && sub.pos.y < -4.5 && sub.pos.y - gh >= 8;
+    this.steadyT = steady ? this.steadyT + dt : 0;
+    if (this.steadyT >= 2.5 && d < 60) this.rideStart(sub);
+  }
+  /** 2 to 4 of the members nearest to the sub swing in to slots 1.5 to 3 m ahead of its nose, left and right, slightly below; the others trail behind */
+  rideStart(sub) {
+    const n = this.n, nR = Math.min(n - 1, 2 + Math.floor(Math.random() * 3)), P = this.P, idx = [];
+    for (let i = 0; i < n; i++) idx.push(i);
+    const d2 = (i) => (P[i * 3] - sub.pos.x) ** 2 + (P[i * 3 + 1] - sub.pos.y) ** 2 + (P[i * 3 + 2] - sub.pos.z) ** 2;
+    idx.sort((a, b) => d2(a) - d2(b));
+    const nose = sub.radius * 1.6, s0 = Math.random() < 0.5 ? 1 : -1;
+    for (let k = 0; k < nR; k++) {
+      const i = idx[k], row = k >> 1, side = k % 2 ? -s0 : s0;
+      this.RM[i] = 1; this.RV[i] = this.v ?? this.speed; this.RA[i] = 0; this.RYR[i] = this.yawRate; this.RW[i] = 0; this.RPH[i] = this.PH[i]; this.RTM[i] = 0;
+      this.RAL[i] = Math.min(nose + 3, nose + 1.7 + Math.random() * 0.8 + row * 0.4); this.RLT[i] = side * (1 + row * 0.9 + Math.random() * 0.3); this.RDY[i] = -0.5 - row * 0.2 - Math.random() * 0.15;
+    }
+    this.rp = 1; this.rt = 0; this.rjt = 0; this.rarr = false; this.rcancel = false; this.rdur = R(20, 45); this.rside = -s0; this.rsub = sub; this.nAg = nR; this.steadyT = 0;
+  }
+  /** ride bookkeeping: calm returns after it ends, cancel (flee) / end (peel off) decisions */
+  rideTick(dt, field, sub) {
+    if (this.rp !== 1 && this.rp !== 2 && this.calm < 1) this.calm = Math.min(1, this.calm + dt / 8);   // the alarm fades back in gently after a ride
+    if (this.rp === 0) { if (!this.rdone) this.rideCheck(dt, field, sub); return; }
+    const spooked = sub.boosting || sub.speed > 7 || Math.abs(sub.yawRate) > 0.8 || this.rcancel;
+    if (this.rp === 1 || this.rp === 2) {
+      if (this.rp === 1) { if (this.rarr) this.rt += dt; else this.rjt += dt; }
+      const gh = this.rp === 1 ? field.heightAt(sub.pos.x, sub.pos.z) : 0;
+      if (this.rsub && sub !== this.rsub) { this.rideEnd(false); this.rsub = null; }   // another sub is flown now (mini sub out / back): hand the riders back to the pod
+      else if (spooked) this.rideCancel();
+      else if (this.rp === 1 && (this.rt > this.rdur || this.rjt > 30 || sub.speed < 1.5 || sub.pos.y > -3.5 || sub.pos.y - gh < 4.5)) this.rideEnd(true);
+    }
+    if (this.rp >= 2 && this.nAg === 0) { this.rp = 0; this.rdone = true; }
+  }
+  rideEnd(peel) {
+    this.rp = 2; this.calm = 0;
+    for (let i = 0; i < this.n; i++) { const m = this.RM[i]; if (m === 1 || m === 2 || (!peel && m === 3)) { this.RM[i] = peel && m === 2 ? 3 : 4; this.RTM[i] = 0; } }
+  }
+  /** the shy flee: riders bolt away from the sub, the pod's own alarm takes over */
+  rideCancel() {
+    this.rp = 3; this.rcancel = false; this.rsub = null; this.calm = 1; this.fear = Math.max(this.fear, 0.9);
+    for (let i = 0; i < this.n; i++) { const m = this.RM[i]; if (m >= 1 && m <= 3) { this.RM[i] = 5; this.RTM[i] = 0; } }
+  }
+  /** keeps a member out of the sub's hull (a capsule: radius sub.radius, axis 0.6 radius either way): never closer than radius + 0.8 m to the axis; returns the clearance to the hull surface */
+  hullGuard(j, sc, sub) {
+    const P = this.P, f = sub.fwd, r = sub.radius, h = 0.6 * r, dx = P[j] - sub.pos.x, dy = P[j + 1] - sub.pos.y, dz = P[j + 2] - sub.pos.z;
+    const t = clamp(dx * f.x + dy * f.y + dz * f.z, -h, h);
+    let qx = dx - f.x * t, qy = dy - f.y * t, qz = dz - f.z * t, d = Math.hypot(qx, qy, qz); const d0 = d;
+    const min = r + 0.8 + 0.1 * sc;
+    if (d < min) {
+      if (d < 1e-3) { qx = 0; qy = 1; qz = 0; d = 1; }
+      const s = min / d; P[j] = sub.pos.x + f.x * t + qx * s; P[j + 1] = sub.pos.y + f.y * t + qy * s; P[j + 2] = sub.pos.z + f.z * t + qz * s;
+    }
+    return d0 - r;
+  }
+  /**
+   * One agent member (RM 1..5). It steers its own velocity toward W = target velocity + a gain on the position error (capped relative closing speed): the target is a slot at the
+   * sub's bow (join / ride / peel off, moving with the sub), its pod slot (rejoin) or straight away from the sub (flee). Turn rate, turn acceleration and the jerk-limited speed
+   * are the pod's own limits, so a rider swings in on an arc and matches speed instead of popping into place.
+   */
+  rideMember(i, dt, sub, field) {
+    const o = this.o, j = i * 3, P = this.P, sc = this.SC[i], f = sub.fwd; let m = this.RM[i];
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), om = this.fq * 0.8;   // porpoise rhythm follows the tail beat, which follows the (matched) speed
+    this.RPH[i] += dt * om; this.RTM[i] += dt;
+    this.RW[i] += ((m === 2 ? 1 : 0) - this.RW[i]) * (1 - Math.exp(-dt * 0.7));   // the leaps fade in once settled at the bow
+    const w = this.RW[i], bob = Math.sin(this.RPH[i]) * 0.3 * w, bobV = Math.cos(this.RPH[i]) * 0.3 * om * w;
+    let wx, wy, wz, dist = 0, vT = 0;
+    if (m === 5) {   // flee: away from the sub, level
+      const dx = P[j] - sub.pos.x, dz = P[j + 2] - sub.pos.z, dh = Math.hypot(dx, dz) || 1, sp = o.burst * 0.8;
+      wx = dx / dh * sp; wy = 0; wz = dz / dh * sp;
+    } else {
+      let tx, ty, tz, vx, vy, vz, rel;
+      if (m <= 3) {
+        let a = this.RAL[i], l = this.RLT[i], dy = this.RDY[i];
+        if (m === 3) { const p = clamp(this.RTM[i] / 6, 0, 1), e = p * p * (3 - 2 * p); a -= 4 * e; l += (l < 0 ? -9 : 9) * e; dy -= 0.5 * e; }   // peel off: the slot slides out and back in a gentle arc
+        tx = sub.pos.x + f.x * a + hz * l; ty = sub.pos.y + f.y * a + dy + bob; tz = sub.pos.z + f.z * a - hx * l;
+        vx = sub.vel.x; vy = sub.vel.y + bobV; vz = sub.vel.z; rel = m === 1 ? 4.5 : 3; vT = sub.speed;
+      } else {
+        const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), ox = this.OFF[j], oz = this.OFF[j + 2];
+        tx = this.pos.x + Math.cos(this.yaw) * ox + ax * oz; tz = this.pos.z - Math.sin(this.yaw) * ox + az * oz; ty = this.pos.y + this.OFF[j + 1];
+        vx = this.avx; vy = this.avy; vz = this.avz; rel = 5; vT = Math.hypot(vx, vy, vz);
+      }
+      const ex = tx - P[j], ey = ty - P[j + 1], ez = tz - P[j + 2]; dist = Math.hypot(ex, ey, ez);
+      const g = Math.min(0.5, rel / Math.max(dist, 1e-3));
+      wx = vx + ex * g; wy = vy + ey * g; wz = vz + ez * g;
+    }
+    const sp = clamp(Math.hypot(wx, wy, wz), 1, o.burst * 0.85), wm = Math.max(1e-3, Math.hypot(wx, wy, wz));
+    const desYaw = Math.atan2(wx, wz), desPit = clamp(Math.asin(clamp(wy / wm, -1, 1)), -0.6, 0.6);
+    const turn = Math.min(1, o.turn * 1.4);
+    this.RYR[i] += clamp((clamp(angDiff(this.YAW[i], desYaw) * 2, -turn, turn) - this.RYR[i]) * 3, -o.yawAcc * 2 * dt, o.yawAcc * 2 * dt);
+    this.YAW[i] += this.RYR[i] * dt;
+    this.PIT[i] += (desPit - this.PIT[i]) * (1 - Math.exp(-dt * 1.8));
+    const dv = sp - this.RV[i], wantA = clamp(dv * 1.2, -o.acc * 0.5, o.acc);
+    this.RA[i] += clamp(wantA - this.RA[i], -o.jerk * dt, o.jerk * dt); this.RV[i] += this.RA[i] * dt;
+    const cp = Math.cos(this.PIT[i]), v = this.RV[i];
+    P[j] += Math.sin(this.YAW[i]) * cp * v * dt; P[j + 1] += Math.sin(this.PIT[i]) * v * dt; P[j + 2] += Math.cos(this.YAW[i]) * cp * v * dt;
+    const floor = field.heightAt(P[j], P[j + 2]) + sc * 0.2 + 0.6;   // never touches the seabed or breaks the surface
+    if (P[j + 1] < floor) P[j + 1] = floor;
+    if (P[j + 1] > -1.5) P[j + 1] = -1.5;
+    const clear = this.hullGuard(j, sc, sub);
+    if (m <= 3 && clear < 1.2) this.rcancel = true;   // a rider closer than 1.2 m to the hull spooks the pod
+    // state changes
+    if (m === 1 && dist < 2.2 && Math.abs(v - vT) < 1.2) {
+      this.RM[i] = 2; if (!this.rarr) { this.rarr = true; this.rt = 0; bus.emit('bowride'); }
+    } else if (m === 2 && dist > 6) this.RM[i] = 1;
+    else if (m === 3 && this.RTM[i] >= 6) { this.RM[i] = 4; this.RTM[i] = 0; }
+    else if (m === 5 && (this.RTM[i] > 4 || Math.hypot(P[j] - sub.pos.x, P[j + 2] - sub.pos.z) > 30)) { this.RM[i] = 4; this.RTM[i] = 0; }
+    else if (m === 4 && dist < 1.8 && Math.abs(v - vT) < 0.8) this.RM[i] = 0;
+  }
 }
 
 export class Fauna {
@@ -564,7 +700,7 @@ export class Fauna {
         speed: [1.2, 2], alt: [3, 12], margin: 3, clear: 0.1, turn: 0.8, bank: 0.5, exotic: 0.05, pulse: true }),
     ];
     this.pods = [
-      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', bend: [0.8, 0.6], shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
+      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', ride: true, bend: [0.8, 0.6], shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
       new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: [0.7, 0.5], shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
       // narwhals: the males (with the tusk) travel in their own bachelor pods, females with calves and juveniles have none, so the two groups are two pods
       new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
@@ -667,4 +803,14 @@ export class Fauna {
     return best;
   }
   forceWhale(sub) { this.whale.spawn(this.field, sub); }
+  /** scripted shots / tests: a dolphin pod (a bow rider unless `rider` is false) `ahead` m in front of the sub and `lat` m to the side, level with it, heading the way the sub does; null if the water is too shallow */
+  forceDolphins(sub, rider = true, ahead = 30, lat = 15) {
+    const p = this.pods.find((q) => q.o.ride); if (!p) return null;
+    p.despawn(); p.spawn(this.field, sub); if (!p.active) return null;
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, y = Math.max(sub.pos.y, this.field.heightAt(x, z) + 6);
+    const dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
+    p.pos.set(x, y, z); p.yaw = sub.yaw; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = rider;
+    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = sub.yaw; p.PIT[i] = 0; }
+    return p;
+  }
 }
