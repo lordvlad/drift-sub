@@ -6,15 +6,13 @@ Play in a browser: https://lordvlad.github.io/drift-sub/
 Get the Android app: tap the download icon on the title screen of the web version for the steps (a Google Play test group, or a plain APK).
 
 <p>
-  <img src="android/store/de-DE/phone-2.png" alt="The submarine over a coral reef in purple evening light" width="49%">
-  <img src="android/store/de-DE/phone-3.png" alt="A school of dark fish passing the submarine" width="49%">
+  <img src="android/store/de-DE/phone-1.png" alt="The title screen with the controls" width="49%">
+  <img src="android/store/de-DE/phone-2.png" alt="The Lemon submarine in a coral reef in daylight" width="49%">
 </p>
 <p>
-  <img src="android/store/de-DE/phone-4.png" alt="The submarine in open water with bubbles rising from the seabed" width="49%">
-  <img src="android/store/de-DE/phone-1.png" alt="The title screen with the controls" width="49%">
+  <img src="android/store/de-DE/phone-3.png" alt="The Manta submarine, a wide flat glider, above a reef" width="49%">
+  <img src="android/store/de-DE/phone-4.png" alt="The camera view with three sea lions swimming past a reef" width="49%">
 </p>
-
-These screenshots come from the first Google Play release. The submarines have been redrawn since.
 
 ## What you do
 
