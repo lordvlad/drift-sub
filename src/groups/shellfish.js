@@ -40,10 +40,10 @@ const SP = Object.fromEntries(SHELLFISH.map((s) => [s.id, s]));
 // patches: pooled InstancedMeshes (cap shells each); target: how many live at once; first / next: spawn delay (s) at start / after a recycle; size: model scale; sens: alarm() sensitivity;
 // thr: fright (0..1) that shuts it; rest: seconds it stays shut; base: resting gape (rad); rate: [close, open] speed (rad/s); twitch: a random shell shuts by itself every few seconds
 const CFG = {
-  oyster: { cap: 40, patches: 5, target: 4, first: [0, 8], next: [3, 10], size: [0.7, 1.7], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
-  giantclam: { cap: 1, patches: 4, target: 2, first: [2, 20], next: [15, 50], size: [0.6, 1.1], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
-  hardclam: { cap: 8, patches: 6, target: 5, first: [0, 10], next: [4, 12], size: [0.75, 1.25], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
-  pearloyster: { cap: 2, patches: 3, target: 1, first: [30, 120], next: [90, 240], size: [0.8, 1.2], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
+  oyster: { cap: 40, patches: 5, target: 4, first: [0, 8], next: [3, 10], size: [2.1, 5.1], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
+  giantclam: { cap: 1, patches: 4, target: 2, first: [2, 20], next: [15, 50], size: [1.2, 2.2], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
+  hardclam: { cap: 8, patches: 6, target: 5, first: [0, 10], next: [4, 12], size: [2.6, 4.4], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
+  pearloyster: { cap: 2, patches: 3, target: 1, first: [30, 120], next: [90, 240], size: [2, 3], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
 };
 
 // ───────────────────────────── material ─────────────────────────────
@@ -236,11 +236,11 @@ function groundAt(f, x, z) {
 const LAYOUT = {
   /** 12-40 oysters heaped in a disc, the middle piled higher, leaning every way (none inside a boulder) */
   oyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, Rb = 0.1 + 0.07 * Math.sqrt(n), q = new THREE.Quaternion(); let k = 0;
+    const cfg = patch.cfg, G = cfg.size[0] / 0.7, Rb = (0.1 + 0.07 * Math.sqrt(n)) * G, q = new THREE.Quaternion(); let k = 0;
     for (let i = 0; i < n; i++) {
       const r = Rb * Math.sqrt((i + R(0.1, 0.9)) / n), a = i * 2.39996 + R(-0.5, 0.5), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
-      if (patch.group.blocked(ix, iz, 0.25)) continue;
-      const pile = 0.12 * Math.pow(1 - r / Rb, 1.4), g = groundAt(f, ix, iz);
+      if (patch.group.blocked(ix, iz, 0.25 * G)) continue;
+      const pile = 0.12 * G * Math.pow(1 - r / Rb, 1.4), g = groundAt(f, ix, iz);
       orient(q, _gn, R(0, 6.283), -R(0.05, 1.25), R(-0.6, 0.6));
       patch.put(k++, ix, g + pile, iz, q, s, -patch.P.Hl * R(0.2, 0.5), R(cfg.base[0], cfg.base[1]));
     }
@@ -258,10 +258,10 @@ const LAYOUT = {
   },
   /** 1 or 3-8 hard clams standing in the sand, hinge up, siphons out toward the side */
   hardclam(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, q = new THREE.Quaternion(), spread = n > 1 ? 0.7 + 0.3 * n : 0; let k = 0;
+    const cfg = patch.cfg, G = cfg.size[0] / 0.75, q = new THREE.Quaternion(), spread = n > 1 ? (0.7 + 0.3 * n) * (1 + 0.45 * (G - 1)) : 0; let k = 0;
     for (let i = 0; i < n; i++) {
       const r = n > 1 ? spread * Math.sqrt(R(0.05, 1)) : 0, a = R(0, 6.283), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
-      if (patch.group.blocked(ix, iz, 0.15)) continue;
+      if (patch.group.blocked(ix, iz, 0.15 * G)) continue;
       const g = groundAt(f, ix, iz);
       orient(q, [0, 1, 0], R(0, 6.283), Math.PI / 2 + R(-0.25, 0.25), R(-0.3, 0.3));
       patch.put(k++, ix, g, iz, q, s, patch.P.L * 0.38, R(cfg.base[0], cfg.base[1]));
@@ -271,10 +271,10 @@ const LAYOUT = {
   },
   /** one pearl oyster or a pair, lying on the rock edge, the gape tilted up toward the viewer; about half hold a pearl */
   pearloyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
+    const cfg = patch.cfg, G = cfg.size[0] / 0.8, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
     for (let i = 0; i < n; i++) {
-      const a = yaw0 + i * 2.4 + R(-0.5, 0.5), r = i ? R(0.45, 0.8) : 0, ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
-      if (patch.group.blocked(ix, iz, 0.3)) continue;
+      const a = yaw0 + i * 2.4 + R(-0.5, 0.5), r = i ? R(0.45, 0.8) * G : 0, ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
+      if (patch.group.blocked(ix, iz, 0.3 * G)) continue;
       const g = groundAt(f, ix, iz);
       orient(q, _gn, R(0, 6.283), -R(0.25, 0.7), R(-0.2, 0.2));
       patch.put(k++, ix, g, iz, q, s, -patch.P.Hl * 0.5, R(cfg.base[0], cfg.base[1]), Math.random() < 0.5 ? 1 : 0);
