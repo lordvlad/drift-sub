@@ -11,6 +11,7 @@
     "bundle": "bun android/bundle.ts",
     "play": "bun android/play-upload.ts",
     "listing": "bun android/play-listing.ts",
+    "release": "bun tools/release.ts",
     "meshcheck": "bun tools/mesh-check.mjs"
   },
   "dependencies": {
