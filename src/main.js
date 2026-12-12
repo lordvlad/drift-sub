@@ -704,7 +704,7 @@ function frame(now) {
   if (mini.on) mini.tick(t, fst.hasLamp ? lampLevel : 0, lampMode === 'red' && fst.redLight, input);
   surface.follow(camera.position);
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position);
-  audio.update(dt, act, fauna.whaleLevel);
+  audio.update(dt, act, camera, fauna.voices);
   if (wantSnap) {
     { wantSnap = false;
     if (started && vf && vfBlend > 0.95 && !snapBusy && snapPending < 3 && !album.isOpen) {

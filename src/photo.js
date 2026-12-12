@@ -49,14 +49,15 @@ export function scorePhoto(ctx) {
   camera.updateMatrixWorld(true);
   const cp = camera.position, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
   const seen = new Map();
-  const see = (sp, kind, len, x, y, z, maxDist, minFrac, key = sp.id) => {
+  const see = (sp, kind, len, x, y, z, maxDist, minFrac, key = sp.id, info = null) => {
     const d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
     if (d > maxDist || d < 0.5) return false;
     const frac = len / d / tanH;
     if (frac < minFrac) return false;
     const n = inView(camera, x, y, z, tmp); if (!n) return false;
-    let e = seen.get(key); if (!e) seen.set(key, e = { sp, kind, count: 0, frac: 0, len: 0, cent: 0, cx: 0, cy: 0, x0: 9, x1: -9, y0: 9, y1: -9 });
-    e.count++; e.cx += n.x; e.cy += n.y; e.frac = Math.max(e.frac, frac); e.len = Math.max(e.len, len); e.cent += composition(n.x, n.y);
+    let e = seen.get(key); if (!e) seen.set(key, e = { sp, kind, count: 0, frac: 0, len: 0, cent: 0, cx: 0, cy: 0, x0: 9, x1: -9, y0: 9, y1: -9, dmin: 1e9, info: null });
+    if (info && frac >= e.frac) e.info = info;   // the individual that fills most of the frame speaks for the species
+    e.count++; e.cx += n.x; e.cy += n.y; e.frac = Math.max(e.frac, frac); e.len = Math.max(e.len, len); e.cent += composition(n.x, n.y); e.dmin = Math.min(e.dmin, d);
     if (n.x < e.x0) e.x0 = n.x; if (n.x > e.x1) e.x1 = n.x; if (n.y < e.y0) e.y0 = n.y; if (n.y > e.y1) e.y1 = n.y;
     return true;
   };
@@ -124,9 +125,10 @@ export function scorePhoto(ctx) {
   }
   const emit = (sp, kind, len, x, y, z, o = {}) => {
     if (o.skipOcclusion !== true && !o.checked && occluded(field, cp, v.set(x, y, z))) return;
-    see(sp, kind, len, x, y, z, o.maxDist ?? 140, o.minFrac ?? 0.008);
+    see(sp, kind, len, x, y, z, o.maxDist ?? 140, o.minFrac ?? 0.008, sp.id, o.info);   // o.info: extra facts about the individual (open, pearl, bank ...), kept for the price and the stars
   };
   emit.occluded = (x, y, z) => occluded(field, cp, v.set(x, y, z));
+  emit.cam = cp;   // where the shot is taken (groups that only matter in a photo check it: tiny shellfish)
   for (const g of fauna.groups) if (g.sightings) g.sightings(emit);
   // ---- recognisability: an animal or plant only counts (price, species list, metadata, encyclopedia) when it is big enough to make out and not lost in the dark ----
   const litAt = (x, y, frac) => !sampleLuma || strobe || sampleLuma(x, y, clamp(frac * 0.2, 0.01, 0.06)) >= 0.045;
@@ -159,6 +161,10 @@ export function scorePhoto(ctx) {
     const amt = (FLOOR + e.sp.value * (e.kind === 'fish' ? 1.5 : 1) * PRICE) * fill * centF * groupF * lightF * sharp;   // small schooling fish start 50% higher; the floor lifts small subjects
     animals += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
+    if (e.sp.gape && e.info && e.info.open !== undefined) {   // gaping shellfish (groups/shellfish.js): an open pearl oyster is worth more (a visible pearl most), a shut one less
+      const g = e.sp.gape, k = !e.info.open ? g.closed : e.frac >= g.minFrac ? (e.info.pearl ? g.pearl : g.open) : 1;
+      if (k !== 1) { animals += amt * (k - 1); items.push([!e.info.open ? 'Shell shut' : e.info.pearl ? 'Pearl in view' : 'Shell open', null, k]); }
+    }
   }
   if (calf) { const c = seen.get('calf'), amt = w.sp.value * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]); }
   for (const f of flora) {   // one item per recognised kind: its most prominent plant sets fill and composition, the patch size adds a little; no variety bonus (reefs are everywhere and hold still)
@@ -226,7 +232,7 @@ export function scorePhoto(ctx) {
   if (bw) for (const k in bw) { if (bw[k] > bmax) { bmax = bw[k]; biome = k; } if (bw[k] > 0.05) biomes[k] = r2(bw[k]); }
   const shot = {
     spots: [...seen.values()].filter((e) => e.kind !== 'calf').map((e) => ({
-      id: e.sp.id, name: e.sp.name, kind: e.kind, rare: !!e.sp.rare, frac: r2(e.frac), x: r2(e.cx / e.count), y: r2(e.cy / e.count), count: e.count, school: e.count > 3, cent: r2(e.cent / e.count),
+      id: e.sp.id, name: e.sp.name, kind: e.kind, rare: !!e.sp.rare, frac: r2(e.frac), x: r2(e.cx / e.count), y: r2(e.cy / e.count), count: e.count, school: e.count > 3, cent: r2(e.cent / e.count), dist: r2(e.dmin), ...e.info,
     })),
     calf, phase: ph, depth: Math.round(depth), profile, biome, biomes, landmarks, flora, rays, coral, weed, blur: r2(blur), damage: r2(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, light: r2(lightF),
   };

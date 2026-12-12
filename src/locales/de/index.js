@@ -13,3 +13,4 @@ import './dugong.js';
 import './cuttlefish.js';
 import './whaleshark.js';
 import './sunfish.js';
+import './shellfish.js';

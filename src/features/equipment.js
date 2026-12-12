@@ -35,7 +35,7 @@ const rigs = new WeakMap();
 /** Make everything that depends on the owned items match the active sub (called on init and on every fleet change). */
 function apply() {
   st = G.fleet.stats();
-  stealth.noise = st.noise; G.noiseFactor = st.noise; G.sub.noise = st.noise; G.audio.noise = st.noise;
+  stealth.noise = st.noise; G.noiseFactor = st.noise; G.sub.noise = st.noise; G.audio.noise = st.noise; G.audio.hydro = !!st.hydro;
   setMaxShots(G.fleet.albumSlots());
   hydroBtn.hidden = !st.hydro; sonarBtn.hidden = !st.sonar; strobeBtn.hidden = !st.strobe;
   if (!st.hydro && hydro.on) hydro.set(false);

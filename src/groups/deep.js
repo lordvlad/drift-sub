@@ -743,6 +743,7 @@ class DeepGroup {
     c.spawn(field, sub, ctx, site);
   }
   threats(push) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 18 }); }
+  voices(add) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') add(c, c.id, c.pos); }   // whale song (src/whalesong.js)
   collide(pos, vel, radius) { let best = 0; for (const c of this.critters) if (c.active && c.id === 'spermwhale') best = Math.max(best, c.hit(pos, vel, radius)); return best; }
   hideAll() { for (const g of this.all()) { if (g.deactivate) g.deactivate(R(10, 40)); else g.hide(); } this.sites.claims.clear(); }
   sightings(emit) {

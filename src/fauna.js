@@ -713,10 +713,12 @@ export class Fauna {
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));
     this.whale = new Whale(scene, { humpback: humpbackGeometry(), blue: blueWhaleGeometry() });
     this.threats = [{ x: 0, y: 0, z: 0, r: 8 }];
-    this.whaleLevel = 0;
+    /** whales that can sing, for the audio: { n, list: [{ key, id, x, y, z }] }, a pool refilled every update (groups add theirs through `voices(add)`) */
+    this.voices = { n: 0, list: [] };
+    this._addVoice = (key, id, p) => { const v = this.voices, e = v.list[v.n] || (v.list[v.n] = { key: null, id: '', x: 0, y: 0, z: 0 }); e.key = key; e.id = id; e.x = p.x; e.y = p.y; e.z = p.z; v.n++; };
     /**
      * Plug-in animal groups (see src/groups/*.js). A group is:
-     *   { id, update(dt, sub, ctx), threats?(push), collide?(pos, vel, radius) -> impact speed, sightings?(emit), hideAll?() }
+     *   { id, update(dt, sub, ctx), threats?(push), collide?(pos, vel, radius) -> impact speed, sightings?(emit), voices?(add(key, speciesId, pos)) for singing whales, hideAll?() }
      * ctx = { field, phase, profile ('lemon'|'manta'|'barracuda'|'squid'), biome(x, z) -> weights, threats, frame, sub }.
      * emit(species, kind, lengthMetres, x, y, z, { maxDist?, minFrac?, count? }) reports a visible individual to the photo scorer;
      * emit.occluded(x, y, z) tells whether the seabed blocks the line of sight (call once per school instead of per fish).
@@ -774,7 +776,9 @@ export class Fauna {
     const w = this.whale;
     if (w.active) w.update(dt, this.field, sub);
     else { w.timer -= dt * rate('whale'); if (w.timer <= 0) w.spawn(this.field, sub); }
-    this.whaleLevel = w.active ? clamp(1 - w.pos.distanceTo(sub.pos) / 200, 0, 1) : 0;
+    this.voices.n = 0;
+    if (w.active && w.sp) this._addVoice(w, w.sp.id, w.pos);
+    for (const g of this.groups) if (g.voices) g.voices(this._addVoice);
   }
   /** Sphere-vs-whale (and calf) collision: body approximated by a chain of spheres along its axis. Returns the strongest impact speed (relative to the whale), 0 if none. */
   collide(pos, vel, radius) {

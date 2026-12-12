@@ -1,12 +1,15 @@
-/** Soft generative underwater ambience: brown-noise wash, slow pad, engine hum, distant whale song. */
+import { WhaleSong } from './whalesong.js';
+
+/** Soft generative underwater ambience: brown-noise wash, slow pad, engine hum; whale song lives in whalesong.js. */
 export class Audio {
   constructor() { this.ctx = null; this.muted = (() => { try { return localStorage.getItem('drift-sound') === 'off'; } catch { return false; } })();   // sound on/off is remembered across visits
-    this.whaleT = 0; this.noise = 1; }   // noise: the active sub's noise factor (quiet propeller 0.8 / 0.6, set by the equipment feature)
+    this.song = null; this.hydro = false; this.noise = 1; }   // noise: the active sub's noise factor (quiet propeller 0.8 / 0.6), hydro: a hydrophone is fitted (both set by the equipment feature)
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const c = this.ctx = new AC();
     this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.8; this.master.connect(c.destination);
+    this.song = new WhaleSong(c, this.master);
     // brown noise wash
     const len = c.sampleRate * 4, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     let last = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.2; }
@@ -27,7 +30,7 @@ export class Audio {
     this.engG = c.createGain(); this.engG.gain.value = 0; this.eng.connect(this.engF); this.engF.connect(this.engG); this.engG.connect(this.master); this.eng.start();
   }
   setMuted(m) { this.muted = m; try { localStorage.setItem('drift-sound', m ? 'off' : 'on'); } catch {} if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.1); }
-  update(dt, sub, whaleLevel) {
+  update(dt, sub, camera, voices) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, w = Math.abs(sub.omega);
     const quiet = Math.pow(this.noise, 2.5);   // a quiet propeller hums softer and duller
@@ -35,8 +38,7 @@ export class Audio {
     this.eng.frequency.setTargetAtTime((38 + w * 1.6) * (1 - 0.22 * strain) + (strain > 0.5 ? (Math.random() - 0.5) * 5 * strain : 0), t, 0.2);
     this.engF.frequency.setTargetAtTime((120 + w * 6) * (0.6 + 0.4 * this.noise), t, 0.2);
     this.engG.gain.setTargetAtTime(Math.min(0.05, w * 0.0022) * quiet, t, 0.2);
-    this.whaleT -= dt;
-    if (whaleLevel > 0.03 && this.whaleT <= 0) { this.whaleCall(whaleLevel); this.whaleT = 9 + Math.random() * 10; }
+    this.song.update(dt, sub, camera, voices, !this.muted, this.hydro);
   }
   /** soft low ping panned by bearing (pan -1 left .. 1 right): the hydrophone's cue and the sonar's ping */
   ping(pan = 0, level = 0.06, freq = 130, dur = 0.5) {
@@ -56,14 +58,5 @@ export class Audio {
     f.type = 'lowpass'; f.frequency.value = 260;
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.1 + 0.3 * sev, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
     o.connect(f); f.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.55);
-  }
-  whaleCall(level) {
-    const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
-    const base = 90 + Math.random() * 60, dur = 4 + Math.random() * 3;
-    o.type = 'sine'; f.type = 'lowpass'; f.frequency.value = 500;
-    o.frequency.setValueAtTime(base, t); o.frequency.exponentialRampToValueAtTime(base * 2.2, t + dur * 0.4); o.frequency.exponentialRampToValueAtTime(base * 0.8, t + dur);
-    const v = c.createOscillator(), vg = c.createGain(); v.frequency.value = 5; vg.gain.value = 4; v.connect(vg); vg.connect(o.frequency);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18 * level, t + dur * 0.3); g.gain.linearRampToValueAtTime(0, t + dur);
-    o.connect(f); f.connect(g); g.connect(this.master); o.start(t); v.start(t); o.stop(t + dur + 0.1); v.stop(t + dur + 0.1);
   }
 }

@@ -61,6 +61,10 @@ const RULES = {
   cuttlefish: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'two of a kind, in colourful conversation' },
   whaleshark: { test: ({ s, sh, others }) => decent(s, sh, 0.1) && others.some((o) => o.id === 'trevally'), hint: 'it never travels alone' },
   sunfish: { test: ({ s, sh }) => decent(s, sh, 0.15) && ((sh.depth ?? 99) <= 4 || (sh.biomes?.reef || 0) + (sh.biomes?.bigreef || 0) >= 0.3), hint: 'it likes to sunbathe, and to be cleaned' },
+  pearloyster: { test: ({ s, sh }) => !!(s.open && s.pearl) && decent(s, sh, 0.08) && (sh.blur ?? 0) <= 0.15, hint: 'it keeps a treasure, and shows it only to the patient' },
+  giantclam: { test: ({ s, sh }) => (s.dist ?? 99) <= 3 && decent(s, sh, 0.2), hint: 'get close, but gently' },
+  oyster: { test: ({ s, sh }) => count(s) >= Math.max(10, (s.bank || 12) * 0.9) && decent(s, sh, 0.02), hint: 'there is strength in numbers' },
+  hardclam: { test: ({ s, sh }) => !!s.open && decent(s, sh, 0.06), hint: 'it only comes out when it feels safe' },
 };
 const CLASS_RULES = {
   shark: { test: ({ s, sh, others }) => hunt(s, sh, others) || (decent(s, sh, 0.1) && count(s) >= 3), hint: 'dinner is served?' },
