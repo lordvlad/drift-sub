@@ -60,10 +60,23 @@ let guestOn = false, guestK = 0;   // the guest layer: has a centre, and how vis
 let bx = 0, by = 0, bz = 0, bd = 0, pdt = 0, phase = 0, guestLit = false;
 const since = [0, 0];   // s since each half of the points was last refreshed   // best guest candidate of this frame
 
+/** gaussian, ~N(0,1) */
+const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2831853 * Math.random());
+/**
+ * The lattice is clustered, not uniform: each layer has a few swarms (gaussian blobs of unequal size, wrapped like the box so they drift with
+ * the cloud) holding most of the points, and a thin scatter of strays between them. A point in the middle of a swarm sits close to its neighbours.
+ */
+const SWARM = { near: { n: 7, sigma: 1.5, share: 0.82 }, guest: { n: 6, sigma: 3.2, share: 0.86 } };
 function build() {
-  for (let i = 0; i < N; i++) {
-    const b = i < NN ? BOX0 : BOX1; isGuest[i] = i < NN ? 0 : 1;
-    base[i * 3] = Math.random() * b; base[i * 3 + 1] = Math.random() * b; base[i * 3 + 2] = Math.random() * b; seed[i] = Math.random();
+  for (const [layer, i0, i1, b] of [[SWARM.near, 0, NN, BOX0], [SWARM.guest, NN, N, BOX1]]) {
+    const cl = Array.from({ length: layer.n }, () => ({ x: Math.random() * b, y: Math.random() * b, z: Math.random() * b, s: layer.sigma * (0.55 + 0.9 * Math.random()), w: 0.4 + Math.random() }));
+    const tw = cl.reduce((a, c) => a + c.w, 0), wrap = (v) => ((v % b) + b) % b;
+    for (let i = i0; i < i1; i++) {
+      isGuest[i] = i < NN ? 0 : 1; seed[i] = Math.random();
+      if (Math.random() > layer.share) { base[i * 3] = Math.random() * b; base[i * 3 + 1] = Math.random() * b; base[i * 3 + 2] = Math.random() * b; continue; }
+      let r = Math.random() * tw, c = cl[0]; for (const k of cl) { r -= k.w; if (r <= 0) { c = k; break; } }
+      base[i * 3] = wrap(c.x + gauss() * c.s); base[i * 3 + 1] = wrap(c.y + gauss() * c.s * 0.7); base[i * 3 + 2] = wrap(c.z + gauss() * c.s);
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(base, 3));
