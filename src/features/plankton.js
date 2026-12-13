@@ -17,6 +17,7 @@
  * (point sizes are re-aimed at the snapshot camera through the 'capture' event); scorePhoto does not know about it.
  * Debug: `__game.plankton` = { points, u, energy, strength, update(dt), disturbers, guest } (see the end of this file).
  */
+import { registerSetting } from '../settings.js';
 import * as THREE from 'three';
 import { shared } from '../materials.js';
 
@@ -39,6 +40,7 @@ export const CFG = {
   drift: [0.06, 0.012, 0.045],   // m/s: a slow current carries the whole cloud
 };
 
+registerSetting({ id: 'world.plankton', group: 'World', label: 'Glowing plankton density (share of the points drawn; 0.5 = default, 1 = all)', type: 'number', min: 0, max: 1, step: 0.05, value: 0.5, apply: (v) => { u.uDensity.value = v; } });
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const PANELS = ['submarinePanel', 'album', 'bestiary', 'donate'];
@@ -52,7 +54,7 @@ let nd = 0;
 const u = {
   uShift0: { value: new THREE.Vector3() }, uShift1: { value: new THREE.Vector3() }, uBox0: { value: BOX0 }, uBox1: { value: BOX1 },
   uCenter0: { value: new THREE.Vector3() }, uCenter1: { value: new THREE.Vector3() }, uGuestK: { value: 0 }, uTime: shared.uTime, uScale: { value: 800 },
-  uStrength: { value: 0 }, uFog: { value: 0.013 }, uColor: { value: new THREE.Color(CFG.color) }, uBase: { value: CFG.base }, uSize: { value: new THREE.Vector2(CFG.size[0], CFG.size[1]) },
+  uStrength: { value: 0 }, uDensity: { value: 0.5 }, uFog: { value: 0.013 }, uColor: { value: new THREE.Color(CFG.color) }, uBase: { value: CFG.base }, uSize: { value: new THREE.Vector2(CFG.size[0], CFG.size[1]) },
 };
 const drift = [0, 0, 0], cen = new THREE.Vector3(), gc = new THREE.Vector3(), fwd = new THREE.Vector3(), sh0 = [0, 0, 0], sh1 = [0, 0, 0];
 let points = null, cur = 0, G, intro = null, panels = null, scaleSaved = 0;
@@ -86,8 +88,9 @@ function build() {
   const mat = new THREE.ShaderMaterial({
     uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: `attribute float aSeed; attribute float aGuest; attribute float aEnergy; uniform vec3 uShift0, uShift1, uCenter0, uCenter1;
-      uniform float uBox0, uBox1, uGuestK, uTime, uScale, uStrength, uFog, uBase; uniform vec2 uSize; varying float vA; varying float vE;
+      uniform float uBox0, uBox1, uGuestK, uTime, uScale, uStrength, uFog, uBase, uDensity; uniform vec2 uSize; varying float vA; varying float vE;
       void main(){
+        if (fract(aSeed*91.7) > uDensity) { vA = 0.; vE = 0.; gl_PointSize = 0.; gl_Position = vec4(2., 2., 2., 1.); return; }   // thinned out (debug setting plankton.density): the clusters stay, the points fade away at random
         float bx = mix(uBox0, uBox1, aGuest);
         vec3 q = mod(position + mix(uShift0, uShift1, aGuest) + bx*.5, bx) - bx*.5;   // same wrap as the CPU (plankton.js): the energy stays with its point
         float e = aEnergy, ph = aSeed * 6.2831;

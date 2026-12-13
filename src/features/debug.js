@@ -7,7 +7,8 @@
  * owned by other modules: a fleet-stat setting re-applies the stats (fleet.onChange), a place / terrain setting drops and rebuilds the chunks around the sub.
  * How to add a setting: CONTRIBUTING.md, "Debug settings".
  */
-import { addPanel, addStyle } from '../ui.js';
+import { addPanel, addStyle, addTool } from '../ui.js';
+import { registerIcons } from '../icons.js';
 import { mountPanel } from '../ui/index.js';
 import { bus } from '../bus.js';
 import { registerSetting, getSetting, setSetting, syncSettings } from '../settings.js';
@@ -28,7 +29,12 @@ export default {
   init(game) {
     const { daylight, weather, wallet, fleet, terrain, sub, scene, THREE } = game;
     const panel = mountPanel(addPanel('debugPanel', 'Debug settings'), DebugMenu);
-    panel.onOpen = () => syncSettings();
+    // a button in the top right icon group, once the menu has been opened for the first time (remembered)
+    registerIcons({ debug: 'M4 7h9 M17 7h3 M4 17h3 M11 17h9 M15 4v6 M9 14v6' });
+    let btn = null; const SEEN = 'drift-debug-seen';
+    const showBtn = () => { if (!btn) btn = addTool('debugBtn', 'debug', 'Debug settings', () => panel.open()); };
+    try { if (localStorage.getItem(SEEN)) showBtn(); } catch {}
+    panel.onOpen = () => { syncSettings(); try { localStorage.setItem(SEEN, '1'); } catch {} showBtn(); };
     // typing in a field must not steer the sub, flip the lamps or open panels (the game listens on window): keys from inputs stop at the panel (Tab, for the focus trap, and Esc pass)
     const typing = (e) => { if (e.code !== 'Tab' && e.code !== 'Escape' && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) e.stopPropagation(); };
     panel.root.addEventListener('keydown', typing); panel.root.addEventListener('keyup', typing);
@@ -65,6 +71,20 @@ export default {
       queueMicrotask(() => setSetting('misc.teleport', ''));
     };
     registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p }))], value: '', apply: teleport });
+
+    // next ruin: the nearest ruin piece or city that has not been visited yet (cycles through them, nearest first; the list restarts when all have been seen)
+    const seenRuins = new Set();
+    registerSetting({ id: 'misc.nextRuin', group: 'Misc', label: 'Teleport to the next ruin (nearest one not visited yet, trail pieces and cities)', type: 'action', button: 'Next ruin', run: () => {
+      const sim = window.__sim, p = sim.sub.pos, key = (f) => Math.round(f.x) + ',' + Math.round(f.z);
+      const all = sim.field.featuresNear(p.x, p.z, 3500).filter((f) => f.type === 'ruin' || f.type === 'ruincity').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      let next = all.find((f) => !seenRuins.has(key(f)));
+      if (!next && all.length) { seenRuins.clear(); next = all[0]; }
+      if (!next) { game.toast('no ruins within 3.5 km'); return; }
+      seenRuins.add(key(next));
+      const v = next.type === 'ruincity' ? { dist: 0.62, up: 9 } : { dist: 14, up: 3 }, D = v.dist <= 3 ? next.r * v.dist : v.dist, a = 0.7, x = next.x + Math.sin(a) * D, z = next.z + Math.cos(a) * D;
+      sim.gotoXZ(x, z, null, v.up); sim.sub.yaw = Math.atan2(next.x - x, next.z - z); sim.sub.pitch = -0.12;
+      panel.close(); game.toast(`teleported to ${next.type === 'ruincity' ? 'a sunken city' : 'a ruin'} (${all.length} within 3.5 km)`);
+    } });
 
     const reload = (seed) => { const u = new URL(location.href); if (seed == null) u.searchParams.delete('seed'); else u.searchParams.set('seed', String(seed)); location.href = u.href; };
     registerSetting({ id: 'misc.seed', group: 'Misc', label: 'World seed (the one in use is shown when the menu opens)', type: 'number', transient: true, min: -2147483648, max: 2147483647, step: 1, value: 0, sync: () => window.__sim && window.__sim.seed });

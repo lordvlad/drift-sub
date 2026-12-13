@@ -230,7 +230,7 @@ const panelRoot = () => album.isOpen ? album.root : encyclopedia.isOpen ? encycl
 const panelOpen = () => !!panelRoot();
 input.blockLock = panelOpen; input.keepLock = () => vf;
 /** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone, sonar and fullscreen have their own) */
-const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn'].includes(b.id)).slice(0, 7);
+const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn', 'debugBtn'].includes(b.id)).slice(0, 7);
 let hadPanel = false;
 const submarineOpen = () => !!document.querySelector('#submarinePanel:not([hidden])');   // the Submarine panel (features/submarine.js)
 

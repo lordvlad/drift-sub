@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { shared } from './materials.js';
+import { registerSetting } from './settings.js';
+
+let bubbleK = 1;
+registerSetting({ id: 'world.bubbles', group: 'World', label: 'Propeller bubbles (x of the default rate; 1 = default)', type: 'number', min: 0, max: 4, step: 0.1, value: 1, apply: (v) => { bubbleK = v; } });
 
 const NOFOG = { fog: false };
 
@@ -42,7 +46,7 @@ export class Bubbles {
   update(dt, t, origin, sub) {
     // emission scales with propeller speed
     const w = Math.abs(sub.omega);
-    this.carry += dt * (w > 1.2 ? w * 2.3 : 0);
+    this.carry += dt * (w > 1.2 ? w * 1.0 * bubbleK : 0);   // 1.0 per rev unit (was 2.3: about 55% fewer bubbles)
     const back = _b.set(-sub.fwd.x, -sub.fwd.y, -sub.fwd.z).multiplyScalar(Math.sign(sub.omega) || 1);
     while (this.carry >= 1) { this.carry -= 1; this.emit(origin, sub.vel, back, Math.min(1, w / 30)); }
     const drag = Math.exp(-dt * 1.4);

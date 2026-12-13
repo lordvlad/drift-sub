@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CS } from './terrain.js';
 import { detectFlora, floraSeen, FLORA_VALUE } from './encyclopedia/flora-detect.js';
 import { ruinSubjects } from './landmarks-ruins.js';
+import { registerSetting } from './settings.js';
 
 const v = new THREE.Vector3(), tmp = new THREE.Vector3();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -29,6 +30,14 @@ const FLOOR = 18;
 const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
 /** pearls for a sunken-ruin subject that fills ~the frame (kind: see landmarks-ruins.js): a column photographed well is worth about a good whale shot, a statue a lot more, the colossus of the city most */
 const RUIN_VALUE = { column: 180, toppled: 160, steps: 150, mosaic: 170, arch: 210, altar: 240, statue: 280, colossus: 410, columns: 260, tower: 190, wall: 140 };
+/** pricing factors, adjustable in the debug menu (defaults = the shipped prices; every number is a multiplier or a shift, read from this cache) */
+const K = { school: 1, species: 1, variety: 1, floor: 1, blur: 1, depth: 1, landmark: 1, ruin: 1, golden: 1, light: 1, composition: 1, rare: 1 };
+for (const [id, label, max] of [
+  ['school', 'School / group bonus strength (x of 0.5 per doubling, up to 64 animals)', 4], ['species', 'Species value (x)', 4], ['variety', 'Variety bonus strength (x, several species in one shot)', 4],
+  ['floor', 'Base value every recognised animal gets (x of 18 pearls)', 4], ['blur', 'Motion blur penalty strength (x; 0 = no penalty)', 3], ['depth', 'Deep dive bonus strength (x)', 4],
+  ['landmark', 'Landmark value (x, wrecks, reefs, volcanoes ...)', 4], ['ruin', 'Sunken ruin value (x)', 4], ['golden', 'Golden hour bonus strength (x)', 4], ['light', 'Poor light penalty strength (x; 0 = none)', 3],
+  ['composition', 'Composition weight (x; 0 = framing does not matter)', 3], ['rare', 'Extra multiplier for rare species (x)', 4],
+]) registerSetting({ id: 'econ.price.' + id, group: 'Economy', label, type: 'number', min: 0, max, step: 0.1, value: 1, apply: (v) => { K[id] = v; } });
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */
@@ -147,8 +156,8 @@ export function scorePhoto(ctx) {
   // ---- price: skill first (frame fill, composition, sharpness, light), then rarity, group, variety, scenery; reef organisms priced like animals, cheaper ----
   const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame
-  const lightAt = (x, y, frac) => sampleLuma ? 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient) : 1;
-  const sharp = Math.max(0.03, Math.pow(1 - clamp((blur - 0.03) / 0.5, 0, 1), 1.5));   // blur 0.1 keeps 80%, 0.2 54%, 0.3 31%, 0.4 13%, a smear almost nothing
+  const lightAt = (x, y, frac) => { if (!sampleLuma) return 1; const v = 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient); return K.light === 1 ? v : clamp(1 - K.light * (1 - v), 0, 1); };
+  const sharp0 = Math.max(0.03, Math.pow(1 - clamp((blur - 0.03) / 0.5, 0, 1), 1.5)), sharp = K.blur === 1 ? sharp0 : clamp(1 - K.blur * (1 - sharp0), 0.03, 1);   // blur 0.1 keeps 80%, 0.2 54%, 0.3 31%, 0.4 13%, a smear almost nothing
   const items = []; let animals = 0, reef = 0, best = 0, lightSum = 0, lightN = 0; const names = new Set(), qual = new Set();
   for (const e of seen.values()) {
     if (e.kind === 'calf') continue;
@@ -160,8 +169,8 @@ export function scorePhoto(ctx) {
       fill = Math.max(fill, 0.8 * fillCurve(cover * 0.8) * clamp(Math.log2(n) / 4, 0.25, 1));
     }
     fill *= over; best = Math.max(best, fill); if (fill >= 0.12) qual.add(e.sp.id);
-    const lightF = lightAt(e.cx / n, e.cy / n, e.frac), centF = 0.55 + 0.45 * comp, groupF = 1 + 0.5 * Math.log2(Math.min(n, 64));
-    const amt = (FLOOR + e.sp.value * (e.kind === 'fish' ? 1.5 : 1) * PRICE) * fill * centF * groupF * lightF * sharp;   // small schooling fish start 50% higher; the floor lifts small subjects
+    const lightF = lightAt(e.cx / n, e.cy / n, e.frac), centF = K.composition === 1 ? 0.55 + 0.45 * comp : 1 - 0.45 * K.composition * (1 - comp), groupF = 1 + 0.5 * K.school * Math.log2(Math.min(n, 64));
+    const amt = (FLOOR * K.floor + e.sp.value * K.species * (e.kind === 'fish' ? 1.5 : 1) * PRICE) * fill * centF * groupF * lightF * sharp * (e.sp.rare ? K.rare : 1);   // small schooling fish start 50% higher; the floor lifts small subjects
     animals += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
     if (e.sp.gape && e.info && e.info.open !== undefined) {   // gaping shellfish (groups/shellfish.js): an open pearl oyster is worth more (a visible pearl most), a shut one less
@@ -205,7 +214,7 @@ export function scorePhoto(ctx) {
   for (const l of landmarks.slice(0, 3)) {
     const over = l.frac > 1.2 ? 1 / (1 + (l.frac - 1.2) * 0.7) : 1, fill = fillCurve(l.frac) * over;
     if (fill < 0.05) continue;
-    const amt = (20 + (l.kind ? RUIN_VALUE[l.kind] || 300 : l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
+    const amt = (20 + (l.kind ? (RUIN_VALUE[l.kind] || 300) * K.ruin : (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * K.landmark) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
     scenic += amt; best = Math.max(best, fill); items.push([l.kind ? `Ruins (${l.kind})` : `Landmark (${l.type})`, amt]);
     if (l.city) citySights++;
   }
@@ -213,7 +222,7 @@ export function scorePhoto(ctx) {
   let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
   const gate = smooth(0.05, 0.3, best);
   const qualified = qual.size;
-  if (qualified >= 2) { const m = Math.min(2.2, 1 + 0.3 * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
+  if (qualified >= 2) { const m = Math.min(2.2, 1 + 0.3 * K.variety * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
   if (gate > 0 && coral > 0) { const m = 1 + 0.3 * gate * Math.min(coral, 16) / 16; mult *= m; notes.push([`Coral backdrop (${coral})`, m]); }
   if (gate > 0 && rays > 0 && rayStr > 0.1) { const m = 1 + 0.2 * gate * Math.min(rays, 5) / 5 * Math.min(rayStr, 1); mult *= m; notes.push([`Light rays backdrop (${rays})`, m]); }
   if (gate > 0 && landmarks.length) { const m = 1 + 0.12 * gate * Math.min(landmarks.length, 3); mult *= m; notes.push([`Landmark backdrop (${landmarks[0].type})`, m]); }
@@ -222,8 +231,8 @@ export function scorePhoto(ctx) {
   total *= mult;
   if (sharp < 0.97) items.push(['Motion blur', null, sharp]);
   if (lightF < 0.95) items.push(['Poor light', null, lightF]);
-  if (ph === 'morning' || ph === 'dawn' || ph === 'evening') { total *= 1.1; items.push(['Golden hour', null, 1.1]); }
-  if (depth > 10) { const m = 1 + Math.min(0.5, 0.006 * (depth - 10)); total *= m; items.push(['Deep dive', null, m]); }   // x1.18 at 40 m, x1.3 at 60 m, x1.48 at 90 m: deeper subs and hulls pay back
+  if (ph === 'morning' || ph === 'dawn' || ph === 'evening') { const m = 1 + 0.1 * K.golden; total *= m; items.push(['Golden hour', null, m]); }
+  if (depth > 10) { const m = 1 + K.depth * Math.min(0.5, 0.006 * (depth - 10)); total *= m; items.push(['Deep dive', null, m]); }   // x1.18 at 40 m, x1.3 at 60 m, x1.48 at 90 m: deeper subs and hulls pay back
   if (damage > 0.04) { const m = Math.max(0.15, 1 - 1.8 * damage); total *= m; items.push(['Cracked lens', null, m]); }
   const value = Math.max(1, Math.round(total));
   // composition fingerprint: species + rough group size + which third of the frame + scenery buckets + depth band + light
