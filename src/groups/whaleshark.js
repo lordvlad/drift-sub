@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { FISH, registerSpecies } from '../species.js';
+import { FISH, registerSpecies, spawnMul } from '../species.js';
 import { fishGeometry } from '../models/fish.js';
 import { registerSheets } from '../bestiary-data.js';
 import { WHALESHARK_SHEETS } from '../data/whaleshark-sheets.js';
@@ -317,7 +317,7 @@ class WhaleSharkGroup {
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day, sub profile, species weight */
-  rate(ctx) { return (SP.act[ctx.phase] ?? 1) * (PROF[ctx.profile] ?? 1) * (SP.weight / 2); }
+  rate(ctx) { return (SP.act[ctx.phase] ?? 1) * (PROF[ctx.profile] ?? 1) * (SP.weight / 2) * spawnMul(SP, 'whaleshark'); }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); const e = this.enc;
     if (e.active) { e.update(dt, sub, ctx); return; }

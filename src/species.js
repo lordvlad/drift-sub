@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerSetting } from './settings.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -36,11 +37,44 @@ export const WHALES = [
   { id: 'blue',     name: 'Blue whale',     min: 15, max: 60, value: 800, len: [24, 30], hue: 0.6,  hueJ: 0.05, sat: [0.35, 0.6],  val: [0.8, 1],    weight: 1, rare: true },
 ];
 
-/** Weighted pick among species whose shallowest depth is reachable (seabed deep enough). */
+// ---- spawn controls (debug menu): cached numbers, refreshed from the apply callbacks; all 1 / false by default (exactly neutral) ----
+let densityK = 1, forceRare = false, offN = 0;
+const groupK = Object.create(null), speciesK = Object.create(null);
+const SPAWN_GROUPS = [
+  ['pods', 'Pods (dolphins, orcas, narwhals, belugas)'], ['big', 'Big animals (sharks, whales, mantas, giant squid)'], ['schools', 'Fish schools and squid (share of the pool that is out)'],
+  ['pelagic', 'Pelagic animals'], ['deep', 'Deep sea animals'], ['jellies', 'Jellyfish blooms'], ['pinnipeds', 'Pinnipeds (seals, sea lions, walrus)'], ['shellfish', 'Oysters and clams'],
+  ['cuttlefish', 'Cuttlefish'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'],
+];
+for (const [g] of SPAWN_GROUPS) groupK[g] = 1;
+registerSetting({ id: 'spawn.density', group: 'Spawning', label: 'Animal density, global spawn rate (x)', type: 'number', min: 0, max: 4, step: 0.05, value: 1, apply: (v) => { densityK = v; } });
+registerSetting({ id: 'spawn.forceRare', group: 'Spawning', label: 'Force rare species: spawn at normal weight', type: 'bool', value: false, apply: (v) => { forceRare = v; } });
+for (const [g, name] of SPAWN_GROUPS) registerSetting({ id: 'spawn.group.' + g, group: 'Spawning', label: name + (g === 'schools' ? ' (x)' : ' spawn rate (x)'), type: 'number', min: 0, max: 5, step: 0.1, value: 1, apply: (v) => { groupK[g] = v; } });
+
+/** per-species spawn weight multiplier (setting species.<id>, 0 = off) times the force-rare factor; exactly 1 by default */
+export function speciesMul(sp) { const m = speciesK[sp.id]; return (m === undefined ? 1 : m) * (forceRare && sp.rare ? Math.max(1, 2.5 / (sp.weight || 1)) : 1); }
+/** global density times the group rate times the species multiplier (a spawn timer counts down by dt * spawnMul) */
+export const groupMul = (group) => densityK * groupK[group];
+export const spawnMul = (sp, group) => densityK * groupK[group] * speciesMul(sp);
+/** share (0..1) of the fish-school / squid pool that is out */
+export const schoolsShare = () => Math.min(1, densityK * groupK.schools);
+/** true when every species of a pool is switched off */
+export function allOff(list) { for (let i = 0; i < list.length; i++) if (speciesMul(list[i]) !== 0) return false; return true; }
+
+/** one 'species.<id>' spawn weight setting per bestiary entry; call once after every group has registered its species */
+export function registerSpeciesSettings() {
+  for (const sp of BESTIARY) {
+    const id = sp.id;
+    registerSetting({ id: 'species.' + id, group: 'Species', label: sp.name + ' spawn weight (x, 0 = off)', type: 'number', min: 0, max: 10, step: 0.1, value: 1, toggle: true,
+      apply: (v) => { speciesK[id] = v; offN = 0; for (const k in speciesK) if (speciesK[k] === 0) offN++; } });
+  }
+}
+
+/** Weighted pick among species whose shallowest depth is reachable (seabed deep enough). Switched-off species are dropped while another candidate is left. */
 export function pick(list, maxAvail, filter, wmul) {
   let c = list.filter((s) => (!filter || filter(s)) && s.min <= maxAvail);
   if (!c.length) c = list.filter((s) => !filter || filter(s)).sort((a, b) => a.min - b.min).slice(0, 1);
-  const w = (s) => s.weight * (wmul ? wmul(s) : 1);
+  else if (offN && c.length > 1) { const d = c.filter((s) => speciesMul(s) > 0); if (d.length) c = d; }
+  const w = (s) => s.weight * (wmul ? wmul(s) : 1) * speciesMul(s);
   let t = c.reduce((a, s) => a + w(s), 0), r = Math.random() * t;
   for (const s of c) { r -= w(s); if (r <= 0) return s; }
   return c[c.length - 1];

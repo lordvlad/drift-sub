@@ -2,6 +2,7 @@ import { registerIcons } from './icons.js';
 import { createRegistry } from './ui/index.js';
 import { mountAlbum, unmountAlbum } from './album-view.jsx';
 registerIcons({ share: 'M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6' });
+import { registerSetting } from './settings.js';
 import { bus } from './bus.js';
 import { bridge, siteUrl } from './platform.js';
 import { t, locale, nameOf, lang, tc } from './i18n.js';
@@ -64,6 +65,10 @@ export class Store {
  * COOLDOWN (a composition left alone for a while sells like new). Stored as key -> [sales, time of the last sale]. Capped at 400 keys.
  */
 const COOLDOWN = 20 * 60 * 1000;   // one earlier sale of a composition is forgotten per 20 minutes
+// debug settings (cached, 1 = unchanged): final sale price factor, and the repeat-sale recovery time factor
+let priceK = 1, cooldown = COOLDOWN;
+registerSetting({ id: 'econ.priceMul', group: 'Economy', label: 'Snapshot price multiplier (x)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { priceK = v; } });
+registerSetting({ id: 'econ.repeatCooldown', group: 'Economy', label: 'Repeat-sale recovery time (x of 20 min per earlier sale)', type: 'number', min: 0.1, max: 10, step: 0.1, value: 1, apply: (v) => { cooldown = COOLDOWN * v; } });
 export class Wallet {
   constructor() {
     this.n = 0; this.sold = new Map();
@@ -73,9 +78,9 @@ export class Wallet {
   add(v) { this.n += v; this._save(); }
   spend(v) { if (this.n < v) return false; this.n -= v; this._save(); return true; }
   /** earlier sales of this composition still counting against it: each COOLDOWN since the last sale forgives one */
-  repeats(key) { const e = key && this.sold.get(key); return e ? Math.max(0, e[0] - (Date.now() - e[1]) / COOLDOWN) : 0; }
+  repeats(key) { const e = key && this.sold.get(key); return e ? Math.max(0, e[0] - (Date.now() - e[1]) / cooldown) : 0; }
   mult(key) { return Math.max(0.1, Math.pow(0.55, this.repeats(key))); }
-  price(rec) { return Math.max(1, Math.round((rec.value ?? 2) * this.mult(rec.key))); }
+  price(rec) { return Math.max(1, Math.round((rec.value ?? 2) * this.mult(rec.key) * priceK)); }
   markSold(key) {
     if (!key) return;
     const n = this.repeats(key); this.sold.delete(key); this.sold.set(key, [n + 1, Date.now()]); // re-insert = most recent

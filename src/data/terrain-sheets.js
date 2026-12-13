@@ -429,4 +429,44 @@ export const TERRAIN_ENTRIES = [
       wiki: 'Hadal zone',
       links: [['Wikipedia: Hadal zone', 'https://en.wikipedia.org/wiki/Hadal_zone'], ['NOAA Ocean Exploration', 'https://oceanexplorer.noaa.gov/']],
     } },
+
+  // ---------------------------------------------------------------- Ruins (invented for the game: no real-world claims, no Wikipedia page)
+  { id: 'ruinstatue', group: 'Ruins', name: 'Sunken Statue',
+    hint: 'A weathered figure on a plinth, standing guard over nothing. Look along the old trail.', depth: [14, 60],
+    facts: [['Depth', '14–60 m'], ['Found by', 'Following a ruin trail'], ['Rarity', 'Super rare']],
+    criterion: 'a statue or colossus of the ruins within 70 m, ≥ 20 % of frame',
+    sheet: {
+      text: [
+        'Somewhere in the sea of Drift lie the remains of an old coastal people whose name nobody remembers. They left statues of robed figures and of a bearded sea-god with a trident, set on plinths along the road that led to their city. The sea has not been kind to them: heads are missing, arms have snapped off, tridents are broken, and soft coral has settled on whatever is left.',
+        'The statues are carved from a pale grey-green stone that the water slowly turns greener. The divers of Drift tell stories about them: that they were put up to guide boats home, that the sea-god once held a lamp in his raised hand, that every robed figure faces the city. None of it is certain, and this page does not claim to know.',
+        'A single statue stands along a trail of ruins, and the biggest of all, a colossus on a tall plinth, stands in the middle of the sunken city. Photograph a statue from a little way off, so that the plinth and the figure both fit in the frame.',
+      ],
+      fun: 'No two statues in Drift are the same: some have lost their heads, others their arms, and the sea-god’s trident is rarely in one piece.',
+    } },
+
+  { id: 'ruincolumns', group: 'Ruins', name: 'Sunken Columns',
+    hint: 'Fluted stone shafts, some standing, some toppled. Together they mark a path.', depth: [14, 60],
+    facts: [['Depth', '14–60 m'], ['Found by', 'Following a ruin trail'], ['Rarity', 'Super rare']],
+    criterion: 'a column, toppled column or colonnade of the ruins within 60 m, ≥ 20 % of frame',
+    sheet: {
+      text: [
+        'The first thing you find of the Drift ruins is usually a column: a tall, fluted shaft of pale stone on a square foot, with a round capital on top. Some stand whole, some are broken off at half height, and many lie where they fell, split into drums that rolled apart. Sea fans and weed have taken hold on the stone.',
+        'The columns are not scattered at random. Single pieces lie 30 to 120 m apart, in a winding line that runs for most of a kilometre. A diver who keeps going from one piece to the next, past toppled columns, flights of steps, mosaic floors and statues, may eventually reach the end of the trail. At the end of some trails there is a whole city. Others are dead trails and end with a lone altar.',
+        'In the city the columns stand in rows: a colonnade around the forum and an avenue that leads to the gate. Look along the row for a picture with depth, and move round a column to see how its capital has weathered.',
+      ],
+      fun: 'A toppled column in Drift is rarely whole: the drums roll apart as it falls, and the capital often comes to rest on its side a little way off.',
+    } },
+
+  { id: 'ruincity', group: 'Ruins', name: 'Sunken City',
+    hint: 'At the end of a long trail: streets, a forum and a giant statue under the sand.', depth: [18, 60],
+    facts: [['Depth', '18–60 m'], ['Found by', 'Following a ruin trail'], ['Rarity', 'Super rare']],
+    criterion: 'the camera inside a sunken city with at least two of its sights in frame',
+    sheet: {
+      text: [
+        'At the end of some ruin trails lies a whole city, 80 to 140 m across. Its streets run in a neat grid, and the houses are reduced to low wall stumps and tower stubs. In the middle is a forum with two rows of columns, a temple front at one end and a colossus on a tall plinth. A gate stands where the trail arrives, and on the far side a curved harbour wall runs along what used to be the shore.',
+        'The city is partly buried. Sand has crept over the paving, coral grows on the walls and seagrass fills the open lots. Nobody knows who lived here or why they left, and the stories the divers tell do not agree.',
+        'Swim in through the gate and take your time. Every corner of the city is a different picture: the colonnade, the temple steps, the colossus, the towers and the harbour wall. A photograph from inside the walls counts for the whole city.',
+      ],
+      fun: 'The cities of Drift are always built the same way round: the gate faces the trail you came along, and the harbour wall lies on the opposite side.',
+    } },
 ];

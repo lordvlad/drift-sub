@@ -16,10 +16,10 @@ Get the Android app: tap the download icon on the title screen of the web versio
 
 ## What you do
 
-- **Explore.** The sea has coral reefs, rock formations, caves, canyons, seagrass meadows, wrecks, volcanoes, vents and deep trenches. It changes as you drive, and the submarine you use shapes what you find.
+- **Explore.** The sea has coral reefs, rock formations, caves, canyons, seagrass meadows, wrecks, volcanoes, vents and deep trenches. It changes as you drive, and the submarine you use shapes what you find. Very rarely you will meet a lone column or a statue. Follow the trail of old stones and it may lead you to a sunken city.
 - **Take pictures.** Open the camera, aim, and take a snapshot. A sharp picture of an animal that fills the frame earns pearls (◎). Blurry or distant shots earn little. You see the price only when you sell, and you sell one picture at a time.
 - **Spend pearls.** Buy equipment for your submarine, buy new submarines, paint them and put decals on the hull.
-- **Fill the encyclopedia.** It has pages for animals, plants, landscapes and wrecks. A page unlocks when you photograph the subject. An animal page can earn up to three stars, and three stars unlock a 3D model you can turn around.
+- **Fill the encyclopedia.** It has pages for animals, plants, landscapes, wrecks and ruins. A page unlocks when you photograph the subject. An animal page can earn up to three stars, and three stars unlock a 3D model you can turn around.
 - **Take requests.** While you dive, photo requests from an aquarium, a magazine or a research station arrive every few minutes. If you sell a picture that fits, you get a bonus on top of its price.
 - **Decorate a gallery.** Pin pictures to frames in the album. Visitors pay a small fee.
 

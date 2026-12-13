@@ -7,6 +7,7 @@
  * State persists in localStorage 'drift-commissions' (older saves keep their open requests). See commission-gen.js for the generator and the matching rules.
  */
 import { addPanel, addTool, registerIcons } from '../ui.js';
+import { registerSetting } from '../settings.js';
 import { mountPanel } from '../ui/index.js';
 import { bus } from '../bus.js';
 import { t } from '../i18n.js';
@@ -14,8 +15,9 @@ import { generate, matches, migrate, SLOTS, commissionTitle } from './commission
 import { Commissions } from './commissions-view.jsx';
 
 const KEY = 'drift-commissions';
-/** seconds of dive time between two new requests */
-export const EVERY = 300;
+/** seconds of dive time between two new requests (live binding, the debug setting econ.commissionEvery changes it) */
+export let EVERY = 300;
+registerSetting({ id: 'econ.commissionEvery', group: 'Economy', label: 'Commission interval (s of dive time)', type: 'number', min: 30, max: 3000, step: 30, value: 300, apply: (v) => { EVERY = v; } });
 
 let st = { slots: [], recent: [], acc: 0 };
 try {

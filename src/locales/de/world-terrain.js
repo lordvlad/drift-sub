@@ -5,6 +5,7 @@ export const TERRAIN_GROUPS_DE = {
   'Caves & arches': 'Höhlen & Bögen',
   'Reefs': 'Riffe',
   'Areas': 'Gebiete',
+  'Ruins': 'Ruinen',
 };
 
 export const TERRAIN_DE = {
@@ -315,5 +316,39 @@ export const TERRAIN_DE = {
       'In Drift ist die Sohle eines Grabens dunkler Schlick zwischen steilen Wänden und fast lautlos. Das Squid-U-Boot findet sie am häufigsten. Folge dem Graben nach unten, bleib nahe den Wänden und gib deinen Augen Zeit, sich anzupassen.',
     ],
     fun: 'Selbst am Grund des tiefsten Grabens haben Forschende Tiere gefunden – ein Zeichen dafür, wie weit das Leben reicht.',
+  },
+  // Ruinen: für das Spiel erfunden, keine Aussagen über die echte Welt
+  ruinstatue: {
+    name: 'Versunkene Statue',
+    hint: 'Eine verwitterte Gestalt auf einem Sockel, die über nichts wacht. Such entlang des alten Pfades.',
+    facts: [['Gefunden mit', 'Einem Ruinenpfad folgen'], ['Seltenheit', 'Superselten']],
+    text: [
+      'Irgendwo im Meer von Drift liegen die Überreste eines alten Küstenvolks, dessen Namen niemand mehr kennt. Es hinterließ Statuen von Gestalten in Gewändern und von einem bärtigen Meeresgott mit Dreizack, aufgestellt auf Sockeln entlang der Straße zu seiner Stadt. Das Meer war nicht freundlich zu ihnen: Köpfe fehlen, Arme sind abgebrochen, Dreizacke zerbrochen, und weiche Korallen haben sich auf dem Rest niedergelassen.',
+      'Die Statuen sind aus einem hellen, graugrünen Stein gehauen, den das Wasser langsam grüner färbt. Die Taucher von Drift erzählen sich Geschichten darüber: dass sie aufgestellt wurden, um Boote nach Hause zu leiten, dass der Meeresgott in seiner erhobenen Hand einst eine Lampe hielt, dass alle Gewandfiguren zur Stadt blicken. Nichts davon ist sicher, und diese Seite behauptet nicht, es zu wissen.',
+      'Einzelne Statuen stehen entlang eines Ruinenpfades, und die größte von allen, ein Koloss auf hohem Sockel, steht mitten in der versunkenen Stadt. Fotografiere eine Statue aus etwas Abstand, damit Sockel und Figur beide ins Bild passen.',
+    ],
+    fun: 'Keine Statue in Drift gleicht der anderen: Manche haben den Kopf verloren, andere die Arme, und der Dreizack des Meeresgottes ist selten noch ganz.',
+  },
+  ruincolumns: {
+    name: 'Versunkene Säulen',
+    hint: 'Kannelierte Steinschäfte, manche stehend, manche umgestürzt. Zusammen weisen sie einen Weg.',
+    facts: [['Gefunden mit', 'Einem Ruinenpfad folgen'], ['Seltenheit', 'Superselten']],
+    text: [
+      'Das Erste, was man von den Ruinen in Drift findet, ist meist eine Säule: ein hoher, kannelierter Schaft aus hellem Stein auf einem quadratischen Fuß, oben mit einem runden Kapitell. Manche stehen noch ganz, manche sind auf halber Höhe abgebrochen, und viele liegen dort, wo sie fielen, in Trommeln zerteilt, die auseinandergerollt sind. Seefächer und Tang haben sich auf dem Stein festgesetzt.',
+      'Die Säulen liegen nicht zufällig verstreut. Einzelne Stücke liegen 30 bis 120 m auseinander, in einer gewundenen Linie, die fast einen Kilometer weit führt. Wer von Stück zu Stück weitertaucht, an umgestürzten Säulen, Treppen, Mosaikböden und Statuen vorbei, erreicht vielleicht das Ende des Pfades. Am Ende mancher Pfade liegt eine ganze Stadt. Andere sind tote Pfade und enden an einem einsamen Altar.',
+      'In der Stadt stehen die Säulen in Reihen: eine Säulenhalle um das Forum und eine Allee, die zum Tor führt. Such entlang der Reihe ein Bild mit Tiefe, und geh um eine Säule herum, um zu sehen, wie ihr Kapitell verwittert ist.',
+    ],
+    fun: 'Eine umgestürzte Säule in Drift ist selten ganz: Die Trommeln rollen beim Fallen auseinander, und das Kapitell kommt oft ein Stück entfernt auf der Seite zu liegen.',
+  },
+  ruincity: {
+    name: 'Versunkene Stadt',
+    hint: 'Am Ende eines langen Pfades: Straßen, ein Forum und eine riesige Statue unter dem Sand.',
+    facts: [['Gefunden mit', 'Einem Ruinenpfad folgen'], ['Seltenheit', 'Superselten']],
+    text: [
+      'Am Ende mancher Ruinenpfade liegt eine ganze Stadt, 80 bis 140 m groß. Ihre Straßen laufen in einem ordentlichen Raster, und die Häuser sind zu niedrigen Mauerresten und Turmstümpfen geworden. In der Mitte liegt ein Forum mit zwei Säulenreihen, einer Tempelfront an einem Ende und einem Koloss auf hohem Sockel. Ein Tor steht dort, wo der Pfad ankommt, und auf der anderen Seite zieht sich eine geschwungene Hafenmauer entlang des einstigen Ufers.',
+      'Die Stadt ist zum Teil begraben. Sand hat sich über das Pflaster geschoben, Korallen wachsen auf den Mauern, und Seegras füllt die freien Grundstücke. Niemand weiß, wer hier lebte oder warum die Menschen gingen, und die Geschichten der Taucher widersprechen sich.',
+      'Schwimm durchs Tor und lass dir Zeit. Jede Ecke der Stadt ist ein anderes Bild: die Säulenhalle, die Tempeltreppe, der Koloss, die Türme und die Hafenmauer. Ein Foto von innerhalb der Mauern zählt für die ganze Stadt.',
+    ],
+    fun: 'Die Städte von Drift sind immer gleich herum gebaut: Das Tor blickt zum Pfad, auf dem du gekommen bist, und die Hafenmauer liegt auf der gegenüberliegenden Seite.',
   },
 };

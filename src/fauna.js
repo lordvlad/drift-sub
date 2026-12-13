@@ -9,7 +9,7 @@ import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
 import { enableBend, enableHead, bendInstance, resetBend, arcBend } from './bend.js';
 import { bus } from './bus.js';
-import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, pick, bandY, bodyTint } from './species.js';
+import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -61,6 +61,14 @@ const ACTIVITY = {
   orca:       { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.2 },
   narwhal:    { night: 0.8, dawn: 1.1, morning: 1, day: 1, evening: 1.1 },
   beluga:     { night: 0.7, dawn: 1.1, morning: 1.1, day: 1, evening: 1.1 },
+};
+// spawn controls (debug menu): kind -> species group; shark / whale are pools (off when every species of the pool is off); exactly 1 by default
+const KIND_GROUP = { dolphin: 'pods', orca: 'pods', narwhal: 'pods', beluga: 'pods', manta: 'big', giantsquid: 'big' };
+const KIND_SP = {};
+const kindMul = (k) => {
+  const g = KIND_GROUP[k];
+  if (g) return spawnMul(KIND_SP[k] ||= BESTIARY.find((s) => s.id === k), g);
+  return k === 'shark' ? (allOff(SHARKS) ? 0 : groupMul('big')) : k === 'whale' ? (allOff(WHALES) ? 0 : groupMul('big')) : 1;
 };
 // share of the fish-school pool that is out and about (reef fish hide in the coral at night); squid come up at night
 const FISH_OUT = { night: 0.5, dawn: 0.8, morning: 1, day: 1, evening: 0.85 };
@@ -724,7 +732,7 @@ export class Fauna {
      * emit.occluded(x, y, z) tells whether the seabed blocks the line of sight (call once per school instead of per fish).
      */
     this.groups = []; this.profile = 'lemon';
-    this._ph = 'day'; this._rate = (k) => ACTIVITY[k][this._ph] ?? 1; this._cp = [];
+    this._ph = 'day'; this._rate = (k) => (ACTIVITY[k][this._ph] ?? 1) * kindMul(k); this._cp = [];
     this._ctx = { field, phase: 'day', profile: this.profile, biome: (x, z) => this.biome(x, z), threats: this.threats, frame: 0, sub: null };
     this._push = (t) => this.threats.push(t);
   }
@@ -749,7 +757,7 @@ export class Fauna {
     for (const s of this.sharks) if (s.active) th.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z, r: 16 });
     for (const p of this.pods) if (p.active) th.push({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.sp.id === 'orca' ? 20 : 12 });
     for (const c of this.cruisers) if (c.active && c.sp.id === 'giantsquid') th.push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 12 });
-    const fishOut = Math.round(this.nFish * (FISH_OUT[phase] ?? 1)), squidOut = SQUID_OUT[phase] ?? 1;
+    const schoolsK = schoolsShare(), fishOut = allOff(FISH) ? 0 : Math.round(this.nFish * (FISH_OUT[phase] ?? 1) * schoolsK), squidOut = allOff(SQUID) ? 0 : Math.round((SQUID_OUT[phase] ?? 1) * schoolsK);
     for (let i = 0; i < this.swarms.length; i++) {
       const sw = this.swarms[i]; sw.phase = phase;
       const allowed = i < this.nFish ? i < fishOut : i - this.nFish < squidOut;

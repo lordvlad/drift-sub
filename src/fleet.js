@@ -2,7 +2,17 @@
  * The fleet: submarine types, the equipment catalogue, and what the player owns (persisted on this device).
  * Items are bought per submarine and never transfer; each sub also keeps its own hull damage.
  */
+import { registerSetting } from './settings.js';
 const KEY = 'drift-fleet';
+
+/** debug settings (src/settings.js), applied in stats(): the Debug menu re-emits the fleet change when one changes (features/debug.js). top: full-power top speed in m/s, 0 = the sub's own */
+const DBG = { thrust: 1, turn: 1, noise: 1, depth: 0, top: 0 };
+const dbg = (id, label, o) => registerSetting({ id: 'sub.' + id, group: 'Sub', label, type: 'number', value: DBG[id], ...o, apply: (v) => { DBG[id] = v; } });
+dbg('thrust', 'Thrust multiplier (x)', { min: 0.1, max: 10, step: 0.1 });
+dbg('top', 'Top speed override (m/s at full power, 0 = the sub\'s own; logbook tweaks and the thrust multiplier apply on top)', { min: 0, max: 40, step: 0.5 });
+dbg('turn', 'Turn rate multiplier (x)', { min: 0.1, max: 5, step: 0.1 });
+dbg('noise', 'Noise / loudness multiplier (x, how far animals notice the sub)', { min: 0, max: 5, step: 0.1 });
+dbg('depth', 'Max dive depth override (m, 0 = the sub\'s own)', { min: 0, max: 400, step: 5 });
 
 export const SUBS = {
   lemon:     { id: 'lemon',     name: 'Lemon',     price: 0,     maxDepth: 60, fragility: 1,   thrust: 1,    turn: 1,   heat: 1,    desc: 'The little yellow all-rounder: sturdy, steady and easy to steer.' },
@@ -121,14 +131,14 @@ export class Fleet {
     const b = SUBS[sub], h = (i) => this.has(i, sub);
     return {
       id: sub, name: b.name,
-      maxDepth: b.maxDepth + (h('hull2') ? hullBonus(sub)[1] : h('hull1') ? hullBonus(sub)[0] : 0),
+      maxDepth: DBG.depth > 0 ? DBG.depth : b.maxDepth + (h('hull2') ? hullBonus(sub)[1] : h('hull1') ? hullBonus(sub)[0] : 0),
       fragility: b.fragility,
-      thrust: b.thrust * (h('prop3') ? 1.4 : h('prop2') ? 1.2 : 1),
-      turn: b.turn,
+      thrust: (DBG.top > 0 ? (0.32 * DBG.top + 0.035 * DBG.top * DBG.top) / 5.2 : b.thrust * (h('prop3') ? 1.4 : h('prop2') ? 1.2 : 1)) * DBG.thrust,
+      turn: b.turn * DBG.turn,
       hasLamp: h('lamp'),
       zoomLevels: [...(h('wide') ? [0.6] : []), 1, ...(h('zoom2') ? [2] : []), ...(h('zoom4') ? [4] : [])],   // ascending; zoom4 without zoom2 is not buyable
       lateral: h('strafe'),
-      noise: h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1,   // multiplies how far animals notice the sub
+      noise: (h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1) * DBG.noise,   // multiplies how far animals notice the sub
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),

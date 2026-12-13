@@ -133,6 +133,8 @@ registerStrings('de', {
   'volcano': 'Vulkan',
   'big reef': 'Großriff',
   'seagrass meadow': 'Seegraswiese',
+  'ruins': 'Ruinen',
+  'sunken city': 'Versunkene Stadt',
   'wreck': 'Wrack',
   'rock arch': 'Felsbogen',
   'cave': 'Höhle',

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { DUGONG_SHEETS } from '../data/dugong-sheets.js';
 import { dugongGeometry } from '../models/dugong.js';
@@ -188,7 +188,7 @@ class DugongGroup {
     dt = Math.min(dt, 0.1);
     const p = this.party;
     if (p.active) { p.update(dt, sub, ctx); return; }
-    p.timer -= dt * (SP.act[ctx.phase] ?? 1);
+    p.timer -= dt * (SP.act[ctx.phase] ?? 1) * spawnMul(SP, 'dugong');
     if (p.timer > 0) return;
     const spot = meadowSpot(ctx.field, sub) || (Math.random() < SP.fallback ? sandSpot(ctx.field, sub) : null);
     if (spot) p.spawn(spot, sub, ctx); else p.timer = R(8, 20);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { enableBend, bendInstance, resetBend, arcBend } from '../bend.js';
 import { alarm, swim } from '../fauna.js';
-import { bandY, registerSpecies } from '../species.js';
+import { bandY, registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { PELAGIC_SHEETS } from '../data/pelagic-sheets.js';
 import * as M from '../models/pelagic.js';
@@ -718,7 +718,7 @@ class PelagicGroup {
   rate(a, ctx) {
     const sp = a.sp, pm = PROF[sp.hab][ctx.profile] ?? 1;
     if (a.slot === 1 && pm < 1.5) return 0;
-    return pm * (sp.act[ctx.phase] ?? 1) * (sp.weight / 2);
+    return pm * (sp.act[ctx.phase] ?? 1) * (sp.weight / 2) * spawnMul(sp, 'pelagic');
   }
   update(dt, sub, ctx) {
     this.frame++; dt = Math.min(dt, 0.1);

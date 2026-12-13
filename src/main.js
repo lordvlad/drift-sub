@@ -30,7 +30,12 @@ import { FEATURES } from './features.js';
 import { announceFestive } from './features/season.js';
 import './groups/deep.js';   // dark-sea species (registers bestiary pages at import time)
 import './groups/pelagic.js';   // open-ocean and cave / wreck species (registers bestiary pages at import time)
+import { registerSetting } from './settings.js';
 
+// debug settings (src/settings.js, hidden menu): chase camera distance, base field of view, visibility (fog) and daylight brightness multipliers; defaults change nothing
+const DBG = { chase: 1, fov: 62, vis: 1, bright: 1 };
+for (const [id, label, min, max, step, value] of [['chase', 'Chase camera distance (x)', 0.3, 4, 0.05, 1], ['fov', 'Camera field of view (deg, 62 = normal, widens with speed)', 40, 110, 1, 62], ['vis', 'Visibility distance (x, fog thins above 1)', 0.2, 6, 0.1, 1], ['bright', 'Daylight brightness (x)', 0, 3, 0.05, 1]])
+  registerSetting({ id: 'world.' + id, group: id === 'chase' || id === 'fov' ? 'Sub' : 'World', label, type: 'number', min, max, step, value, apply: (v) => { DBG[id] = v; } });
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 // version shown quietly at the bottom of the title screen: PUBLIC_VERSION (inlined by `bun build --env=PUBLIC_*`): the release tag in Play builds, else `git describe --tags` (the tag when the build is right on it, otherwise tag-N-g<hash>); package.json as a last resort
@@ -508,9 +513,9 @@ function updateWater(camY, dt) {
   daylight.update(dt);
   tmpC.copy(L.shallow).lerp(L.deep, k);
   scene.background.copy(tmpC); scene.fog.color.copy(tmpC);
-  scene.fog.density = 0.0125 + 0.003 * k;
-  hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k); hemi.color.copy(L.sky).lerp(tmpC, 0.2);
-  sun.intensity = L.sunI * W.dim * (1 - 0.8 * k); sun.color.copy(L.sun);
+  scene.fog.density = (0.0125 + 0.003 * k) / DBG.vis;
+  hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k) * DBG.bright; hemi.color.copy(L.sky).lerp(tmpC, 0.2);
+  sun.intensity = L.sunI * W.dim * (1 - 0.8 * k) * DBG.bright; sun.color.copy(L.sun);
   const lampTarget = !fst.hasLamp ? 0 : lampMode === 'on' || lampMode === 'red' ? 1 : lampMode === 'off' ? 0 : clamp(k * 1.5 - 0.1 + daylight.darkness * 1.3, 0, 1);
   lampLevel += (lampTarget - lampLevel) * (1 - Math.exp(-dt * 3)); subModel.setLamps(lampLevel);
   surface.u.uFog.value.copy(tmpC); surface.u.uDensity.value = scene.fog.density;
@@ -663,7 +668,7 @@ function frame(now) {
   cam.pitch += (sub.pitch * 0.55 - cam.pitch) * (1 - Math.exp(-dt * 2));   // the camera swings below a climbing sub (above a diving one), so the view tilts with the dive
   // portrait screens see far less sideways, so pull the camera back to keep the sub (and its surroundings) framed
   const portrait = camera.aspect < 1 ? Math.pow(1 / camera.aspect, 0.7) : 1;
-  const dist = (5.6 + sub.speed * 0.22) * portrait * chaseK, cp = Math.cos(cam.pitch);
+  const dist = (5.6 + sub.speed * 0.22) * portrait * chaseK * DBG.chase, cp = Math.cos(cam.pitch);
   camDesired.set(sub.pos.x - Math.sin(cam.yaw) * cp * dist, sub.pos.y - Math.sin(cam.pitch) * dist + 1.5, sub.pos.z - Math.cos(cam.yaw) * cp * dist);
   cam.pos.lerp(camDesired, 1 - Math.exp(-dt * 5));
   const gh = field.heightAt(cam.pos.x, cam.pos.z) + 1.0;
@@ -675,7 +680,7 @@ function frame(now) {
   _tmp.copy(sub.pos).addScaledVector(sub.fwd, 3.2); _tmp.y += 0.2;
   cam.look.lerp(_tmp, 1 - Math.exp(-dt * 8));
   camera.lookAt(cam.look);
-  baseFov += ((62 + Math.min(8, sub.speed * 0.8)) - baseFov) * 0.1;
+  baseFov += ((DBG.fov + Math.min(8, sub.speed * 0.8)) - baseFov) * 0.1;
   // viewfinder: glide from the chase camera into the sub's own eye
   vfBlend += ((vf ? 1 : 0) - vfBlend) * (1 - Math.exp(-dt * 7));
   if (vfBlend < 0.002) vfBlend = 0; else if (vfBlend > 0.998) vfBlend = 1;
@@ -760,7 +765,7 @@ resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
 const game = { THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
-  get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; },
+  get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */
   get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini };
 window.__game = game;

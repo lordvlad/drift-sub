@@ -44,8 +44,8 @@ export function collectContacts(game, { range = 120, bigOnly = false, landmarks 
   }
   if (landmarks && field.featuresNear) {
     for (const f of field.featuresNear(px, pz, range) || []) {
-      const d = Math.hypot(f.x - px, (f.y ?? py) - py, f.z - pz);
-      if (d <= range) out.push({ x: f.x, y: f.y ?? py, z: f.z, d, name: f.type, kind: 'landmark', big: false, count: 1, len: f.r || 0 });
+      const d = Math.hypot(f.x - px, (f.y ?? py) - py, f.z - pz), reach = f.type === 'ruin' ? 70 : f.type === 'ruincity' ? f.r + 40 : range;   // sunken ruins only show up close
+      if (d <= Math.min(range, reach)) out.push({ x: f.x, y: f.y ?? py, z: f.z, d, name: f.type, kind: 'landmark', big: false, count: 1, len: f.r || 0 });
     }
   }
   out.sort((a, b) => a.d - b.d);

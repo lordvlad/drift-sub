@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { JELLY_SHEETS } from '../data/jelly-sheets.js';
 import * as M from '../models/jellies.js';
@@ -119,7 +119,7 @@ class JellyGroup {
         if (Math.hypot(g.c.x - sub.pos.x, g.c.z - sub.pos.z) > 175 && !g.frozen) { g.hide(); g.timer = R(20, 60); continue; }
         g.update(dt, this.frame, field, sub, ctx);
       } else {
-        g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx);
+        g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx) * spawnMul(g.def, 'jellies');
         if (g.timer <= 0) { if (!g.spawn(field, sub, ctx)) continue; g.timer = R(40, 90); }
       }
     }

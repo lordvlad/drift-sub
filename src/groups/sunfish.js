@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { SUNFISH_SHEETS } from '../data/sunfish-sheets.js';
 import { sunfishGeometry } from '../models/sunfish.js';
@@ -334,7 +334,7 @@ class SunfishGroup {
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */
-  rate(ctx) { return (this.fish.sp.act[ctx.phase] ?? 1) * this.fish.sp.weight; }
+  rate(ctx) { return (this.fish.sp.act[ctx.phase] ?? 1) * this.fish.sp.weight * spawnMul(this.fish.sp, 'sunfish'); }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); const p = this.fish;
     if (p.active) { p.update(dt, sub, ctx); return; }

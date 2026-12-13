@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
+import { registerSetting } from '../settings.js';
 import { registerSheets } from '../bestiary-data.js';
 import { swim, alarm } from '../fauna.js';
 import { shared, lockPhase } from '../materials.js';
@@ -151,7 +152,9 @@ const mkInstanced = (scene, g, mat, cap) => {
   const mesh = new THREE.InstancedMesh(g, mat, cap); mesh.frustumCulled = false; mesh.count = 0; mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(mesh); return mesh;
 };
 /** deterministic slow ocean current (m/s) for drifting animals */
-const current = (x, z, t, out) => { out.x = 0.16 * Math.sin(t * 0.011 + z * 0.004) + 0.07 * Math.sin(t * 0.027 + x * 0.003); out.z = 0.14 * Math.cos(t * 0.013 + x * 0.004) + 0.06 * Math.sin(t * 0.023 + z * 0.003 + 1); return out; };
+let CURRENT_K = 1;   // debug setting 'world.current' (x1 = unchanged)
+registerSetting({ id: 'world.current', group: 'World', label: 'Ocean current strength (x, drifting animals)', type: 'number', min: 0, max: 10, step: 0.1, value: 1, apply: (v) => { CURRENT_K = v; } });
+const current = (x, z, t, out) => { out.x = (0.16 * Math.sin(t * 0.011 + z * 0.004) + 0.07 * Math.sin(t * 0.027 + x * 0.003)) * CURRENT_K; out.z = (0.14 * Math.cos(t * 0.013 + x * 0.004) + 0.06 * Math.sin(t * 0.023 + z * 0.003 + 1)) * CURRENT_K; return out; };
 const _cur = { x: 0, z: 0 };
 
 /** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
@@ -274,7 +277,7 @@ class Critter {
     return Math.atan2(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
   }
   tryNext(dt, field, sub, ctx) {
-    this.timer -= dt * (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx);
+    this.timer -= dt * (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, 'deep');
     if (this.timer <= 0) this.spawn(field, sub, ctx);
   }
   spawn(field, sub, ctx, site, at) {
@@ -717,7 +720,7 @@ class DeepGroup {
         const d = Math.hypot(g.c.x - sub.pos.x, g.c.z - sub.pos.z);
         if (d > 175 && !g.frozen) { g.hide(); g.timer = R(20, 60); continue; }
         g.update(dt, this.frame, field, sub, ctx);
-      } else { g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx); if (g.timer <= 0) { if (!g.spawn(field, sub, ctx)) continue; g.timer = R(30, 80); } }
+      } else { g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx) * spawnMul(g.def, 'deep'); if (g.timer <= 0) { if (!g.spawn(field, sub, ctx)) continue; g.timer = R(30, 80); } }
     }
     for (const pool of this.vents) for (const g of pool) {
       if (g.active) {
@@ -725,7 +728,7 @@ class DeepGroup {
         if (d > 200 && !g.frozen) { this.sites.claims.delete(g.def.id + '|' + g.site.key); g.hide(); g.timer = R(10, 30); continue; }
         g.update(dt, this.frame, field, sub, ctx);
       } else {
-        g.timer -= dt; if (g.timer > 0) continue;
+        g.timer -= dt * spawnMul(g.def, 'deep'); if (g.timer > 0) continue;
         const crab = pool === this.crabs, def = g.def, prof = def.profile[ctx.profile] ?? def.profile.other;
         const site = this.sites.pick(sub, def, crab ? ['vent'] : ['vent', 'magma']);
         if (!site || Math.random() > prof) { g.timer = R(4, 10); continue; }
@@ -736,7 +739,7 @@ class DeepGroup {
   }
   /** the vent octopus lives at a vent: it appears near an unclaimed site and keeps close to it */
   ventOctopus(c, dt, field, sub, ctx) {
-    c.timer -= dt; if (c.timer > 0) return;
+    c.timer -= dt * spawnMul(c.def, 'deep'); if (c.timer > 0) return;
     const prof = c.def.profile[ctx.profile] ?? c.def.profile.other, site = this.sites.pick(sub, c.def, ['vent', 'magma']);
     if (!site || Math.random() > prof) { c.timer = R(4, 10); return; }
     this.sites.claims.set(c.def.id + '|' + site.key, c); c.site = site;

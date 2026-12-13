@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm, stealth } from '../fauna.js';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { SHELLFISH_SHEETS } from '../data/shellfish-sheets.js';
 import { SPECS, baseGeometry, staticGeometry } from '../models/shellfish.js';
@@ -317,7 +317,8 @@ class ShellfishGroup {
     for (const id of Object.keys(CFG)) {
       const c = CFG[id];
       if (this.live(id) >= c.target) continue;
-      this.timers[id] -= step; if (this.timers[id] > 0) continue;
+      const m = spawnMul(SP[id], 'shellfish'); if (m === 0) continue;   // switched off: the timer stands still
+      this.timers[id] -= step * m; if (this.timers[id] > 0) continue;
       const spot = this.findSpot(id, sub);
       if (spot && this.spawn(id, spot.x, spot.z)) this.timers[id] = R(c.next[0], c.next[1]); else this.timers[id] = R(1, 3);
     }

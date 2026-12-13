@@ -3,10 +3,13 @@
  * makes a `wreck` feature; the pick sets f.rare (a RARE_WRECKS entry), the feature's real-ship-inspired length / beam / list.
  */
 import { RARE_WRECKS, gameDims } from './data.js';
+import { registerSetting } from '../settings.js';
 
 /** chance that a wreck is one of the 20 rare ones (the manta's profile steers towards wrecks and so finds them more often) */
 const P_RARE = { 0: 0.14, 1: 0.2, 2: 0.12, 3: 0.14 };
 
+let RARE_K = 1;   // debug setting 'wrecks.rare': multiplies the share of rare wrecks (x1 = the default world; the biome caches are cleared by biomes.js)
+registerSetting({ id: 'wrecks.rare', group: 'Places', label: 'Rare wreck share (x of 12-20 % of wrecks)', type: 'number', min: 0, max: 5, step: 0.1, value: 1, apply: (v) => { RARE_K = v; } });
 let forced = null;
 /** test hook: make every wreck feature the given rare wreck (id) until called with null; the caller clears the biome caches */
 export function forceRare(id) { forced = id || null; }
@@ -20,7 +23,7 @@ export const forcedRare = () => forced;
  */
 export function pickRare(roll, depth, reach, profId) {
   if (forced) return RARE_WRECKS.find((w) => w.id === forced) || null;
-  if (roll[0] >= (P_RARE[profId] ?? 0.14)) return null;
+  if (roll[0] >= (P_RARE[profId] ?? 0.14) * RARE_K) return null;
   const c = RARE_WRECKS.filter((w) => depth >= w.depth[0] - 6 && depth <= w.depth[1] + 12 && w.depth[0] <= reach + 2);
   return c.length ? c[Math.floor(roll[1] * c.length) % c.length] : null;
 }

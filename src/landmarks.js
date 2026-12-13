@@ -13,6 +13,7 @@ import { buildLandmarkTemplates, buildWreck, buildArch, buildCave } from './mode
 import { rareAssembly, rareExtras } from './landmarks-wrecks.js';
 import { FK, coralKind, weedKind, variant } from './templates.js';
 import { rockDecor, warmRock } from './landmarks-rock.js';
+import { ruinDecor, warmRuins, RUIN_STEPS } from './landmarks-ruins.js';
 
 let LTcache = null;
 const LT = () => LTcache || (LTcache = buildLandmarkTemplates(777));
@@ -33,7 +34,8 @@ export function warmLandmarks(step) {
   else if (step === 2) buildWreck(2, { length: 32, beam: 9 });
   else if (step === 3) buildArch(3, { span: 18, height: 11, thick: 4 });
   else if (step === 4 || step === 5) warmRock(step - 4);
-  return step < 5;
+  else warmRuins(step - 6);
+  return step < 5 + RUIN_STEPS;
 }
 
 export function decorLandmarks(c) {
@@ -448,4 +450,4 @@ function meadow(f, c) {
   }
 }
 
-const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, meadow, ...rockDecor(LT) };
+const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, meadow, ...rockDecor(LT), ...ruinDecor(LT) };

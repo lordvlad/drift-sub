@@ -26,4 +26,6 @@ import plankton from './features/plankton.js';
 import flora from './encyclopedia/flora.js';   // registers the Encyclopedia Flora tab at import time
 import terrain from './encyclopedia/terrain-pages.js';   // registers the Encyclopedia Terrain tab at import time
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, pursuit, dance, canyon, plankton, flora, terrain, wrecks];
+import ruins from './features/ruins.js';   // ruins.rarity debug setting (sunken ruins: biomes.js, landmarks-ruins.js)
+import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, pursuit, dance, canyon, plankton, flora, terrain, wrecks, ruins, debug];

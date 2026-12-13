@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { registerSpecies } from '../species.js';
+import { registerSpecies, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { PINNIPED_SHEETS } from '../data/pinniped-sheets.js';
 import * as M from '../models/pinnipeds.js';
@@ -422,7 +422,7 @@ class PinnipedGroup {
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */
-  rate(p, ctx) { return (p.sp.act[ctx.phase] ?? 1) * (p.sp.weight / 2); }
+  rate(p, ctx) { return (p.sp.act[ctx.phase] ?? 1) * (p.sp.weight / 2) * spawnMul(p.sp, 'pinnipeds'); }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1);
     for (const p of this.parties) {

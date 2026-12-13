@@ -1,6 +1,11 @@
 import { createNoise } from './noise.js';
 import { createBiomes, PROFILES, PROFILE_IDS, CELL } from './biomes.js';
 import { createRegions } from './regions.js';
+import { registerSetting } from './settings.js';
+
+/** debug setting 'places.depthbias' (m, added to every profile's mean depth; negative = deeper; the id prefix makes biomes.js drop its caches, features/debug.js rebuilds the terrain) */
+let DEPTH_BIAS = 0;
+registerSetting({ id: 'places.depthbias', group: 'World', label: 'Terrain depth bias (m, negative = deeper seabed)', type: 'number', min: -40, max: 40, step: 1, value: 0, apply: (v) => { DEPTH_BIAS = v; } });
 
 const BY_ID = []; for (const p of Object.values(PROFILES)) BY_ID[p.id] = p;
 
@@ -38,7 +43,7 @@ export function createField(seed) {
   const weedAt = (x, z) => sstep(0.1, 0.5, n2(x * 0.0065 + 31, z * 0.0065 + 8));
   /** seabed of one profile without any landmark shaping; rm / reef are that profile's own rock and reef weights at (x, z) */
   function heightP(P, x, z, rm, reef) {
-    let h = -64 + P.bias + fbm(n1, x * 0.0021, z * 0.0021, 3) * 44 * P.amp;
+    let h = -64 + P.bias + DEPTH_BIAS + fbm(n1, x * 0.0021, z * 0.0021, 3) * 44 * P.amp;
     if (P.shelf) h += P.shelf * 11 * Math.tanh(n5(x * 0.0017 + 40, z * 0.0017 - 90) * 3);   // long gentle shelves
     h += fbm(n2, x * 0.011, z * 0.011, 3) * 5 * P.detail;
     if (rm !== 0) {   // (a zero factor adds exactly 0: the ridge noise is not needed)

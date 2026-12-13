@@ -1,5 +1,5 @@
 /**
- * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs and open-water areas (28 pages).
+ * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs, open-water areas and the sunken ruins (31 pages).
  * Page content: src/data/terrain-sheets.js (each entry documents its unlock `criterion`); the rules are below and
  * mirror those strings. Everything is read from the photo-shot descriptor (shot.landmarks / biomes / depth / coral / weed)
  * plus, for reef variants and camera height, the field around the sub at the moment of the snapshot.
@@ -22,6 +22,20 @@ function lm(shot, type, maxD, minF = 0) {
   let best = null;
   for (const l of shot.landmarks || []) if (l.type === type && l.dist <= maxD && l.frac >= minF && (!best || l.frac > best.frac)) best = l;
   return best && { x: best.x, y: best.y, frac: Math.min(1, Math.max(0.15, best.frac)) };
+}
+
+/** a ruin subject (shot.landmarks entry of type 'ruin') of one of `kinds` within maxD metres filling at least minF of the frame: { x, y, frac } or null */
+function ruin(shot, kinds, maxD, minF) {
+  let best = null;
+  for (const l of shot.landmarks || []) if (l.type === 'ruin' && kinds.includes(l.kind) && l.dist <= maxD && l.frac >= minF && (!best || l.frac > best.frac)) best = l;
+  return best && { x: best.x, y: best.y, frac: Math.min(1, Math.max(0.15, best.frac)) };
+}
+/** the camera is inside a sunken city and at least two of its sights are in frame */
+function cityView(shot, c) {
+  const f = c.game.field.findFeature('ruincity', c.pos.x, c.pos.z, 200);
+  if (!f || Math.hypot(f.x - c.pos.x, f.z - c.pos.z) > f.r) return null;
+  const sights = (shot.landmarks || []).filter((l) => l.city && l.frac >= 0.12).sort((a, b) => b.frac - a.frac);
+  return sights.length >= 2 ? { x: sights[0].x, y: sights[0].y, frac: Math.min(1, Math.max(0.15, sights[0].frac)) } : null;
 }
 
 /** a big reef the camera is inside of, or null (needs the raw feature for the lagoon / maze flags); p = where the picture was taken */
@@ -68,6 +82,10 @@ export const RULES = {
   meadow: (s, b, c) => (c.up <= 15 && c.game.field.meadowAt(c.pos.x, c.pos.z) >= 0.3 ? WHOLE : lm(s, 'meadow', 70, 0.25) && WHOLE),
   deepdark: (s, b) => (b.deep >= 0.6 && s.depth >= 40 ? WHOLE : null),
   trenchfloor: (s, b) => (b.trench >= 0.5 && s.depth >= 40 ? lm(s, 'trench', 60) && WHOLE : null),
+  // ruins
+  ruinstatue: (s) => ruin(s, ['statue', 'colossus'], 70, 0.2),
+  ruincolumns: (s) => ruin(s, ['column', 'toppled', 'columns'], 60, 0.2),
+  ruincity: (s, b, c) => cityView(s, c),
 };
 
 /** every terrain page this shot qualifies for: [[id, { x, y, frac }], ...] */

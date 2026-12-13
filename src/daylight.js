@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export const TIMES = ['morning', 'day', 'evening', 'night'];
-const HOUR = { morning: 7.5, day: 12, evening: 18.5, night: 23.5 };
+const HOUR = { dawn: 6.2, morning: 7.5, day: 12, evening: 18.5, night: 23.5 };   // dawn is only reachable through the debug menu (TIMES, the button cycle, has no dawn)
 
 // hour, shallow water, deep water, sun/moon, sun intensity, sky (hemi) colour, hemi intensity, shaft strength, shaft lean, surface tint
 const K = [

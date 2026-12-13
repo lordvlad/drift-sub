@@ -1,13 +1,19 @@
 import * as THREE from 'three';
 import { bus } from './bus.js';
+import { registerSetting } from './settings.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** Motor overheating. Heat rises when the sub runs above HEAT_FROM of its full-power top speed (boost about doubles that), cools faster the slower it goes. */
 const HEAT_FROM = 0.6, HEAT_GAIN = 0.0365, HEAT_COOL = 0.034, HEAT_RELEASE = 0.55, HEAT_CAP = 0.35, HEAT_CAP_SPEED = 0.38, HEAT_CRAWL = 1.5;
+/** debug settings (src/settings.js): burst = thrust factor while boosting (default 1.6), heat = motor heat on, damage = hull damage on (off: nothing ever raises `damage`) */
+const DBG = { burst: 1.6, heat: true, damage: true };
+registerSetting({ id: 'sub.burst', group: 'Sub', label: 'Burst thrust factor (x, 1.6 = normal)', type: 'number', min: 1, max: 6, step: 0.1, value: 1.6, apply: (v) => { DBG.burst = v; } });
+registerSetting({ id: 'sub.heat', group: 'Sub', label: 'Motor heat', type: 'bool', value: true, apply: (v) => { DBG.heat = v; } });
+registerSetting({ id: 'sub.damage', group: 'Sub', label: 'Hull damage (off = invulnerable)', type: 'bool', value: true, apply: (v) => { DBG.damage = v; } });
 
 export class Sub {
   constructor(model) {
-    this.model = model;
+    this.model = model; this._d = 0;
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.fwd = new THREE.Vector3(0, 0, 1);
     this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.pitchRate = 0;
@@ -25,6 +31,9 @@ export class Sub {
     /** motor heat: heat 0..1 (overheated at 1, released at HEAT_RELEASE), capK thrust/speed cap multiplier (1 normal .. HEAT_CAP), gain/cool: current rates per second */
     this.motor = { heat: 0, overheated: false, capK: 1, gain: HEAT_GAIN, cool: HEAT_COOL };
   }
+  /** hull damage 0..1; with the debug setting 'sub.damage' off nothing can raise it (repairs still lower it) */
+  get damage() { return this._d; }
+  set damage(v) { this._d = v > this._d && !DBG.damage ? this._d : v; }
   /** Swap in another submarine model (position, heading and velocity are kept). */
   setModel(model) { this.model = model; this.radius = model.radius ?? 0.9; }
   /** Apply the effective stats of the active sub (see fleet.js); the depth limit jumps to the new value, then eases with damage as usual. */
@@ -37,6 +46,7 @@ export class Sub {
   /** impact at speed `spd` against something of hardness k (rock 1 .. sand 0.15). Gentle touches are free. */
   hit(spd, k) {
     this.bumped = true; this.throttle = 0;   // any contact cuts the engine (the controls reset the thrust lever, see main.js)
+    if (!DBG.damage) return;   // invulnerable: the contact still cuts the engine (above), nothing else happens
     if (this.hitCool > 0 || spd < 0.6) return;
     this.hitCool = 0.35;
     this.damage = Math.min(1, this.damage + 0.03 * Math.pow(spd - 0.4, 1.3) * k * this.stats.fragility * this.tweaks.bump);
@@ -87,12 +97,12 @@ export class Sub {
     const load = sp / vtop, th = Math.max(0, this.throttle);
     mo.gain = HEAT_GAIN * (st.heatGain ?? 1); mo.cool = HEAT_COOL * (st.coolRate ?? 1);
     const hot = clamp((load - HEAT_FROM) / (1 - HEAT_FROM), 0, 2), calm = 1 - clamp(Math.max(load, th * 0.6), 0, 1);
-    mo.heat = clamp(mo.heat + (mo.gain * hot - mo.cool * (0.15 + 0.85 * calm)) * dt, 0, 1);
+    mo.heat = DBG.heat ? clamp(mo.heat + (mo.gain * hot - mo.cool * (0.15 + 0.85 * calm)) * dt, 0, 1) : 0;
     if (!mo.overheated && mo.heat >= 1) mo.overheated = true; else if (mo.overheated && mo.heat <= HEAT_RELEASE) mo.overheated = false;
     mo.capK += ((mo.overheated ? HEAT_CAP : 1) - mo.capK) * (1 - Math.exp(-dt * (mo.overheated ? 1.2 : 0.8)));
     const boost = input.boost && !mo.overheated, over = clamp((1 - mo.capK) / (1 - HEAT_CAP), 0, 1);
     this.boosting = !!boost;   // read by the fauna (dolphins riding the bow wave leave when the sub boosts)
-    const thrust = this.throttle * tt * (boost ? 1.6 : 1) * mo.capK;
+    const thrust = this.throttle * tt * (boost ? DBG.burst : 1) * mo.capK;
     const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
     const latK = 1.5 + 0.25 * lm;
     let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK + inRise * 2.4 * (forced ? 3.2 : 1), az = f.z * along - lz * latK;

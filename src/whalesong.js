@@ -7,6 +7,9 @@
  * Phrases are scheduled just ahead of time (one at a time), every node frees itself when it ends, and the whole chain is
  * disconnected a few seconds after the last whale leaves earshot, the sound is muted or the page is hidden: silence costs nothing.
  */
+import { registerSetting } from './settings.js';
+let whaleK = 1;   // debug: whale song volume factor (cached; the out gain is re-targeted every frame so it is live)
+registerSetting({ id: 'audio.whale', group: 'Audio', label: 'Whale song volume (x)', type: 'number', min: 0, max: 3, step: 0.05, value: 1, apply: (v) => { whaleK = v; } });
 const RANGE = 250;                                           // hearing range (m)
 const KIND = { humpback: 'hump', blue: 'blue', spermwhale: 'sperm' };
 const LEVEL = { hump: 0.07, blue: 0.075, sperm: 0.2 };      // out gain at point blank: ~10 dB under the ambience (less at any distance); clicks are brief so they get more
@@ -46,7 +49,7 @@ export class WhaleSong {
     const e = cam.matrixWorld.elements, dx = best.x - cam.position.x, dy = best.y - cam.position.y, dz = best.z - cam.position.z, il = 1 / (Math.hypot(dx, dy, dz) || 1);
     const side = (dx * e[0] + dy * e[1] + dz * e[2]) * il, front = -(dx * e[8] + dy * e[9] + dz * e[10]) * il;
     const depthK = clamp(0.75 + (-sub.pos.y) / 100 * 0.4, 0.75, 1.15);   // sound carries better in deeper water
-    const gain = LEVEL[kind] * Math.pow(near, 1.4) * depthK * (hydro ? 1.6 : 1);
+    const gain = LEVEL[kind] * Math.pow(near, 1.4) * depthK * (hydro ? 1.6 : 1) * whaleK;
     const cut = (300 + 2900 * Math.pow(near, 1.2)) * (hydro ? 1.5 : 1) * (kind === 'sperm' ? 1.6 : 1) * (0.8 + 0.1 * (front + 1));
     ch.out.gain.setTargetAtTime(gain, t, 0.3);
     ch.lp.frequency.setTargetAtTime(cut, t, 0.3);

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CS } from './terrain.js';
 import { detectFlora, floraSeen, FLORA_VALUE } from './encyclopedia/flora-detect.js';
+import { ruinSubjects } from './landmarks-ruins.js';
 
 const v = new THREE.Vector3(), tmp = new THREE.Vector3();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -26,6 +27,8 @@ const PRICE = 3.4;
 const FLOOR = 18;
 /** base value of a landmark that fills the frame (rare named wrecks: 12; unlisted rock formations: 4) */
 const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
+/** pearls for a sunken-ruin subject that fills ~the frame (kind: see landmarks-ruins.js): a column photographed well is worth about a good whale shot, a statue a lot more, the colossus of the city most */
+const RUIN_VALUE = { column: 180, toppled: 160, steps: 150, mosaic: 170, arch: 210, altar: 240, statue: 280, colossus: 410, columns: 260, tower: 190, wall: 140 };
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */
@@ -185,22 +188,26 @@ export function scorePhoto(ctx) {
   const landmarks = [];
   if (field.featuresNear) {
     const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), sph = new THREE.Sphere();
-    for (const f of field.featuresNear(cp.x, cp.z, 220) || []) {
+    const subjects = [];   // a ruin piece is one subject, a city a handful of sights (landmarks-ruins.js ruinSubjects)
+    for (const f of field.featuresNear(cp.x, cp.z, 220) || []) { if (f.type === 'ruin' || f.type === 'ruincity') subjects.push(...ruinSubjects(f)); else subjects.push(f); }
+    for (const f of subjects) {
       const d = Math.hypot(f.x - cp.x, (f.y ?? cp.y) - cp.y, f.z - cp.z);
       if (d > 240 || !fr.intersectsSphere(sph.set(v.set(f.x, f.y ?? cp.y, f.z), Math.max(1, f.r || 1)))) continue;
       const nd = v.set(f.x, f.y ?? cp.y, f.z).project(camera), rr = Math.max(1, f.r || 1);
-      // x,y: NDC of the landmark centre; frac: its (approximate) apparent height as a fraction of the frame; id: set for named rare landmarks (rare wrecks)
-      landmarks.push({ type: f.type, dist: Math.round(d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}) });
+      // x,y: NDC of the landmark centre; frac: its (approximate) apparent height as a fraction of the frame; id: set for named rare landmarks (rare wrecks); ruins: kind, city (a sight of the city), az (which sixth of the compass the camera is in: another side of the same piece is another composition)
+      landmarks.push({ type: f.type, dist: Math.round(d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}),
+        ...(f.kind ? { kind: f.kind, az: Math.floor((Math.atan2(cp.x - f.x, cp.z - f.z) / 6.2832 + 0.5) * 6) % 6, ...(f.city ? { city: 1 } : {}) } : {}) });
     }
     landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);
   }
   // landmarks are subjects too: a volcano or a wreck that fills the frame is priced like an animal (value x fill x composition x light x sharpness)
-  let scenic = 0;
+  let scenic = 0, citySights = 0;
   for (const l of landmarks.slice(0, 3)) {
     const over = l.frac > 1.2 ? 1 / (1 + (l.frac - 1.2) * 0.7) : 1, fill = fillCurve(l.frac) * over;
     if (fill < 0.05) continue;
-    const amt = (20 + (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
-    scenic += amt; best = Math.max(best, fill); items.push([`Landmark (${l.type})`, amt]);
+    const amt = (20 + (l.kind ? RUIN_VALUE[l.kind] || 300 : l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
+    scenic += amt; best = Math.max(best, fill); items.push([l.kind ? `Ruins (${l.kind})` : `Landmark (${l.type})`, amt]);
+    if (l.city) citySights++;
   }
   animals += scenic;
   let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
@@ -210,6 +217,7 @@ export function scorePhoto(ctx) {
   if (gate > 0 && coral > 0) { const m = 1 + 0.3 * gate * Math.min(coral, 16) / 16; mult *= m; notes.push([`Coral backdrop (${coral})`, m]); }
   if (gate > 0 && rays > 0 && rayStr > 0.1) { const m = 1 + 0.2 * gate * Math.min(rays, 5) / 5 * Math.min(rayStr, 1); mult *= m; notes.push([`Light rays backdrop (${rays})`, m]); }
   if (gate > 0 && landmarks.length) { const m = 1 + 0.12 * gate * Math.min(landmarks.length, 3); mult *= m; notes.push([`Landmark backdrop (${landmarks[0].type})`, m]); }
+  if (citySights >= 2) { mult *= 1.25; notes.push(['Sunken city', 1.25]); }   // several sights of one city in the frame: a view of the whole
   for (const [label, m] of notes) { items.push([label, null, m]); }
   total *= mult;
   if (sharp < 0.97) items.push(['Motion blur', null, sharp]);
@@ -223,6 +231,7 @@ export function scorePhoto(ctx) {
     .map((e) => `${e.sp.id}:${Math.min(3, Math.round(Math.log2(e.count)))}:${Math.min(2, Math.floor((e.cx / e.count + 1) * 1.5))}`);
   if (calf) parts.push('calf');
   parts.push(...flora.filter((f) => fillCurve(f.frac) >= 0.12).map((f) => `f:${f.id}`).sort());   // a reef portrait is its own composition
+  parts.push(...landmarks.filter((l) => l.kind && fillCurve(l.frac) >= 0.12).map((l) => `u:${l.id}:${l.az}:${l.dist < 12 ? 0 : l.dist < 30 ? 1 : 2}:${Math.min(2, Math.floor((l.x + 1) * 1.5))}`).sort());   // ruins: this piece / sight, from this side, at this range, in this third of the frame
   parts.push(`c${coral ? 1 + Math.min(2, Math.floor(coral / 6)) : 0}`, `r${rays ? 1 : 0}`, `d${Math.floor(depth / 15)}`, ph === 'night' ? 'n' : ph === 'day' ? 'd' : 'g');
   let h = 5381; const sig = parts.join('|'); for (let i = 0; i < sig.length; i++) h = ((h * 33) ^ sig.charCodeAt(i)) >>> 0;
   const key = 'k' + h.toString(36);

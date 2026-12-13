@@ -1,6 +1,6 @@
 /**
  * Places: deterministic landmark features (big reefs, hydrothermal vents, magma rifts, volcanoes, caves, arches,
- * canyons, wrecks, rock gardens, trenches, drop-offs, seamount ridges) on a 256 m cell grid.
+ * canyons, wrecks, rock gardens, trenches, drop-offs, seamount ridges, and the super rare sunken ruins: trails of ruin pieces leading to a city) on a 256 m cell grid.
  * Everything is a pure function of (seed, region profiles, x, z); only a small bounded cache of cells is kept.
  *
  * A profile is a submarine kind ('lemon' | 'manta' | 'barracuda' | 'squid'). It tilts the odds of every kind of place and the base
@@ -11,6 +11,8 @@
 import { mulberry32, hash2 } from './noise.js';
 import { ROCK_RATES, createRockPlaces } from './biomes-rock.js';
 import { pickRare, applyRare } from './wrecks/place.js';
+import { bus } from './bus.js';
+import { registerSetting } from './settings.js';
 
 export const CELL = 256;
 const INV = 1 / CELL, CELL_KM2 = (CELL * CELL) / 1e6;
@@ -48,6 +50,17 @@ Object.assign(RATES, ROCK_RATES);   // rare rock formations (stacks, blue holes,
 // Seagrass meadows: appended after every other type so each older type keeps its own per-type rng stream (see rawFeatures) and every other place stays bit-identical.
 // Sites need shallow, gentle, sandy seabed (about 4 % of the world is shallower than 22 m), so the roll is high; the shallow-site search filters it down.
 RATES.meadow = [2.2, 3.0, 5.5, 7.0];
+
+/** every place type with a rate (menu order: the RATES order) */
+export const PLACE_TYPES = Object.keys(RATES);
+// Debug settings (src/settings.js): per-type rarity multiplier applied to the per-cell roll threshold (x1 = the default world, bit-identical: p * 1). A larger
+// value only ADDS places (the rng streams are untouched), 0 removes the type. 'run' scales the share of canyons that are run canyons (and the run-only band).
+const PLACE_LABEL = { bigreef: 'Big reefs', vent: 'Hydrothermal vents', magma: 'Magma rifts', volcano: 'Volcanoes', cave: 'Caves', arch: 'Arches', canyon: 'Canyons', garden: 'Rock gardens', wreck: 'Wrecks',
+  trench: 'Trenches', dropoff: 'Drop-offs', seamount: 'Seamount ridges', stacks: 'Sea-stack forests', bluehole: 'Blue holes', bridge: 'Natural bridges', basalt: 'Basalt fields', mushroom: 'Mushroom rocks', terrace: 'Terraces', meadow: 'Seagrass meadows' };
+const RARITY = {};   // type -> multiplier (read by rawFeatures / wreckCands)
+let RUN_K = 1;
+for (const type of PLACE_TYPES) { RARITY[type] = 1; registerSetting({ id: 'places.' + type, group: 'Places', label: (PLACE_LABEL[type] || type) + ' rarity (x)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { RARITY[type] = v; } }); }
+registerSetting({ id: 'places.runcanyon', group: 'Places', label: 'Run canyons: share of canyons (x of 25 %)', type: 'number', min: 0, max: 4, step: 0.1, value: 1, apply: (v) => { RUN_K = v; } });
 
 // ---- polylines --------------------------------------------------------------------------------------------------
 function makeLine(pts) {
@@ -153,7 +166,7 @@ export function createBiomes(seed, base) {
     l = [];
     const saved = P; P = RG.cell(ix, iz);
     try {
-      const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2);
+      const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2 * RARITY.wreck);
       const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
       if (rng() < p) { const f = oriented(rng, ix, iz, 'wreck'); if (f) l.push(f.x, f.z, f.R); }
     } finally { P = saved; }
@@ -300,7 +313,7 @@ export function createBiomes(seed, base) {
       // A run canyon is laid out on its own sites (own rng, shallow enough for the whole canyon to stay diveable): up to CT_TRIES are tried; when
       // none works out the cell keeps the ordinary canyon it would have had, drawn from the shared rng exactly as before run canyons existed
       // (the run attempts only ever use their own rng, so ordinary canyons stay bit-identical).
-      const run = runOnly || mulberry32(hash2(ix * 13 + 3, iz * 29 + 11, seed ^ 0xca17)) () < 0.25;
+      const run = runOnly || mulberry32(hash2(ix * 13 + 3, iz * 29 + 11, seed ^ 0xca17)) () < 0.25 * RUN_K;
       const runRng = run ? mulberry32(hash2(ix * 13 + 5, iz * 29 + 7, seed ^ 0xca18)) : null;
       const runScore = (x, z) => { const d = depthAt(x, z); return d < ctSiteMin() || d > P.reach + CT_FLOOR - ctMinDepth() ? -1 : 0.3 + base.rock(x, z) + (d < P.reach ? 0.3 : 0); };
       let rs = run ? site(runRng, ix, iz, runScore) : null;
@@ -421,7 +434,7 @@ export function createBiomes(seed, base) {
     const saved = P; P = RG.cell(ix, iz);   // everything a cell makes (and every contour walk it starts) follows the cell's own profile
     try {
       for (let ti = 0; ti < TYPE_IDS.length; ti++) {
-        const type = TYPE_IDS[ti], p = Math.min(0.9, RATES[type][P.id] * CELL_KM2), pe = type === 'canyon' ? P.runExtra || 0 : 0;
+        const type = TYPE_IDS[ti], p = Math.min(0.9, RATES[type][P.id] * CELL_KM2 * RARITY[type]), pe = type === 'canyon' ? (P.runExtra || 0) * RUN_K : 0;
         const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
         const v = rng();
         if (v >= p + pe) continue;
@@ -455,6 +468,149 @@ export function createBiomes(seed, base) {
     }
     return best;
   }
+  // ---------------------------------------------------------------- sunken ruins
+  // A TRAIL: a winding chain of scattered ruin pieces ('ruin' places: columns, toppled columns, statues, arches, steps, mosaic slabs, 30-120 m apart, 600-1500 m long) that leads
+  // to a sunken CITY ('ruincity', r 80-140 m); about one trail in four is "dead" and ends in a lone altar instead of a city. Super rare: about one trail per 60 km2 for the Lemon (fewer for the subs whose diveable band is thin), scaled by the
+  // ruins.rarity setting (setRuinRarity). A trail belongs to its terminus cell (the city / altar): that cell rolls (own rng stream, so every other place stays bit-identical) and
+  // grows the trail outward over soft, flat ground the sub can reach. The pieces are ordinary features of whichever cell they fall in (ruinCell scans the origins that can reach it),
+  // and every point of a trail keeps clear of every other place (ruinClash, same reach rules as the meadow): ruins give way to canyons, trenches, pads, reefs ..., never the reverse.
+  // Raw lists only (rawFeatures), so nothing here ever needs cellFeatures of a cell that is being built.
+  const RUIN_RATE = 0.1;                  // origin rolls per km2, before the siting (depth, flatness, clashes) and the walk (600 m of suitable ground) filter them
+  const RUIN_SCAN = 7;                    // a trail is at most ~1700 m from its terminus: 7 cells
+  let ruinK = 1;
+  const trails = new Map();               // terminus cell key -> trail | null (null: the roll passed, the site or the walk failed)
+  /** true when a ruin footprint of radius `rad` at (x, z) comes within reach of any other place (disc R, or the carve / shelf of a line place) */
+  function ruinClash(x, z, rad) {
+    const ix = Math.floor(x * INV), iz = Math.floor(z * INV);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const g of rawFeatures(ix + dx, iz + dz)) {
+      if (isLine[g.type]) {
+        const reach = (g.hw ? g.hw * 3 + 12 : g.lat || 24) + rad;
+        if (Math.hypot(x - g.x, z - g.z) < g.R + reach && distToLine(g.line.pts, x, z) < reach) return true;   // R, not r: a walked line can run past its nominal half length
+      } else if (Math.hypot(x - g.x, z - g.z) < g.R + rad) return true;
+    }
+    return false;
+  }
+  /** soft, gentle seabed a sub can reach: depth, rock, 8 m slope (and, with `clash`, clear of every other place) */
+  function ruinGround(x, z, rad, clash) {
+    const d = depthAt(x, z);
+    if (d < 10 || d > P.reach || base.rock(x, z) > 0.6) return false;
+    if (Math.max(Math.abs(depthAt(x + 4, z) - depthAt(x - 4, z)), Math.abs(depthAt(x, z + 4) - depthAt(x, z - 4))) > 3) return false;
+    return !clash || !ruinClash(x, z, rad);
+  }
+  /** the winding line away from the terminus (sx, sz): vertices 30-120 m apart that steer toward a slowly swinging target heading over suitable ground; null when it is under 600 m */
+  function trailWalk(rng, sx, sz, r0, L) {
+    const dmid = (10 + P.reach) / 2, A = 0.55 + rng() * 0.6, ph = rng() * 6.283, wl = 260 + rng() * 260;
+    for (let att = 0; att < 6; att++) {
+      // the first piece sits just outside the terminus: the first rim spot (scanned from a random bearing) that is suitable ground
+      let x = 0, z = 0, a0 = 0, found = false;
+      const b0 = rng() * 6.283;
+      for (let k = 0; k < 36 && !found; k++) { a0 = b0 + k * 0.1745; x = sx + Math.cos(a0) * r0; z = sz + Math.sin(a0) * r0; found = ruinGround(x, z, 12, true); }
+      if (!found) return null;
+      const pts = [x, z];
+      let ang = a0, len = 0;
+      while (len < L) {
+        const tgt = a0 + A * Math.sin(ph + len / wl * 6.283);
+        let bx = 0, bz = 0, ba = 0, bs = 1e18;
+        for (let k = 0; k < 40; k++) {   // random heading / step candidates around the current heading; the best-scored one that is suitable ground wins
+          const o = (rng() - 0.5) * 2.4, a = ang + o, step = 40 + rng() * 70, nx = x + Math.cos(a) * step, nz = z + Math.sin(a) * step;
+          let dm = a - tgt; dm -= 6.283 * Math.round(dm / 6.283);
+          const sc = Math.abs(dm) * 0.9 + Math.abs(o) * 0.5 + rng() * 0.3 + Math.abs(depthAt(nx, nz) - dmid) * 0.05;
+          if (sc >= bs || Math.hypot(nx - sx, nz - sz) < r0 + 30) continue;
+          let near = false;
+          for (let i = 0; i + 4 < pts.length; i += 2) if (Math.hypot(pts[i] - nx, pts[i + 1] - nz) < 45) { near = true; break; }
+          if (near || !ruinGround(nx, nz, 12, true)) continue;
+          bs = sc; bx = nx; bz = nz; ba = a;
+        }
+        if (bs === 1e18) break;
+        len += Math.hypot(bx - x, bz - z);
+        pts.push(bx, bz); x = bx; z = bz; ang = ba;
+      }
+      if (len >= 600) return pts;
+    }
+    return null;
+  }
+  const RUIN_W = [['column', 0.3], ['toppled', 0.24], ['statue', 0.1], ['arch', 0.08], ['steps', 0.14], ['mosaic', 0.14]];
+  /** least-squares plane through the base seabed height around (x, z) (centre + two rings of 8 at 0.45 r and 0.85 r): [mean height, slope x, slope z, residual range] */
+  function fitPlane(x, z, r) {
+    const px = [0], pz = [0];
+    for (let k = 0; k < 8; k++) { const a = k * 0.7854; px.push(Math.cos(a) * 0.45 * r, Math.cos(a + 0.39) * 0.85 * r); pz.push(Math.sin(a) * 0.45 * r, Math.sin(a + 0.39) * 0.85 * r); }
+    const h = px.map((dx, i) => base.height(x + dx, z + pz[i])), n = h.length, mh = h.reduce((a, b) => a + b, 0) / n;
+    let sxx = 0, szz = 0, sxh = 0, szh = 0;
+    for (let i = 0; i < n; i++) { sxx += px[i] * px[i]; szz += pz[i] * pz[i]; sxh += px[i] * (h[i] - mh); szh += pz[i] * (h[i] - mh); }
+    const gx = sxh / sxx, gz = szh / szz; let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < n; i++) { const e = h[i] - mh - gx * px[i] - gz * pz[i]; if (e < lo) lo = e; if (e > hi) hi = e; }
+    return [mh, gx, gz, hi - lo];
+  }
+  function makeTrail(rng, ix, iz) {
+    const L = 600 + rng() * 790, cityR = 80 + rng() * 60, r = cityR;
+    // every trail starts from a spot that could hold the city: a city terrace follows a gently tilted plane (see cityGround), so what matters is depth and tilt, not bumps
+    let s = null, bs = -1, found = 0;
+    for (let k = 0; k < 400 && found < 3; k++) {   // cheap tests first (one height each), the plane fit and the clash scan last
+      const x = (ix + 0.12 + rng() * 0.76) * CELL, z = (iz + 0.12 + rng() * 0.76) * CELL, c = depthAt(x, z);
+      if (c < 13 || c > P.reach + 12 || base.rock(x, z) > 0.5) continue;
+      let ring = true;
+      for (let q = 0; q < 4 && ring; q++) { const d = depthAt(x + Math.cos(q * 1.5708 + 0.5) * r * 0.9, z + Math.sin(q * 1.5708 + 0.5) * r * 0.9); ring = d >= 8 && d <= P.reach + 24; }
+      if (!ring) continue;
+      const [mh, gx, gz, res] = fitPlane(x, z, r), sl = Math.hypot(gx, gz), dev = sl * r, d0 = -mh, lift = Math.max(0, d0 + dev - (P.reach - 3));
+      if (sl > 0.2 || d0 - dev < 12 || lift > 12 || ruinClash(x, z, r * 0.8 + Math.max(0.45 * r, lift * 3.5) + 14)) continue;
+      found++;
+      const sc = 3 - res * 0.03 - sl * 4 - lift * 0.1;
+      if (sc > bs) { bs = sc; s = [x, z, lift, mh, gx, gz]; }
+    }
+    if (!s) return null;
+    const [, , lift, mh, gx, gz] = s, S = Math.max(0.45 * cityR, lift * 3.5), rim = cityR * 0.8 + S + 14;
+    const dead = lift === 0 && rng() < 0.25;   // a dead trail: the same spot, but only a lone altar at its end
+    const pts = trailWalk(rng, s[0], s[1], dead ? 22 : rim, L);
+    if (!pts) return null;
+    const tid = hash2(ix + 5000, iz, seed ^ 0x7a11), feats = [];
+    // the terminus; a city deeper than the sub reaches stands on a terrace raised to just within reach (lift)
+    const ea = Math.atan2(pts[1] - s[1], pts[0] - s[0]), y0 = mh + lift;
+    if (dead) feats.push({ type: 'ruin', kind: 'altar', x: s[0], z: s[1], r: 7, R: 22, yaw: rng() * 6.283, v: Math.floor(rng() * 3), s: 1, y0, end: true });
+    else {
+      const B = 26 + rng() * 6;
+      feats.push({ type: 'ruincity', x: s[0], z: s[1], r: cityR, R: cityR * 0.8 + S + 8, yaw: ea + (rng() - 0.5) * 0.5, y0, gx, gz, lift, S, ea, B, fu: B * 1.3, fv: B * 0.8, gw: 5 + rng() * 1.5, lay: Math.floor(rng() * 1e6) });
+    }
+    const n = pts.length / 2;
+    const statueAt = Math.max(1, Math.round(n * (0.45 + rng() * 0.3)));
+    // pieces from the far end (the first to find) toward the terminus; i counts along the walk of the player
+    for (let k = 0; k < n; k++) {
+      const v = n - 1 - k, u = v / Math.max(1, n - 1);   // u 0 at the terminus, 1 at the far end
+      let kind = 'column', t = rng();
+      for (const [name, w] of RUIN_W) { if (t < w) { kind = name; break; } t -= w; }
+      if (v === statueAt) kind = 'statue';
+      if (u > 0.85 && (kind === 'arch' || kind === 'statue') && v !== statueAt) kind = 'toppled';   // the far end is sparse
+      let x = pts[v * 2], z = pts[v * 2 + 1];
+      const jx = x + (rng() - 0.5) * 6, jz = z + (rng() - 0.5) * 6;   // a few metres off the vertex: consecutive pieces stay 30-120 m apart
+      if (ruinGround(jx, jz, 12, true)) { x = jx; z = jz; }
+      const rad = { column: 4, toppled: 5, statue: 4.5, arch: 7, steps: 5, mosaic: 3.5 }[kind];
+      feats.push({ type: 'ruin', kind, x, z, r: rad, R: rad + 10, yaw: rng() * 6.283, v: Math.floor(rng() * 3), s: 0.9 + rng() * 0.25, pair: rng() < 0.3, i: k, n, y0: 0 });
+    }
+    for (let i = 0; i < feats.length; i++) { const f = feats[i]; f.id = hash2(ix + i * 1000 + 77, iz, seed ^ 0x7a12); f.seed = hash2(ix, iz + i * 77, seed + 91); f.trail = tid; f.dead = dead; }
+    return { id: tid, ix, iz, dead, feats };
+  }
+  function trailAt(ix, iz) {
+    const key = ckey(ix, iz);
+    let t = trails.get(key);
+    if (t !== undefined) return t;
+    const rng = mulberry32(hash2(ix * 131 + 71, iz * 7 + 19, seed * 31 + 0x7a11));
+    if (rng() >= Math.min(0.9, RUIN_RATE * CELL_KM2 * ruinK)) return null;
+    const saved = P; P = RG.cell(ix, iz);
+    try { t = makeTrail(rng, ix, iz); } finally { P = saved; }
+    if (trails.size > 400) trails.clear();
+    trails.set(key, t);
+    return t;
+  }
+  /** the ruin pieces (and the city) whose centre falls in cell (ix, iz) */
+  function ruinCell(ix, iz) {
+    let out = EMPTY;
+    for (let dz = -RUIN_SCAN; dz <= RUIN_SCAN; dz++) for (let dx = -RUIN_SCAN; dx <= RUIN_SCAN; dx++) {
+      const t = trailAt(ix + dx, iz + dz);
+      if (!t) continue;
+      for (const f of t.feats) if (Math.floor(f.x * INV) === ix && Math.floor(f.z * INV) === iz) { if (out === EMPTY) out = []; out.push(f); }
+    }
+    return out;
+  }
+
   /**
    * A meadow never overlaps another place: it gives way to any non-line place whose disc comes within 0.9 * (r + r) + 8 (the same test rawFeatures applies inside one cell, here
    * across cell borders), to a line place (canyon, trench, drop-off, seamount) whose carve / shelf comes within its rim (so the ground it eases is never a canyon bank), and to an
@@ -505,6 +661,7 @@ export function createBiomes(seed, base) {
       if (f.type === 'meadow' && meadowGivesWay(f, ix, iz)) continue;
       list.push(f);
     }
+    for (const f of ruinCell(ix, iz)) list.push(f);   // ruins: after every other place (ruinClash keeps them off the places above)
     if (cells.size > 1500) cells.clear();
     cells.set(key, list);
     return list;
@@ -593,6 +750,39 @@ export function createBiomes(seed, base) {
   }
   function minLines(lines, x, z) { let best = 1e9; for (let i = 0; i < lines.length; i++) { lineDist(lines[i], x, z); if (LD < best) best = LD; } return best; }
   const taper = (t, e) => sstep(0, e, t) * sstep(1, 1 - e, t);
+  // ---- sunken city terrace: inside the city the seabed follows `target`, a gently tilted plane (f.y0, f.gx, f.gz; lifted by f.lift when the site is deeper than the sub reaches) keeping 30 % of the
+  // blurred seabed relief, eased into the ordinary seabed over the skirt f.S beyond 0.8 r (the rim is wobbled by noise). The lattice of target heights is built once per city (CG metres apart).
+  const CG = 10;
+  function cityGrid(f) {
+    if (f.grid) return f.grid;
+    const half = Math.ceil(f.R / CG) + 1, n = 2 * half + 1;
+    let a = new Float32Array(n * n), b = new Float32Array(n * n);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) a[j * n + i] = base.height(f.x + (i - half) * CG, f.z + (j - half) * CG);
+    const pass = (src, dst, horiz) => {   // box blur, radius 3 lattice steps (clamped at the edges)
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        let s = 0;
+        for (let k = -3; k <= 3; k++) { const ii = horiz ? Math.min(n - 1, Math.max(0, i + k)) : i, jj = horiz ? j : Math.min(n - 1, Math.max(0, j + k)); s += src[jj * n + ii]; }
+        dst[j * n + i] = s / 7;
+      }
+    };
+    pass(a, b, true); pass(b, a, false); pass(a, b, true); pass(b, a, false);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const dx = (i - half) * CG, dz = (j - half) * CG, bp = f.y0 - f.lift + f.gx * dx + f.gz * dz;
+      a[j * n + i] = bp + f.lift + 0.3 * (a[j * n + i] - bp);
+    }
+    return (f.grid = { n, half, t: a });
+  }
+  function cityTarget(f, x, z) {
+    const g = cityGrid(f), n = g.n, u = Math.min(n - 1.001, Math.max(0, (x - f.x) / CG + g.half)), v = Math.min(n - 1.001, Math.max(0, (z - f.z) / CG + g.half));
+    const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, t = g.t, k = j * n + i;
+    return (t[k] * (1 - fu) + t[k + 1] * fu) * (1 - fv) + (t[k + n] * (1 - fu) + t[k + n + 1] * fu) * fv;
+  }
+  /** 0..1 how much the terrace holds the ground at (x, z) (d = distance from the centre) */
+  function cityW(f, d, x, z) {
+    const rim = f.r * 0.8 + N.n2(x * 0.02 + (f.lay % 90), z * 0.02) * 0.1 * f.r;
+    return 1 - sstep(rim, rim + f.S, d);
+  }
+  const cityK = (f, x, z) => { const d = Math.hypot(x - f.x, z - f.z); return d >= f.R ? 0 : cityW(f, d, x, z); };
 
   function shapeH(f, x, z, h) {
     switch (f.type) {
@@ -675,6 +865,12 @@ export function createBiomes(seed, base) {
         if (w <= 0) return h;
         const ht = -f.dm + 1.3 * N.n2(x * 0.03 + f.o, z * 0.03 - f.o) + 0.45 * N.n1(x * 0.09 + f.o, z * 0.09) + 0.12 * N.n3(x * 0.25 + f.o, z * 0.25 - f.o);   // swell, dune and ripple
         return h + (ht - h) * w;
+      }
+      case 'ruincity': {
+        const d = Math.hypot(x - f.x, z - f.z);
+        if (d >= f.R) return h;
+        const w = cityW(f, d, x, z);
+        return w > 0 ? h + (cityTarget(f, x, z) + 0.12 * N.n1(x * 0.09, z * 0.09) - h) * w : h;
       }
     }
     return RK.types.has(f.type) ? RK.shapeH(f, x, z, h) : h;
@@ -773,6 +969,19 @@ export function createBiomes(seed, base) {
         lineDist(f.line, x, z); mixTint(o, 0.45 * taper(LT, 0.2) * (1 - sstep(f.hw * 0.7, f.hw * 1.1, LD)), 0.3, 0.32, 0.36); break;
       }
       case 'meadow': mixTint(o, 0.55 * meadowDensity(f, x, z), 0.46, 0.5, 0.3); break;   // sand darkened and greened under the blades
+      case 'ruincity': {   // paving along the streets of the grid and over the forum, sand and silt between the buildings (the layout: src/ruins-city.js)
+        const d = Math.hypot(x - f.x, z - f.z);
+        if (d >= f.R) return;
+        const w = cityW(f, d, x, z); if (w <= 0) return;
+        const c = Math.cos(f.yaw), s = Math.sin(f.yaw), dx = x - f.x, dz = z - f.z, u = dx * c + dz * s, v = -dx * s + dz * c, B = f.B, hw = f.gw * 0.5;
+        const fu = u / B - Math.floor(u / B), fv = v / B - Math.floor(v / B), su = Math.abs(fu - 0.5) * B, sv = Math.abs(fv - 0.5) * B;
+        const street = (Math.abs(u) < f.fu && Math.abs(v) < f.fv) ? 1 : 1 - sstep(hw - 0.4, hw + 0.4, Math.min(su, sv));
+        const n = N.n1(x * 0.17 + f.lay, z * 0.17), cover = 0.5 + 0.5 * sstep(-0.35, 0.35, n);   // sand drifts over the paving
+        const m = 0.9 + 0.2 * N.n3(x * 0.7, z * 0.7);
+        if (street > 0.05) mixTint(o, w * 0.62 * street * cover, 0.6 * m, 0.62 * m, 0.57 * m);
+        mixTint(o, w * 0.32 * (1 - street), 0.62 * m, 0.6 * m, 0.46 * m);
+        break;
+      }
     }
     if (RK.types.has(f.type)) RK.shapeSurface(f, x, z, o);
   }
@@ -800,7 +1009,7 @@ export function createBiomes(seed, base) {
   function rockL(L, x, z, r) {
     for (let i = 0; i < L.length; i++) {
       const f = L[i];
-      if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else if (f.type === 'meadow') { r *= 1 - meadowShape(f, x, z) * 0.95; } else { const k = rockK(f, x, z); if (k > r) r = k; }
+      if (f.type === 'bigreef') { r *= 1 - reefW(f, x, z) * 0.9; } else if (f.type === 'meadow') { r *= 1 - meadowShape(f, x, z) * 0.95; } else if (f.type === 'ruincity') { r *= 1 - cityK(f, x, z) * 0.95; } else { const k = rockK(f, x, z); if (k > r) r = k; }
     }
     return r;
   }
@@ -822,9 +1031,13 @@ export function createBiomes(seed, base) {
     return fl;
   }
 
+  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; };
+  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
   return {
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
-    resetCells() { cells.clear(); rawCells.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; },
+    resetCells,
+    /** ruins.rarity (features/ruins.js): multiplier of the per-cell odds of a ruin trail; the places are made again */
+    setRuinRarity(k) { ruinK = k; resetCells(); },
     near, cellFeatures,
     heightL, rockL, reefL, weightsL, surfaceL,
     height(x, z, h) { return heightL(near(x, z), x, z, h); },
@@ -837,7 +1050,7 @@ export function createBiomes(seed, base) {
     meadowAt(x, z) { const L = near(x, z); let d = 0; for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') { const k = meadowDensity(L[i], x, z); if (k > d) d = k; } return d; },
     /** big reef footprint at (x,z): o = { w (0..1 inside the reef), u (distance / local radius), lag (lagoon 0..1) } */
     /** true inside the pad of a cave / arch / wreck: generic rocks, coral and weed keep out */
-    clear(x, z) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const t = L[i].type; if ((t === 'cave' || t === 'arch' || t === 'wreck') && orientedW(L[i], x, z) > 0.12) return true; if (RK.types.has(t) && RK.clear(L[i], x, z)) return true; } return false; },
+    clear(x, z) { const L = near(x, z); for (let i = 0; i < L.length; i++) { const t = L[i].type; if ((t === 'cave' || t === 'arch' || t === 'wreck') && orientedW(L[i], x, z) > 0.12) return true; if (t === 'ruincity' ? cityK(L[i], x, z) > 0.25 : t === 'ruin' && Math.hypot(x - L[i].x, z - L[i].z) < L[i].r + 1.5) return true; if (RK.types.has(t) && RK.clear(L[i], x, z)) return true; } return false; },
     reefInfo(f, x, z, o) { reefW(f, x, z); o.w = RW; o.u = RU; o.lag = RLAG; return o; },
     /** features whose disc intersects the query disc */
     featuresNear(x, z, radius, field) {

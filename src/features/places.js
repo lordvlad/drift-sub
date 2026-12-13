@@ -11,6 +11,7 @@ const DEFAULT_VANTAGE = {
   cave: { dist: 22, up: 3 }, arch: { dist: 24, up: 4 }, wreck: { dist: 26, up: 7 }, canyon: { dist: 12, up: 12 },
   garden: { dist: 0.7, up: 8 }, trench: { dist: 0.5, up: 18 }, dropoff: { dist: 40, up: 16 }, seamount: { dist: 60, up: 16 },
   stacks: { dist: 1.0, up: 12 }, bluehole: { dist: 1.05, up: 20 }, bridge: { dist: 30, up: 5 }, basalt: { dist: 1.1, up: 9 }, mushroom: { dist: 1.2, up: 5 }, terrace: { dist: 0.9, up: 14 }, meadow: { dist: 0.6, up: 6 },
+  ruin: { dist: 14, up: 3 }, ruincity: { dist: 0.62, up: 9 },
 };
 
 function install(game) {
