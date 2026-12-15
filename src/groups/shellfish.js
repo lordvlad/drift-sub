@@ -28,10 +28,10 @@ const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
 // ───────────────────────────── species ─────────────────────────────
 // gape: photo price multipliers of the pearl oyster (src/photo.js): shut x0.4; open and filling >= minFrac of the frame: x1.8, with the pearl in view x3
 export const SHELLFISH = [
-  { id: 'oyster', name: 'Pacific oyster', cls: 'shellfish', min: 2, max: 30, value: 12, weight: 3 },
-  { id: 'giantclam', name: 'Giant clam', cls: 'shellfish', min: 2, max: 20, value: 90, weight: 1.2 },
-  { id: 'hardclam', name: 'Hard clam', cls: 'shellfish', min: 2, max: 40, value: 10, weight: 3 },
-  { id: 'pearloyster', name: 'Black-lip pearl oyster', cls: 'shellfish', min: 4, max: 40, value: 220, weight: 0.6, rare: true, gape: { closed: 0.4, open: 1.8, pearl: 3, minFrac: 0.08 } },
+  { id: 'oyster', name: 'Pacific oyster', cls: 'shellfish', min: 2, max: 50, value: 12, weight: 3 },
+  { id: 'giantclam', name: 'Giant clam', cls: 'shellfish', min: 2, max: 40, value: 90, weight: 1.2 },
+  { id: 'hardclam', name: 'Hard clam', cls: 'shellfish', min: 2, max: 70, value: 10, weight: 3 },
+  { id: 'pearloyster', name: 'Black-lip pearl oyster', cls: 'shellfish', min: 4, max: 60, value: 220, weight: 0.6, rare: true, gape: { closed: 0.4, open: 1.8, pearl: 3, minFrac: 0.08 } },
 ];
 registerSpecies(SHELLFISH);
 registerSheets(SHELLFISH_SHEETS);
@@ -40,10 +40,10 @@ const SP = Object.fromEntries(SHELLFISH.map((s) => [s.id, s]));
 // patches: pooled InstancedMeshes (cap shells each); target: how many live at once; first / next: spawn delay (s) at start / after a recycle; size: model scale; sens: alarm() sensitivity;
 // thr: fright (0..1) that shuts it; rest: seconds it stays shut; base: resting gape (rad); rate: [close, open] speed (rad/s); twitch: a random shell shuts by itself every few seconds
 const CFG = {
-  oyster: { cap: 40, patches: 5, target: 4, first: [0, 8], next: [3, 10], size: [2.1, 5.1], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
-  giantclam: { cap: 1, patches: 4, target: 2, first: [2, 20], next: [15, 50], size: [1.2, 2.2], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
-  hardclam: { cap: 8, patches: 6, target: 5, first: [0, 10], next: [4, 12], size: [2.6, 4.4], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
-  pearloyster: { cap: 2, patches: 3, target: 1, first: [30, 120], next: [90, 240], size: [2, 3], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
+  oyster: { cap: 40, patches: 9, target: 8, first: [0, 8], next: [3, 10], size: [2.1, 5.1], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
+  giantclam: { cap: 1, patches: 6, target: 4, ring: [20, 80], first: [2, 15], next: [8, 30], size: [1.2, 2.2], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
+  hardclam: { cap: 8, patches: 10, target: 8, ring: [12, 55], first: [0, 10], next: [4, 12], size: [2.6, 4.4], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
+  pearloyster: { cap: 2, patches: 3, target: 2, first: [20, 90], next: [60, 160], size: [2, 3], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
 };
 
 // ───────────────────────────── material ─────────────────────────────
@@ -116,7 +116,7 @@ const edge = (v) => 1 - Math.abs(v - 0.45) / 0.45;   // 1 at the middle of a pat
 /** how well the ground at (x, z) suits a kind, 0 = not at all (also 0 on steep, hot, flattened or landmark ground) */
 const SUIT = {
   oyster(f, x, z) { const s = 0.25 + 0.75 * Math.max(f.rockAt(x, z), f.reefAt(x, z) * 0.9); return (f.rockAt(x, z) > 0.15 || f.reefAt(x, z) > 0.25) && slopeAt(f, x, z) < 0.9 ? s : 0; },
-  giantclam(f, x, z) { const s = Math.max(f.reefAt(x, z), f.rockAt(x, z) * 0.8); return s > 0.3 && slopeAt(f, x, z) < 0.7 ? s : 0; },
+  giantclam(f, x, z) { const s = Math.max(f.reefAt(x, z), f.rockAt(x, z) * 0.8); return s > 0.2 && slopeAt(f, x, z) < 0.7 ? s : 0; },
   hardclam(f, x, z) { const s = 1 - Math.max(f.rockAt(x, z) * 1.5, f.reefAt(x, z) * 0.6) + 0.3 * (f.meadowAt ? f.meadowAt(x, z) : 0); return s > 0.45 && slopeAt(f, x, z) < 0.35 ? s : 0; },
   pearloyster(f, x, z) { const s = Math.max(edge(f.reefAt(x, z)), edge(f.rockAt(x, z))); return s > 0.3 && slopeAt(f, x, z) < 0.9 ? s : 0; },
 };
@@ -325,9 +325,9 @@ class ShellfishGroup {
   }
   /** a suitable place 30-115 m from the sub, never in plain view up close (ahead of the sub it has to be 70 m out) */
   findSpot(id, sub) {
-    const f = this.field, head = Math.atan2(sub.fwd.x, sub.fwd.z);
-    for (let k = 0; k < 10; k++) {
-      const a = head + R(-2.8, 2.8), ahead = Math.abs(angDiff(head, a)) < 1.1, d = ahead ? R(70, 115) : R(30, 115), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
+    const f = this.field, head = Math.atan2(sub.fwd.x, sub.fwd.z), ring = CFG[id].ring;   // small shells (hard clams) and giant clams are placed nearer: they are only seen within a few tens of metres
+    for (let k = 0; k < 30; k++) {
+      const a = head + R(-2.8, 2.8), ahead = Math.abs(angDiff(head, a)) < 1.1, d = ring ? R(ring[0], ring[1]) : ahead ? R(60, 105) : R(25, 105), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
       if (this.loaded(x, z) && siteOk(f, id, x, z) && !this.crowded(x, z, 14)) return { x, z };
     }
     return null;
