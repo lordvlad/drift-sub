@@ -14,6 +14,7 @@ import { Fauna } from './fauna.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Weather } from './weather.js';
+import { sea } from './sea.js';
 import { Daylight } from './daylight.js';
 import { Store, AlbumUI, Wallet, MAX_SHOTS } from './album.js';
 import { scorePhoto } from './photo.js';
@@ -704,7 +705,7 @@ function frame(now) {
     if (op !== crossO) { crossO = op; cross.style.opacity = op; }
   }
 
-  weather.update(dt);
+  weather.update(dt); sea.update(shared.uTime.value, weather.cur);
   updateWater(camera.position.y, dt);
   if (mini.on) mini.tick(t, fst.hasLamp ? lampLevel : 0, lampMode === 'red' && fst.redLight, input);
   surface.follow(camera.position);
@@ -763,7 +764,7 @@ function frame(now) {
 const idleInput = { thrust: 0, turn: 0, rise: 0, boost: false, sens: 0, takeLookX: () => 0, takeLookY: () => 0 };
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
-const game = { THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
+const game = { sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */

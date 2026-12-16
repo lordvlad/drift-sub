@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { shared } from './materials.js';
+import { WAVES_GLSL } from './sea.js';
 import { registerSetting } from './settings.js';
 
 let bubbleK = 1;
@@ -133,18 +134,7 @@ export class Surface {
       uTime: shared.uTime, uFog: { value: new THREE.Color() }, uDensity: { value: 0.013 }, uLight: { value: new THREE.Color(0.35, 0.8, 0.95) },
       uAmp: { value: 0.3 }, uFreq: { value: 1 }, uSpeed: { value: 1 }, uGust: { value: 0 },
     };
-    const WAVES = `
-uniform float uTime, uAmp, uFreq, uSpeed, uGust;
-const vec4 WV[6] = vec4[6](vec4(.92,.39,.30,.42), vec4(-.5,.87,.55,.28), vec4(.2,-.98,.80,.18), vec4(-.9,-.43,1.25,.10), vec4(.6,.8,2.1,.05), vec4(-.3,-.95,3.4,.03));
-// returns height; grad = d(height)/d(xz). n = number of octaves used
-float waves(vec2 p, int n, out vec2 grad){
-  float gm = 1. + uGust * (.5 * sin(p.x * .021 + uTime * .23) + .5 * sin(p.y * .017 - uTime * .31));
-  float h = 0.; grad = vec2(0.);
-  for (int i = 0; i < 6; i++) { if (i >= n) break;
-    vec4 w = WV[i]; float k = w.z * uFreq, ph = dot(w.xy, p) * k + uTime * uSpeed * sqrt(k) * 1.6 + float(i) * 1.7;
-    float a = w.w * uAmp * gm; h += a * sin(ph); grad += a * k * cos(ph) * w.xy; }
-  return h;
-}`;
+    const WAVES = WAVES_GLSL;   // src/sea.js: the same octave table the CPU waterline uses
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.DoubleSide,
       vertexShader: `${WAVES}
