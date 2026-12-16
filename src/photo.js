@@ -39,6 +39,7 @@ for (const [id, label, max] of [
   ['composition', 'Composition weight (x; 0 = framing does not matter)', 3], ['rare', 'Extra multiplier for rare species (x)', 4],
 ]) registerSetting({ id: 'econ.price.' + id, group: 'Economy', label, type: 'number', min: 0, max, step: 0.1, value: 1, apply: (v) => { K[id] = v; } });
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const r3 = (x) => Math.round(x * 1000) / 1000;
 
 /** How much of the frame a subject of this size (body length / frame height) fills: a speck is worth nothing, a full frame everything. */
 export const fillCurve = (frac, len) => 1 - Math.exp(-Math.pow(frac / (len == null ? 0.5 : clamp(0.25 + 0.04 * len, 0.3, 0.6)), 2.2));
@@ -159,6 +160,7 @@ export function scorePhoto(ctx) {
   const lightAt = (x, y, frac) => { if (!sampleLuma) return 1; const v = 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient); return K.light === 1 ? v : clamp(1 - K.light * (1 - v), 0, 1); };
   const sharp0 = Math.max(0.03, Math.pow(1 - clamp((blur - 0.03) / 0.5, 0, 1), 1.5)), sharp = K.blur === 1 ? sharp0 : clamp(1 - K.blur * (1 - sharp0), 0.03, 1);   // blur 0.1 keeps 80%, 0.2 54%, 0.3 31%, 0.4 13%, a smear almost nothing
   const items = []; let animals = 0, reef = 0, best = 0, lightSum = 0, lightN = 0; const names = new Set(), qual = new Set();
+  const bd = { subjects: [], flora: [], scenic: [], mult: [] };   // every number that went into the price, written into the JPEG's XMP only (jpegmeta.js `pricing`), not into the stored record
   for (const e of seen.values()) {
     if (e.kind === 'calf') continue;
     names.add(e.sp.name);
@@ -173,26 +175,31 @@ export function scorePhoto(ctx) {
     const amt = (FLOOR * K.floor + e.sp.value * K.species * (e.kind === 'fish' ? 1.5 : 1) * PRICE) * fill * centF * groupF * lightF * sharp * (e.sp.rare ? K.rare : 1);   // small schooling fish start 50% higher; the floor lifts small subjects
     animals += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${e.sp.name}${n > 1 ? ' ×' + n : ''}${e.sp.rare ? ' (rare)' : ''}`, amt]);
+    const rec = { id: e.sp.id, name: e.sp.name, kind: e.kind, n, frac: r3(e.frac), len: r3(e.len), fill: r3(fill), over: r3(over), cent: r3(comp), centF: r3(centF), groupF: r3(groupF), lightF: r3(lightF), sharp: r3(sharp),
+      value: e.sp.value, floor: r3(FLOOR * K.floor), kindMul: e.kind === 'fish' ? 1.5 : 1, rare: !!e.sp.rare, rareMul: e.sp.rare ? K.rare : 1, amt: r3(amt), ...(e.info ? { info: e.info } : {}) };
+    bd.subjects.push(rec);
     if (e.sp.gape && e.info && e.info.open !== undefined) {   // gaping shellfish (groups/shellfish.js): an open pearl oyster is worth more (a visible pearl most), a shut one less
       const g = e.sp.gape, k = !e.info.open ? g.closed : e.frac >= g.minFrac ? (e.info.pearl ? g.pearl : g.open) : 1;
+      rec.gape = { open: !!e.info.open, pearl: !!e.info.pearl, closed: g.closed, openK: g.open, pearlK: g.pearl, minFrac: g.minFrac, k, extra: r3(amt * (k - 1)) };
       if (k !== 1) { animals += amt * (k - 1); items.push([!e.info.open ? 'Shell shut' : e.info.pearl ? 'Pearl in view' : 'Shell open', null, k]); }
     }
   }
-  if (calf) { const c = seen.get('calf'), amt = w.sp.value * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]); }
+  if (calf) { const c = seen.get('calf'), amt = w.sp.value * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]); bd.calf = { frac: r3(c.frac), fill: r3(fillCurve(c.frac)), cent: r3(c.cent / c.count), value: w.sp.value, amt: r3(amt) }; }
   for (const f of flora) {   // one item per recognised kind: its most prominent plant sets fill and composition, the patch size adds a little; no variety bonus (reefs are everywhere and hold still)
     const over = f.frac > 1.2 ? 1 / (1 + (f.frac - 1.2) * 0.7) : 1, fill = fillCurve(f.frac) * over;
     best = Math.max(best, fill);
-    const lightF = lightAt(f.x, f.y, f.frac), groupF = 1 + 0.25 * Math.log2(Math.min(f.count, 32));
-    const amt = (FLORA_VALUE[f.id] || 1) * PRICE * fill * (0.55 + 0.45 * composition(f.x, f.y)) * groupF * lightF * sharp;
+    const lightF = lightAt(f.x, f.y, f.frac), groupF = 1 + 0.25 * Math.log2(Math.min(f.count, 32)), fcomp = composition(f.x, f.y);
+    const amt = (FLORA_VALUE[f.id] || 1) * PRICE * fill * (0.55 + 0.45 * fcomp) * groupF * lightF * sharp;
     reef += amt; if (fill > 0.05) { lightSum += lightF; lightN++; }
     items.push([`${f.name}${f.count > 1 ? ' ×' + f.count : ''}`, amt]);
+    bd.flora.push({ id: f.id, name: f.name, n: f.count, frac: r3(f.frac), fill: r3(fill), over: r3(over), cmp: r3(fcomp), groupF: r3(groupF), lightF: r3(lightF), sharp: r3(sharp), value: FLORA_VALUE[f.id] || 1, amt: r3(amt) });
   }
   const lightF = lightN ? lightSum / lightN : 0.3 + 0.7 * smooth(0.05, 0.28, ambient);
   // scenery is a backdrop: next to nothing on its own, a multiplier behind a well-framed animal
-  let flat = 1; items.unshift(['Seascape', 1]);
-  if (rays > 0) { const a = 0.4 * Math.min(rays, 5) * rayStr; flat += a; items.push([`Light rays (${rays})`, a]); }
-  if (coral > 0) { const a = 0.08 * Math.min(coral, 16); flat += a; items.push([`Coral (${coral})`, a]); }
-  if (weed > 0) { const a = 0.04 * Math.min(weed, 20); flat += a; items.push([`Seaweed (${weed})`, a]); }
+  let flat = 1; items.unshift(['Seascape', 1]); const sea = { rays, rayStr: r3(rayStr), coral, weed };
+  if (rays > 0) { const a = 0.4 * Math.min(rays, 5) * rayStr; flat += a; sea.raysAdd = r3(a); items.push([`Light rays (${rays})`, a]); }
+  if (coral > 0) { const a = 0.08 * Math.min(coral, 16); flat += a; sea.coralAdd = r3(a); items.push([`Coral (${coral})`, a]); }
+  if (weed > 0) { const a = 0.04 * Math.min(weed, 20); flat += a; sea.weedAdd = r3(a); items.push([`Seaweed (${weed})`, a]); }
   // visible landmarks (vents, reefs, wrecks ...) from the terrain's feature list
   const landmarks = [];
   if (field.featuresNear) {
@@ -214,12 +221,14 @@ export function scorePhoto(ctx) {
   for (const l of landmarks.slice(0, 3)) {
     const over = l.frac > 1.2 ? 1 / (1 + (l.frac - 1.2) * 0.7) : 1, fill = fillCurve(l.frac) * over;
     if (fill < 0.05) continue;
-    const amt = (20 + (l.kind ? (RUIN_VALUE[l.kind] || 300) * K.ruin : (l.id ? 12 : LANDMARK_VALUE[l.type] || 4) * K.landmark) * PRICE) * fill * (0.55 + 0.45 * composition(l.x, l.y)) * lightAt(l.x, l.y, l.frac) * sharp;
+    const base = l.kind ? (RUIN_VALUE[l.kind] || 300) : (l.id ? 12 : LANDMARK_VALUE[l.type] || 4), kMul = l.kind ? K.ruin : K.landmark, lcomp = composition(l.x, l.y), llight = lightAt(l.x, l.y, l.frac);
+    const amt = (20 + base * kMul * PRICE) * fill * (0.55 + 0.45 * lcomp) * llight * sharp;
     scenic += amt; best = Math.max(best, fill); items.push([l.kind ? `Ruins (${l.kind})` : `Landmark (${l.type})`, amt]);
+    bd.scenic.push({ type: l.type, ...(l.id ? { id: l.id } : {}), ...(l.kind ? { kind: l.kind } : {}), ...(l.city ? { city: 1 } : {}), dist: l.dist, frac: l.frac, fill: r3(fill), over: r3(over), cmp: r3(lcomp), lightF: r3(llight), sharp: r3(sharp), base, kMul, lead: 20, amt: r3(amt) });
     if (l.city) citySights++;
   }
   animals += scenic;
-  let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [];
+  let total = (animals + reef + flat * lightF * sharp), mult = 1; const notes = [], base0 = total;
   const gate = smooth(0.05, 0.3, best);
   const qualified = qual.size;
   if (qualified >= 2) { const m = Math.min(2.2, 1 + 0.3 * K.variety * (qualified - 1)); mult *= m; notes.push([`Variety (${qualified} species)`, m]); }
@@ -227,14 +236,19 @@ export function scorePhoto(ctx) {
   if (gate > 0 && rays > 0 && rayStr > 0.1) { const m = 1 + 0.2 * gate * Math.min(rays, 5) / 5 * Math.min(rayStr, 1); mult *= m; notes.push([`Light rays backdrop (${rays})`, m]); }
   if (gate > 0 && landmarks.length) { const m = 1 + 0.12 * gate * Math.min(landmarks.length, 3); mult *= m; notes.push([`Landmark backdrop (${landmarks[0].type})`, m]); }
   if (citySights >= 2) { mult *= 1.25; notes.push(['Sunken city', 1.25]); }   // several sights of one city in the frame: a view of the whole
-  for (const [label, m] of notes) { items.push([label, null, m]); }
+  for (const [label, m] of notes) { items.push([label, null, m]); bd.mult.push([label, r3(m)]); }
   total *= mult;
-  if (sharp < 0.97) items.push(['Motion blur', null, sharp]);
-  if (lightF < 0.95) items.push(['Poor light', null, lightF]);
-  if (ph === 'morning' || ph === 'dawn' || ph === 'evening') { const m = 1 + 0.1 * K.golden; total *= m; items.push(['Golden hour', null, m]); }
-  if (depth > 10) { const m = 1 + K.depth * Math.min(0.5, 0.006 * (depth - 10)); total *= m; items.push(['Deep dive', null, m]); }   // x1.18 at 40 m, x1.3 at 60 m, x1.48 at 90 m: deeper subs and hulls pay back
-  if (damage > 0.04) { const m = Math.max(0.15, 1 - 1.8 * damage); total *= m; items.push(['Cracked lens', null, m]); }
+  if (sharp < 0.97) items.push(['Motion blur', null, sharp]);   // already inside every subject's price (sharp); listed for the player
+  if (lightF < 0.95) items.push(['Poor light', null, lightF]);   // likewise (lightF)
+  if (ph === 'morning' || ph === 'dawn' || ph === 'evening') { const m = 1 + 0.1 * K.golden; total *= m; items.push(['Golden hour', null, m]); bd.mult.push(['Golden hour', r3(m)]); }
+  if (depth > 10) { const m = 1 + K.depth * Math.min(0.5, 0.006 * (depth - 10)); total *= m; items.push(['Deep dive', null, m]); bd.mult.push(['Deep dive', r3(m)]); }   // x1.18 at 40 m, x1.3 at 60 m, x1.48 at 90 m: deeper subs and hulls pay back
+  if (damage > 0.04) { const m = Math.max(0.15, 1 - 1.8 * damage); total *= m; items.push(['Cracked lens', null, m]); bd.mult.push(['Cracked lens', r3(m)]); }
   const value = Math.max(1, Math.round(total));
+  Object.assign(bd, {
+    v: 1, value, total: r3(total), base: r3(base0), seascape: { ...sea, flat: r3(flat), lightF: r3(lightF), landmarks: landmarks.length }, scenicSum: r3(scenic), animalsSum: r3(animals), reefSum: r3(reef), noteMult: r3(mult), gate: r3(gate), best: r3(best), qualified,
+    inputs: { blur: r3(blur), sharp0: r3(sharp0), sharp: r3(sharp), depth: r3(depth), phase: ph, damage: r3(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, lamp: lamp ? { level: r3(lamp.level), mode: lamp.mode } : null, ambient: r3(ambient), lumaSampled: !!sampleLuma, profile },
+    consts: { PRICE, FLOOR, fishMul: 1.5, LANDMARK_VALUE, RUIN_VALUE, FLORA_VALUE, K: { ...K } },
+  });
   // composition fingerprint: species + rough group size + which third of the frame + scenery buckets + depth band + light
   const parts = [...seen.values()].filter((e) => e.kind !== 'calf').sort((a, b) => (a.sp.id < b.sp.id ? -1 : 1))
     .map((e) => `${e.sp.id}:${Math.min(3, Math.round(Math.log2(e.count)))}:${Math.min(2, Math.floor((e.cx / e.count + 1) * 1.5))}`);
@@ -255,7 +269,7 @@ export function scorePhoto(ctx) {
     calf, phase: ph, depth: Math.round(depth), profile, biome, biomes, landmarks, flora, rays, coral, weed, blur: r2(blur), damage: r2(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, light: r2(lightF),
   };
   return {
-    value, key, species: [...names], shot,
+    value, key, species: [...names], shot, breakdown: Object.assign(bd, { key }),   // breakdown: the full price derivation, written into the JPEG's XMP only (jpegmeta.js); never stored in the record
     spots: [...seen.values()].filter((e) => e.kind !== 'calf').map((e) => ({ id: e.sp.id, x: e.cx / e.count, y: e.cy / e.count, frac: e.frac, school: e.count > 3 })),
     items: items.map(([label, amt, m]) => m ? [label, '×' + m.toFixed(2)] : [label, '+' + Math.round(amt)]),
   };

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm, stealth } from '../fauna.js';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { SHELLFISH_SHEETS } from '../data/shellfish-sheets.js';
 import { SPECS, baseGeometry, staticGeometry } from '../models/shellfish.js';
@@ -146,6 +146,14 @@ const TINT = {
   hardclam: () => _tc.setScalar(R(0.85, 1.1)),
   pearloyster: () => _tc.setScalar(R(0.85, 1.15)),
 };
+/** the valves and the hinge of a shell kind (model space, shut): every point that can come to rest on the ground */
+const LOWPTS = {};
+function lowPoints(id) {
+  if (LOWPTS[id]) return LOWPTS[id];
+  const g = baseGeometry(id), p = g.attributes.position, k = g.attributes.aK, out = [];
+  for (let i = 0; i < p.count; i++) if (k.getX(i) < 1.5) out.push(p.getX(i), p.getY(i), p.getZ(i));
+  return (LOWPTS[id] = new Float32Array(out));
+}
 class Patch {
   constructor(group, id) {
     this.group = group; this.id = id; this.cfg = CFG[id]; this.P = SPECS[id]; this.sp = SP[id];
@@ -158,6 +166,13 @@ class Patch {
     this.active = false; this.n = 0; this.cx = 0; this.cy = 0; this.cz = 0; this.rad = 1; this.busy = false; this.tw = 0; this.held = false;
     for (const k of ['px', 'py', 'pz', 'len', 'base', 'open', 'until', 'fs', 'pearl']) this[k] = new Float32Array(cap);
     this.nrm = new Float32Array(cap * 3); this.gax = new Float32Array(cap * 3); this.size = new Float32Array(cap);
+    this.low = lowPoints(id);
+  }
+  /** how far (model units, straight up) the hinge must be above the ground plane (normal `n`, through the hinge) for the shell, posed by `q`, to just touch it; the layouts sink it a little from there */
+  lift(q, n = UP) {
+    const e = _m.makeRotationFromQuaternion(q).elements, a = e[0] * n[0] + e[1] * n[1] + e[2] * n[2], b = e[4] * n[0] + e[5] * n[1] + e[6] * n[2], c = e[8] * n[0] + e[9] * n[1] + e[10] * n[2], p = this.low; let m = 0;   // the normal in the model's frame
+    for (let i = 0; i < p.length; i += 3) { const d = a * p[i] + b * p[i + 1] + c * p[i + 2]; if (d < m) m = d; }
+    return -m / n[1];
   }
   deactivate() { this.active = false; this.mesh.visible = false; this.mesh.count = 0; this.n = 0; this.held = false; }
   /** put instance i (shell scale s) at the ground point (x, g, z), pose q; `sink` metres (before scaling) along the world up; the model's origin is the hinge */
@@ -222,7 +237,7 @@ class Patch {
 
 // ───────────────────────────── layouts (what a spawn puts where) ─────────────────────────────
 const STEP = 1.6;   // terrain.js builds the ground as a 1.6 m grid of field.heightAt, every quad split along its b-c diagonal
-const _gn = [0, 1, 0];
+const UP = [0, 1, 0], _gn = [0, 1, 0];
 /** the height of the ground MESH at (x, z) (a shell must sit on what is drawn, not on the smooth field); its face normal is left in _gn */
 function groundAt(f, x, z) {
   const gx = x / STEP, gz = z / STEP, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, x0 = i * STEP, z0 = j * STEP;
@@ -236,48 +251,48 @@ function groundAt(f, x, z) {
 const LAYOUT = {
   /** 12-40 oysters heaped in a disc, the middle piled higher, leaning every way (none inside a boulder) */
   oyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, G = cfg.size[0] / 0.7, Rb = (0.1 + 0.07 * Math.sqrt(n)) * G, q = new THREE.Quaternion(); let k = 0;
+    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.7, Rb = (0.1 + 0.07 * Math.sqrt(n)) * G, q = new THREE.Quaternion(); let k = 0;
     for (let i = 0; i < n; i++) {
-      const r = Rb * Math.sqrt((i + R(0.1, 0.9)) / n), a = i * 2.39996 + R(-0.5, 0.5), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
+      const r = Rb * Math.sqrt((i + R(0.1, 0.9)) / n), a = i * 2.39996 + R(-0.5, 0.5), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.25 * G)) continue;
       const pile = 0.12 * G * Math.pow(1 - r / Rb, 1.4), g = groundAt(f, ix, iz);
       orient(q, _gn, R(0, 6.283), -R(0.05, 1.25), R(-0.6, 0.6));
-      patch.put(k++, ix, g + pile, iz, q, s, -patch.P.Hl * R(0.2, 0.5), R(cfg.base[0], cfg.base[1]));
+      patch.put(k++, ix, g + pile, iz, q, s, patch.lift(q, _gn) - patch.P.Hl * R(0.1, 0.3), R(cfg.base[0], cfg.base[1]));   // resting on the ground, the hinge edge a little sunk
     }
     if (k < 6) return false;
     patch.commit(k, now); return true;
   },
   /** one giant clam, hinge down in the ground, the valves a V that opens upward */
   giantclam(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, q = new THREE.Quaternion(), s = R(cfg.size[0], cfg.size[1]);
+    const cfg = patch.cfg, q = new THREE.Quaternion(), s = R(cfg.size[0], cfg.size[1]) * sizeMul(patch.sp);
     if (patch.group.blocked(x, z, s * 0.6)) return false;
     const g = groundAt(f, x, z);
     orient(q, _gn, R(0, 6.283), -Math.PI / 2 + R(-0.12, 0.12), R(-0.1, 0.1));
-    patch.put(0, x, g, z, q, s, -0.12, R(cfg.base[0], cfg.base[1]));
+    patch.put(0, x, g, z, q, s, patch.lift(q, _gn) - 0.04, R(cfg.base[0], cfg.base[1]));   // the hinge a hand deep in the ground
     patch.commit(1, now); return true;
   },
   /** 1 or 3-8 hard clams standing in the sand, hinge up, siphons out toward the side */
   hardclam(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, G = cfg.size[0] / 0.75, q = new THREE.Quaternion(), spread = n > 1 ? (0.7 + 0.3 * n) * (1 + 0.45 * (G - 1)) : 0; let k = 0;
+    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.75, q = new THREE.Quaternion(), spread = n > 1 ? (0.7 + 0.3 * n) * (1 + 0.45 * (G - 1)) : 0; let k = 0;
     for (let i = 0; i < n; i++) {
-      const r = n > 1 ? spread * Math.sqrt(R(0.05, 1)) : 0, a = R(0, 6.283), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
+      const r = n > 1 ? spread * Math.sqrt(R(0.05, 1)) : 0, a = R(0, 6.283), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.15 * G)) continue;
       const g = groundAt(f, ix, iz);
       orient(q, [0, 1, 0], R(0, 6.283), Math.PI / 2 + R(-0.25, 0.25), R(-0.3, 0.3));
-      patch.put(k++, ix, g, iz, q, s, patch.P.L * 0.38, R(cfg.base[0], cfg.base[1]));
+      patch.put(k++, ix, g, iz, q, s, patch.lift(q) - patch.P.L * 0.33, R(cfg.base[0], cfg.base[1]));   // standing in the sand, a third of the shell buried
     }
     if (!k) return false;
     patch.commit(k, now); return true;
   },
   /** one pearl oyster or a pair, lying on the rock edge, the gape tilted up toward the viewer; about half hold a pearl */
   pearloyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, G = cfg.size[0] / 0.8, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
+    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.8, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
     for (let i = 0; i < n; i++) {
-      const a = yaw0 + i * 2.4 + R(-0.5, 0.5), r = i ? R(0.45, 0.8) * G : 0, ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]);
+      const a = yaw0 + i * 2.4 + R(-0.5, 0.5), r = i ? R(0.45, 0.8) * G : 0, ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.3 * G)) continue;
       const g = groundAt(f, ix, iz);
       orient(q, _gn, R(0, 6.283), -R(0.25, 0.7), R(-0.2, 0.2));
-      patch.put(k++, ix, g, iz, q, s, -patch.P.Hl * 0.5, R(cfg.base[0], cfg.base[1]), Math.random() < 0.5 ? 1 : 0);
+      patch.put(k++, ix, g, iz, q, s, patch.lift(q, _gn) - patch.P.Hl * 0.2, R(cfg.base[0], cfg.base[1]), Math.random() < 0.5 ? 1 : 0);   // resting on the rock, the hinge edge a little sunk
     }
     if (!k) return false;
     patch.commit(k, now); return true;
@@ -397,7 +412,7 @@ class ShellfishGroup {
    * on ground that is inside the depth window (the ground need not suit the species). Never closer than the sub's collision radius plus the patch. Returns the patch (patch.hold(gape) freezes the shells), or null.
    */
   spawnNear(id, dist = 8, n, yawOff = 0, sub = this.game.sub) {
-    const f = this.field, sp = SP[id], count = n || COUNT[id](), head = Math.atan2(sub.fwd.x, sub.fwd.z), min = (sub.radius ?? 0.9) + FOOT[id](count) + 1.5;
+    const f = this.field, sp = SP[id], count = n || COUNT[id](), head = Math.atan2(sub.fwd.x, sub.fwd.z), min = (sub.radius ?? 0.9) + FOOT[id](count) * sizeMul(sp) + 1.5;
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = Math.max(min, dist) + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, depth = -f.heightAt(x, z);
       if (depth >= sp.min + 0.3 && depth <= sp.max) { const p = this.spawn(id, x, z, count); if (p) return p; }

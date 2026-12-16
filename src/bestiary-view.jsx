@@ -12,6 +12,8 @@ import { svg } from './icons.js';
 import { wikiUrl, pageOf } from './encyclopedia/api.js';
 import { PageImages, PageLinks, Paragraphs, FunFact, Chips, useEscape } from './encyclopedia/page-parts.jsx';
 import { Viewer3D } from './encyclopedia/viewer-view.jsx';
+import { Hints } from './encyclopedia/hints-view.jsx';
+import { groupByClade } from './data/clades.js';
 import { t, lang, locale, nameOf } from './i18n.js';
 import { hasModel } from './models/registry.js';
 import './models/registry-core.js';   // 3D-view models of the core species (the groups register their own)
@@ -19,26 +21,50 @@ import './models/registry-core.js';   // 3D-view models of the core species (the
 addStyle(`.bstars{position:absolute;right:7px;top:5px;z-index:1;font-size:13px;letter-spacing:1px;color:#ffd21f;text-shadow:0 1px 4px #000}
 .bstars i{font-style:normal;opacity:.4;color:#fff}
 .bpstars{font-size:20px;letter-spacing:3px;color:#ffd21f;margin:2px 0 0}.bpstars i{font-style:normal;opacity:.3;color:#fff}
-.bnext{font-size:13px;opacity:.7;margin:2px 0 10px}`);
+.bnext{font-size:13px;opacity:.7;margin:2px 0 10px}
+.bclades{grid-column:1/-1;position:sticky;top:-4px;z-index:3;display:flex;gap:6px;margin:0 -16px;padding:4px 16px 8px;overflow-x:auto;overflow-y:hidden;background:#031420;scrollbar-width:none;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+.bclades::-webkit-scrollbar{display:none}
+#bestiary .bclades button{flex:none;border-radius:999px !important;padding:3px 10px !important;font-size:12px;white-space:nowrap;display:inline-flex;align-items:baseline;gap:6px}
+#bestiary .bclades button em{font-style:normal;font-size:11px;opacity:.65}
+.bclade{scroll-margin-top:44px}
+.bclade small{font-size:11px;opacity:.55;font-weight:400}
+@media (max-width:560px){.bclades{margin:0 -12px;padding:4px 12px 8px}}`);
 
 const STAR = '\u2605', STAR0 = '\u2606';
 const no2 = (i) => String(i).padStart(2, '0');
 const Stars = ({ n }) => <>{STAR.repeat(n)}{n < 3 ? <i>{STAR0.repeat(3 - n)}</i> : null}</>;
 
+/** scroll the heading of a clade block to the top of the grid (under the chip bar) and focus its first card, so Tab continues through the block (main.js keeps Tab inside the panel by the tab order, so the heading itself cannot take the focus) */
+function jump(e, id) {
+  const head = e.currentTarget.closest('#bGrid').querySelector(`[data-clade="${id}"]`);
+  if (!head) return;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  head.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+  const first = head.nextElementSibling;
+  if (first) first.focus({ preventScroll: true });
+}
+
+/** the grid: a chip bar to jump between the clades, then one block per clade (heading with found / total, then its cards); a card keeps its page number */
 function FaunaGrid({ bestiary, open }) {
-  return (
-    <>
-      {BESTIARY.map((s, i) => {
-        const f = bestiary.found[s.id], name = nameOf('fauna', s.id, s.name);
-        return (
-          <button key={s.id} class={'bcard' + (f ? '' : ' locked')} data-i={i} title={f ? t('{name} \u00b7 {n} of 3 stars', { name, n: f.stars }) : t('Page {n}: not yet photographed', { n: i + 1 })} onClick={() => open(i)}>
-            <span class="bno">{no2(i + 1)}</span>
-            {f ? <><span class="bstars" aria-label={t('{n} of 3 stars', { n: f.stars })}><Stars n={f.stars} /></span>{f.img ? <img alt="" src={f.img} /> : null}<span class="bname">{name}</span></> : <span class="bq">?</span>}
-          </button>
-        );
-      })}
-    </>
-  );
+  const blocks = groupByClade(BESTIARY), seen = (b) => b.items.filter(({ sp }) => bestiary.found[sp.id]).length;
+  const out = [
+    <nav class="bclades" key="chips" aria-label={t('Animal groups')}>
+      {blocks.map((b) => <button key={b.clade.id} title={t(b.clade.name)} onClick={(e) => jump(e, b.clade.id)}>{t(b.clade.name)} <em>{seen(b)} / {b.items.length}</em></button>)}
+    </nav>,
+  ];
+  for (const b of blocks) {
+    out.push(<h3 class="bgroup bclade" key={'h:' + b.clade.id} data-clade={b.clade.id}>{t(b.clade.name)} {b.clade.sci ? <small>{t(b.clade.sci)}</small> : null} <em>{seen(b)} / {b.items.length}</em></h3>);
+    for (const { sp: s, i } of b.items) {
+      const f = bestiary.found[s.id], name = nameOf('fauna', s.id, s.name);
+      out.push(
+        <button key={s.id} class={'bcard' + (f ? '' : ' locked')} data-i={i} title={f ? t('{name} \u00b7 {n} of 3 stars', { name, n: f.stars }) : t('Page {n}: not yet photographed', { n: i + 1 })} onClick={() => open(i)}>
+          <span class="bno">{no2(i + 1)}</span>
+          {f ? <><span class="bstars" aria-label={t('{n} of 3 stars', { n: f.stars })}><Stars n={f.stars} /></span>{f.img ? <img alt="" src={f.img} /> : null}<span class="bname">{name}</span></> : <span class="bq">?</span>}
+        </button>,
+      );
+    }
+  }
+  return <>{out}</>;
 }
 
 /** the 3D model of a 3-star page, shown right away; its (x) folds it into a "View in 3D" button (Esc folds it only after the player reopened it) */
@@ -66,7 +92,7 @@ function FaunaPage({ bestiary, i }) {
     return (
       <div class="blocked"><div class="bq big">?</div><h2>{t('Page {no} — undiscovered', { no })}</h2>
         <p>{t('Photograph this animal with the viewfinder to unlock its page.')}</p>
-        <p class="bhint">{t(s.rare ? 'It lives around {a}–{b} m and is rare.' : 'It lives around {a}–{b} m.', { a: s.min, b: s.max })}</p></div>
+        <Hints kind="fauna" entry={s} page={p} /></div>
     );
   }
   const links = [['Wikipedia', wikiUrl(sh.wiki || s.name), true], ['iNaturalist', 'https://www.inaturalist.org/taxa/search?q=' + encodeURIComponent(sh.sci ? sh.sci.split(' /')[0].split(' and')[0] : s.name)]];

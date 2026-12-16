@@ -70,7 +70,7 @@ export default {
       game.toast(f ? 'teleported to ' + type : 'no ' + type + ' within 4 km');
       queueMicrotask(() => setSetting('misc.teleport', ''));
     };
-    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p }))], value: '', apply: teleport });
+    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }], value: '', apply: teleport });
 
     // next ruin: the nearest ruin piece or city that has not been visited yet (cycles through them, nearest first; the list restarts when all have been seen)
     const seenRuins = new Set();
@@ -84,6 +84,18 @@ export default {
       const v = next.type === 'ruincity' ? { dist: 0.62, up: 9 } : { dist: 14, up: 3 }, D = v.dist <= 3 ? next.r * v.dist : v.dist, a = 0.7, x = next.x + Math.sin(a) * D, z = next.z + Math.cos(a) * D;
       sim.gotoXZ(x, z, null, v.up); sim.sub.yaw = Math.atan2(next.x - x, next.z - z); sim.sub.pitch = -0.12;
       panel.close(); game.toast(`teleported to ${next.type === 'ruincity' ? 'a sunken city' : 'a ruin'} (${all.length} within 3.5 km)`);
+    } });
+
+    // next run canyon: the nearest long canyon with a smoke marker at its entrance that has not been visited yet (nearest entrance first; the list restarts when all have been seen)
+    const seenRuns = new Set();
+    registerSetting({ id: 'misc.nextRunCanyon', group: 'Misc', label: 'Teleport to the next run canyon (nearest one not visited yet, 90 m before its entrance)', type: 'action', button: 'Next run canyon', run: () => {
+      const sim = window.__sim, all = sim.runCanyons(3500), key = (c) => Math.round(c.x) + ',' + Math.round(c.z);
+      let i = all.findIndex((c) => !seenRuns.has(key(c)));
+      if (i < 0 && all.length) { seenRuns.clear(); i = 0; }
+      if (i < 0) { game.toast('no run canyons within 3.5 km'); return; }
+      seenRuns.add(key(all[i]));
+      sim.goto('runcanyon', { skip: i, maxR: 3500 });
+      panel.close(); game.toast(`teleported to a run canyon entrance (${Math.round(all[i].dist)} m away, ${Math.round(all[i].total)} m long, ${all.length} within 3.5 km)`);
     } });
 
     const reload = (seed) => { const u = new URL(location.href); if (seed == null) u.searchParams.delete('seed'); else u.searchParams.set('seed', String(seed)); location.href = u.href; };

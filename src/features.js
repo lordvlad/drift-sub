@@ -18,6 +18,8 @@ import cuttlefish from './groups/cuttlefish.js';
 import whaleshark from './groups/whaleshark.js';
 import sunfish from './groups/sunfish.js';
 import shellfish from './groups/shellfish.js';
+import crabs from './groups/crabs.js';
+import cephalopods from './groups/cephalopods.js';
 import jellies from './groups/jellies.js';
 import pursuit from './features/pursuit.js';
 import dance from './features/dance.js';
@@ -28,4 +30,4 @@ import terrain from './encyclopedia/terrain-pages.js';   // registers the Encycl
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
 import ruins from './features/ruins.js';   // ruins.rarity debug setting (sunken ruins: biomes.js, landmarks-ruins.js)
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, pursuit, dance, canyon, plankton, flora, terrain, wrecks, ruins, debug];
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, pursuit, dance, canyon, plankton, flora, terrain, wrecks, ruins, debug];

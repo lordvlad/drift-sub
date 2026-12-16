@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { PINNIPED_SHEETS } from '../data/pinniped-sheets.js';
 import * as M from '../models/pinnipeds.js';
@@ -235,7 +235,7 @@ class Party {
     const yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2);
     this.members.forEach((m, i) => {
       if (i >= n) { if (m.active) m.deactivate(); return; }
-      m.len = R(sp.len[0], sp.len[1]); m.mesh.scale.setScalar(m.len);
+      m.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); m.mesh.scale.setScalar(m.len);
       const a = R(0, TAU), d = i ? R(2, 4) + i : 0, x = spot.x + Math.sin(a) * d, z = spot.z + Math.cos(a) * d, g = f.heightAt(x, z);
       m.pos.set(x, clamp(g + R(2, 6), -sp.max + 2, -(sp.ceil + 0.12 * m.len + 1)), z);
       m.yaw = yaw + R(-0.25, 0.25); m.pitch = 0; m.roll = 0; m.yawRate = 0; m.v = this.cr * 0.8; m.fs = 0; m.trick = null; m.phi = R(0, TAU);

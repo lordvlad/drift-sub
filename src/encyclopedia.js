@@ -27,6 +27,7 @@ export class Encyclopedia {
     this.api = { sections, enc, registerSection };   // for tests / plug-ins reaching the Encyclopedia through game.encyclopedia
     this.onCount = onCount || (() => {});
     enc.hooks.toast = toast || null;
+    enc.hooks.wallet = bestiary.wallet || null;   // the hint shop of locked pages pays from the pearl wallet
     this.root = document.getElementById('bestiary');
     sections.register(faunaSection(bestiary));
     enc.onChange(() => this.updateCount());

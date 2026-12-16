@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { JELLY_SHEETS } from '../data/jelly-sheets.js';
 import * as M from '../models/jellies.js';
@@ -52,10 +52,10 @@ export class JellyBloom extends Cluster {
     const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
     if (!accept(sp)) { this.timer = R(3, 8); return false; }
     this.n = at && at.n ? Math.min(CAP, at.n) : Math.floor(R(5, 26)); this.radius = R(3.5, 5) + this.n * 0.22; this.t = R(0, 100); this.fear = 0;
-    this.c.set(sp.x, Math.max(at ? at.y : clamp(sub.pos.y + R(-8, 8), -def.max, -def.min), sp.g + def.hang * def.len[1] + 1.5), sp.z); this.y0 = this.c.y;
-    const tint = TINT[def.id];
+    this.c.set(sp.x, Math.max(at ? at.y : clamp(sub.pos.y + R(-8, 8), -def.max, -def.min), sp.g + def.hang * def.len[1] * sizeMul(def) + 1.5), sp.z); this.y0 = this.c.y;
+    const tint = TINT[def.id], szK = sizeMul(def);
     for (let i = 0; i < this.n; i++) {
-      const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.5, 0.5); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]); this.YAW[i] = R(0, 6.28);
+      const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.5, 0.5); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * szK; this.YAW[i] = R(0, 6.28);
       this.sink[i] = R(-0.05, 0.05);
       this.P[j] = this.c.x + this.O[j] * this.radius; this.P[j + 2] = this.c.z + this.O[j + 2] * this.radius;
       this.FL[i] = this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]); this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2];
@@ -85,7 +85,7 @@ export class JellyBloom extends Cluster {
       }
       const gC = cg.g;
       if (-gC < def.min + 9) { this.c.x -= cg.gx / cg.m * 0.8 * dt; this.c.z -= cg.gz / cg.m * 0.8 * dt; }
-      const wantY = Math.max(clamp(this.y0 + 4 * Math.sin(t * 0.03), -def.max, -def.min), gC + def.hang * def.len[1] + 1.5);
+      const wantY = Math.max(clamp(this.y0 + 4 * Math.sin(t * 0.03), -def.max, -def.min), gC + def.hang * def.len[1] * sizeMul(def) + 1.5);
       this.c.y += (wantY - this.c.y) * (1 - Math.exp(-dt * 0.4));
     }
     this.mat.userData.u.uFreq.value = 1.2 + f * 2.2;

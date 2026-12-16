@@ -9,6 +9,7 @@ import { t, locale, nameOf } from '../i18n.js';
 import { addStyle } from '../ui.js';
 import { enc, wikiUrl, pageOf } from './api.js';
 import { PageImages, PageLinks, Paragraphs, FunFact, Chips } from './page-parts.jsx';
+import { Hints } from './hints-view.jsx';
 
 addStyle(`.bgroup{grid-column:1/-1;margin:12px 0 0;font-size:15px;font-weight:500;opacity:.85;display:flex;align-items:baseline;gap:8px}.bgroup:first-child{margin-top:0}.bgroup em{font-style:normal;font-size:11px;opacity:.65}`);
 
@@ -38,7 +39,8 @@ function EntryPage({ def, i }) {
   if (!f) {
     return (
       <div class="blocked"><div class="bq big">?</div><h2>{t('Page {no} — undiscovered', { no })}</h2>
-        <p>{t(def.unlockText || 'Photograph this with the viewfinder to unlock its page.')}</p>{p.hint ? <p class="bhint">{p.hint}</p> : null}</div>
+        <p>{t(def.unlockText || 'Photograph this with the viewfinder to unlock its page.')}</p>{p.hint ? <p class="bhint">{p.hint}</p> : null}
+        <Hints kind={def.id} entry={e} page={p} /></div>
     );
   }
   const hasDepth = Array.isArray(e.depth);

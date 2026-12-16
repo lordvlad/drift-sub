@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { enableBend, bendInstance, resetBend, arcBend } from '../bend.js';
 import { alarm, swim } from '../fauna.js';
-import { bandY, registerSpecies, spawnMul } from '../species.js';
+import { bandY, registerSpecies, spawnMul, sizeMul } from '../species.js';
+import { cephalopodSkin, setSkin, newSkinState } from '../cephalopod-skin.js';
+import { seabedTone, Ink } from '../seabed-ink.js';
 import { registerSheets } from '../bestiary-data.js';
 import { PELAGIC_SHEETS } from '../data/pelagic-sheets.js';
 import * as M from '../models/pelagic.js';
@@ -56,9 +58,9 @@ export const PELAGIC = [
   { id: 'hawksbill', name: 'Hawksbill turtle', hab: 'cave', cls: 'hawksbill', min: 3, max: 35, value: 95, rare: true, weight: 1, len: [0.85, 1.25],
     aff: { reef: 0.8, bigreef: 1, wreck: 0.5, cave: 0.5, rock: 0.25, open: 0.08 }, thresh: 0.3, near: ['bigreef', 'arch'], nearChance: 0.3,
     mat: { mode: 'flap', amp: 0.15, freq: 3, wave: 2 }, act: { night: 0.5, dawn: 1.2, morning: 1.4, day: 1.3, evening: 1 } },
-  { id: 'octopus', name: 'Common octopus', hab: 'cave', cls: 'octopus', bottom: true, min: 3, max: 50, value: 70, weight: 1.3, len: [0.8, 1.3], second: true,
+  { id: 'octopus', name: 'Common octopus', hab: 'cave', cls: 'octopus', bottom: true, min: 3, max: 50, value: 70, weight: 1.3, len: [1.36, 2.2], second: true,
     aff: { reef: 0.5, rock: 0.7, cave: 1, wreck: 0.8, bigreef: 0.6 }, thresh: 0.3,
-    mat: { amp: 0.035, freq: 2, wave: 6 }, act: { night: 1.6, dawn: 1.4, morning: 0.8, day: 0.7, evening: 1.4 } },
+    mat: { amp: 0, freq: 1, wave: 1 }, act: { night: 1.6, dawn: 1.4, morning: 0.8, day: 0.7, evening: 1.4 } },
   { id: 'moonfish', name: 'Moonfish', hab: 'open', cls: 'moonfish', min: 24, max: 60, value: 160, rare: true, weight: 0.7, len: [0.9, 1.5],
     aff: { open: 1, deep: 0.8, trench: 0.4 }, thresh: 0.5, mat: { mode: 'flap', amp: 0.1, freq: 2.5, wave: 2 }, act: { night: 1.4, dawn: 1.1, morning: 0.8, day: 0.8, evening: 1.2 } },
   { id: 'bannerfish', name: 'Pennant coralfish', hab: 'cave', cls: 'school', min: 3, max: 40, value: 14, weight: 2, len: [0.2, 0.28], count: [6, 22], second: true,
@@ -128,7 +130,7 @@ class School {
   }
   spawn(spot, sub, ctx) {
     const sp = this.sp, n = this.n = Math.floor(R(sp.count[0], sp.count[1] + 1));
-    this.size = R(sp.len[0], sp.len[1]);
+    this.size = R(sp.len[0], sp.len[1]) * sizeMul(sp);
     this.radius = clamp(sp.r0 + Math.cbrt(n) * sp.rk * (0.6 + this.size * 0.4), sp.r0, sp.rmax);
     this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0; this.hid = -1;
     this.t = Math.random() * 100; this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
@@ -346,7 +348,7 @@ class Animal {
 /** Sailfish: cruises slowly, then hunts a school at 10 m/s in bursts; tires and goes back to cruising. */
 class Sailfish extends Animal {
   spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     this.cruise = R(1.5, 2.3); this.t = Math.random() * 50; this.hunt = 0; this.rest = R(8, 25); this.prey = null; this.v = undefined;
     this.depth = R(5, 20);
     this.pos.set(spot.x, BAND(sp, -this.depth, spot.g, 3), spot.z);
@@ -405,7 +407,7 @@ class Sailfish extends Animal {
 /** Goliath grouper: hangs near a wreck / cave / reef, turns to face a slow sub, and retreats (with a short burst) from a fast one. */
 class Grouper extends Animal {
   spawn(spot, sub, ctx) {
-    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     this.t = Math.random() * 50; this.v = undefined;
     this.home = new THREE.Vector3(spot.x, 0, spot.z); this.alt = R(1.3, 3.2);
     let y = BAND(sp, spot.g + this.alt + this.len * 0.2, spot.g, this.len * 0.3);
@@ -445,7 +447,7 @@ class Grouper extends Animal {
 /** Moonfish (opah): a deep, round, slow disc that hangs in the blue and rows itself along with its pectoral fins; flees in a short sprint. */
 class Moonfish extends Animal {
   spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     this.t = Math.random() * 50; this.v = undefined; this.cruise = R(0.45, 0.8); this.depth = R(28, 52);
     this.pos.set(spot.x, BAND(sp, -this.depth, spot.g, this.len * 0.6 + 2), spot.z);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0;
@@ -478,7 +480,7 @@ class Moonfish extends Animal {
 /** Hawksbill: glides over reefs and ledges, now and then swimming up for a breath at the shallowest edge of its band. */
 class Hawksbill extends Animal {
   spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     this.t = Math.random() * 50; this.v = undefined; this.cruise = R(0.65, 1.0); this.alt = R(2.5, 7); this.air = R(40, 100); this.breath = 0;
     this.pos.set(spot.x, BAND(sp, spot.g + this.alt, spot.g, this.len * 0.4), spot.z);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0;
@@ -521,7 +523,7 @@ class Moray extends Animal {
     this.hole = new THREE.Vector3(); this.dir = new THREE.Vector3(); this.rockPos = new THREE.Vector3();
   }
   spawn(spot, sub, ctx) {
-    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     const rs = this.rs = R(0.55, 0.8) * (this.len / 1.7);
     // the den opens toward the sub's side of the ledge; the rock sits on the lowest ground under it, with the hole kept above the ground at its mouth
     this.denYaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2);
@@ -615,84 +617,241 @@ class Moray extends Animal {
   }
 }
 
-/** Octopus: crawls from rock to rock, freezes when watched, flushes red, inks and jets away when a fast sub comes at it. */
+/**
+ * Common octopus. Lives between two dens (boulders with a hole, one or two per animal) and crawls from one to the other along the seabed, exploring on the way.
+ *   den     tucked in the hole with only the eyes out (calm sub near: a little more of it, a slow sub is watched); leaves for a walk now and then, mostly at night and dusk
+ *   roam    crawls over seabed and rock with a gait of the arm tips (arms animated in the shader, see src/cephalopod-skin.js), stops to feel around, now and then hops in a short jet
+ *   watch   stops, turns to face a slow sub within ~18 m and raises its front arms
+ *   dash    a rushing sub close to a den: scuttles in, flushed red
+ *   jet     a rushing sub far from a den: flushes red, inks, and jets mantle first in a short arc with the arms streaming behind, then crawls to the nearest den
+ *   enter   slides into the den
+ * Skin: blends toward the colour of the seabed while still, flushes red when startled. Arm span 1.4-2.2 m (model length 1 x len).
+ */
+const DEN_R = 0.34;   // den boulder radius per metre of arm span
 class Octopus extends Animal {
   constructor(scene, sp, geo, slot) {
     super(scene, sp, geo, slot);
-    this.ink = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), new THREE.MeshBasicMaterial({ color: 0x2a2038, transparent: true, opacity: 0, depthWrite: false }));
-    this.ink.frustumCulled = false; this.ink.visible = false; scene.add(this.ink); this.inkT = 9; this.tint = new THREE.Color(1, 1, 1);
+    this.mat.dispose(); this.mat = this.mesh.material = cephalopodSkin({ frame: M.OCTOPUS_FRAME }); this.mat.color.setRGB(0.95, 0.93, 0.88);
+    this.u = this.mat.userData.u; this.sk = newSkinState(); this.bg = new THREE.Color();
+    this.rockMat = makeCreatureMaterial({ amp: 0, freq: 0, wave: 1 });
+    this.dens = [0, 1].map((i) => {
+      const rock = new THREE.Mesh(DEN_GEO[i + 1] ||= M.denRockGeometry({ seed: 5 + i * 4 }), this.rockMat); rock.frustumCulled = false; rock.visible = false; scene.add(rock);
+      return { rock, hole: new THREE.Vector3(), dir: new THREE.Vector3(), centre: new THREE.Vector3(), yaw: 0, on: false };
+    });
     this.cO = { ok: false, f: 0, x: 0, z: 0, g: 0, sf: 0, sr: 0, yaw: 0 };   // cached seabed height and slope under it
   }
+  /** den d: a boulder at (x, z) with its hole opening toward `yaw` */
+  setDen(d, x, z, yaw, f) {
+    const rs = this.rs, dx = Math.sin(yaw), dz = Math.cos(yaw), hx = x + dx * 0.4 * rs, hz = z + dz * 0.4 * rs;
+    let gb = 1e9; for (const [ox, oz] of [[0, 0], [rs * 0.6, 0], [-rs * 0.6, 0], [0, rs * 0.6], [0, -rs * 0.6]]) gb = Math.min(gb, f.heightAt(x + ox, z + oz));
+    const holeY = Math.max(gb + rs * 0.26, f.heightAt(hx, hz) + 0.25);
+    d.centre.set(x, holeY - rs * 0.04, z); d.rock.position.copy(d.centre); d.rock.rotation.set(0, yaw, 0); d.rock.scale.set(rs, rs, rs); d.rock.visible = true;
+    d.dir.set(dx, 0, dz); d.hole.set(hx, holeY, hz); d.yaw = yaw; d.on = true;
+  }
   spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
-    this.state = 'rest'; this.stateT = R(4, 14); this.t = Math.random() * 50; this.v = 0; this.wp = null; this.inkT = 9; this.ink.visible = false;
-    this.pos.set(spot.x, spot.g + 0.01 * this.len, spot.z); this.yaw = R(0, TAU); this.pitch = 0; this.roll = 0; this.yawRate = 0;
-    this.tint.setRGB(0.9, 0.88, 0.82); this.mat.color.copy(this.tint);
-    this.active = true; this.mesh.visible = true; this.place();
+    const sp = this.sp, f = ctx.field, L = this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(L);
+    this.rs = L * DEN_R;
+    this.setDen(this.dens[0], spot.x, spot.z, Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2), f);
+    this.dens[1].on = false; this.dens[1].rock.visible = false;
+    for (let k = 0; k < 10 && !this.dens[1].on; k++) {   // a second den 9-22 m away on gentle ground inside the depth band
+      const a = R(0, TAU), d = R(9, 22), x = spot.x + Math.sin(a) * d, z = spot.z + Math.cos(a) * d, depth = -f.heightAt(x, z), sl = Math.abs(f.heightAt(x + 2, z) - f.heightAt(x - 2, z)) + Math.abs(f.heightAt(x, z + 2) - f.heightAt(x, z - 2));
+      if (depth > sp.min + 1 && depth < sp.max - 2 && sl < 2.6) this.setDen(this.dens[1], x, z, Math.atan2(spot.x - x, spot.z - z) + R(-1, 1), f);
+    }
+    this.cur = 0; this.state = 'den'; this.p = R(0.08, 0.2); this.cool = R(4, 25); this.leaving = false; this.route = []; this.pause = 0; this.leg = 0;
+    this.t = Math.random() * 50; this.v = 0; this.cruise = R(0.3, 0.5); this.watchCool = R(0, 10); this.hop = R(20, 60); this.watchT = 0;
+    this.yaw = this.dens[0].yaw; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fs = 0; this.cO.ok = false;
+    Object.assign(this.sk, newSkinState(), { tuck: 1, cam: 0.8 }); this.u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60)); this.bgT = -1;
+    this.active = true; this.mesh.visible = true; this.denPlace(); this.paint(0, f);
+  }
+  /** pose in den d with emergence p: the origin runs from the pit floor (p = 0, hidden) out past the rim (p = 1) and settles on the ground there */
+  denPlace(f) {
+    const d = this.dens[this.cur], L = this.len, k = this.p * 0.9 * L - 0.12 * L, x = d.hole.x + d.dir.x * k, z = d.hole.z + d.dir.z * k;
+    let y = d.hole.y; if (f && this.p > 0.3) y += (f.heightAt(x, z) + 0.012 * L - y) * smooth(0.3, 0.9, this.p);
+    this.pos.set(x, y, z); this.yaw = d.yaw + 0.1 * Math.sin(this.t * 0.4); this.pitch = 0; this.roll = 0;
+  }
+  /** the way to den i: its mouth, outside the rim */
+  mouth(i) { const d = this.dens[i], k = 0.5 * this.rs + 0.4 * this.len; return { x: d.hole.x + d.dir.x * k, z: d.hole.z + d.dir.z * k, den: i }; }
+  nearestDen() {
+    let b = this.cur, bd = 1e9;
+    for (let i = 0; i < 2; i++) if (this.dens[i].on) { const d = Math.hypot(this.dens[i].hole.x - this.pos.x, this.dens[i].hole.z - this.pos.z); if (d < bd) { bd = d; b = i; } }
+    return [b, bd];
+  }
+  /** a walk: one or two places to feel around, then a den (the other one if there is one) */
+  plan(f, nearest) {
+    const r = [], n = this.dens[1].on ? 1 - this.cur : this.cur, tgt = nearest ?? (Math.random() < 0.75 ? n : this.cur);
+    const cx = this.dens[this.cur].hole.x, cz = this.dens[this.cur].hole.z;
+    for (let i = nearest === undefined || nearest === null ? 1 + (Math.random() < 0.6 ? 1 : 0) : 0; i > 0; i--) for (let k = 0; k < 6; k++) {
+      const a = R(0, TAU), d = R(3, 9), x = (r.length ? r[r.length - 1].x : this.pos.x) + Math.sin(a) * d, z = (r.length ? r[r.length - 1].z : this.pos.z) + Math.cos(a) * d, depth = -f.heightAt(x, z);
+      if (depth > this.sp.min + 0.8 && depth < this.sp.max - 1.5 && Math.hypot(x - cx, z - cz) < 26) { r.push({ x, z, den: -1 }); break; }
+    }
+    r.push(this.mouth(tgt)); this.leg = 70; return r;
   }
   update(dt, sub, ctx) {
-    this.t += dt; const t = this.t, field = ctx.field, L = this.len, u = this.mat.userData.u;
+    this.t += dt; const f = ctx.field;
     const away = this.scare(sub, dt, 0.8);
-    this.stateT -= dt;
-    let goal = [0.9, 0.88, 0.82];
-    if (this.state === 'rest') {
-      this.v += (0 - this.v) * (1 - Math.exp(-dt * 3));
-      if (this.fs > 0.5) this.flee(away);
-      else if (this.stateT <= 0 && this.fs < 0.25) {
-        const a = R(0, TAU), d = R(1.5, 5), x = this.pos.x + Math.sin(a) * d, z = this.pos.z + Math.cos(a) * d, g = field.heightAt(x, z);
-        if (-g >= this.sp.min) { this.wp = { x, z }; this.state = 'crawl'; this.stateT = 40; }
-        else this.stateT = R(4, 10);
+    const dxs = sub.pos.x - this.pos.x, dzs = sub.pos.z - this.pos.z, ds = Math.hypot(dxs, dzs), dist3 = Math.hypot(ds, sub.pos.y - this.pos.y), toSub = Math.atan2(dxs, dzs);
+    this.watchCool -= dt; this.hop -= dt;
+    if ((this.state === 'roam' || this.state === 'watch') && this.fs > 0.5) this.scared(away, f);
+    const st = this.state;
+    if (st === 'den') this.inDen(dt, sub, ctx, dist3);
+    else if (st === 'enter') this.entering(dt);
+    else if (st === 'jet') this.jetting(dt, f);
+    else this.crawling(dt, sub, f, toSub, dist3);
+    this.paint(dt, f);
+    this.place();
+    if (this.distTo(sub) > 200) this.despawn();
+  }
+  scared(away, f) {
+    const [i, d] = this.nearestDen();
+    if (this.dens[i].on && d < 10 + 3 * this.len) { this.state = 'dash'; this.route = [this.mouth(i)]; this.leg = 30; this.pause = 0; }
+    else this.startJet(away, false, f);
+  }
+  inDen(dt, sub, ctx, dist3) {
+    const night = ctx.phase === 'night', dusk = ctx.phase === 'dawn' || ctx.phase === 'evening';
+    const calmNear = this.fs < 0.12 && dist3 < 30 && sub.speed < 2.2;
+    const want = this.fs > 0.2 ? 0 : this.leaving ? 1 : calmNear ? 0.4 + 0.05 * Math.sin(this.t * 0.7) : 0.14;
+    this.p += clamp(want - this.p, -1.6 * dt, (this.leaving ? 0.3 : 0.22) * dt);
+    this.cool -= dt;
+    if (this.leaving && this.fs > 0.3) this.leaving = false;
+    if (!this.leaving && this.cool <= 0 && this.fs < 0.05 && this.p > 0.1) { this.cool = R(15, 45); if (Math.random() < (night ? 0.75 : dusk ? 0.5 : 0.25)) this.leaving = true; }
+    this.v = 0;
+    if (this.leaving && this.p > 0.96) { this.leaving = false; this.state = 'roam'; this.pause = 0; this.watchCool = R(4, 14); this.route = this.plan(ctx.field); this.yawRate = 0; }
+    this.denPlace(ctx.field);
+  }
+  entering(dt) {
+    const d = this.dens[this.cur], k = 1 - Math.exp(-dt * 2.5), L = this.len, tx = d.hole.x + d.dir.x * (0.2 * 0.9 * L - 0.12 * L), tz = d.hole.z + d.dir.z * (0.2 * 0.9 * L - 0.12 * L);
+    this.pos.x += (tx - this.pos.x) * k; this.pos.z += (tz - this.pos.z) * k; this.pos.y += (d.hole.y - this.pos.y) * k;
+    this.yawRate = 0; this.yaw += angDiff(this.yaw, d.yaw) * k; this.pitch *= 1 - k; this.roll *= 1 - k; this.v = 0.2; this.cO.ok = false;
+    if (Math.hypot(tx - this.pos.x, tz - this.pos.z) < 0.05 * L) { this.state = 'den'; this.p = 0.2; this.cool = R(12, 40); this.leaving = false; }
+  }
+  /** roam / watch / dash: crawl toward the first stop of the route (or hold still and watch) */
+  crawling(dt, sub, f, toSub, dist3) {
+    const L = this.len, st = this.state, e1 = (k) => 1 - Math.exp(-dt * k);
+    let want = this.yaw, tgtV = 0, turn = 1.8, acc = 0.9;
+    if (st === 'watch') {
+      want = toSub; this.watchT -= dt;
+      if (this.watchT <= 0 || sub.speed > 3 || this.fs > 0.25 || dist3 > 32) { this.state = 'roam'; this.watchCool = R(30, 70); }
+    } else {
+      this.leg -= dt;
+      if (this.leg <= 0 && this.route.length && this.route[this.route.length - 1].den < 0) this.route = [this.mouth(this.nearestDen()[0])];
+      const wp = this.route[0], dx = wp.x - this.pos.x, dz = wp.z - this.pos.z, d = Math.hypot(dx, dz);
+      this.pause -= dt;
+      if (this.pause > 0) tgtV = 0;
+      else {
+        want = Math.atan2(dx, dz) + 0.25 * Math.sin(this.t * 0.9);
+        tgtV = (st === 'dash' ? 1.15 : this.cruise) * clamp(0.35 + d * 0.5, 0.35, 1);
+        if (st === 'dash') { turn = 4; acc = 3; }
       }
-      if (this.fs > 0.2) goal = [1.05, 0.85, 0.7];
-    } else if (this.state === 'crawl') {
-      const dx = this.wp.x - this.pos.x, dz = this.wp.z - this.pos.z, d = Math.hypot(dx, dz);
-      this.yawRate += (clamp(angDiff(this.yaw, Math.atan2(dx, dz)), -1, 1) * 1.5 - this.yawRate) * (1 - Math.exp(-dt * 3));
-      this.v += (0.2 - this.v) * (1 - Math.exp(-dt * 2));
-      if (this.fs > 0.5) this.flee(away);
-      else if (d < 0.2 || this.stateT <= 0) { this.state = 'rest'; this.stateT = R(8, 26); }
-      goal = [1.0, 0.95, 0.85];
-    } else {   // flee: a fast jet that decays, flushed red, then it freezes in camouflage
-      this.v *= Math.exp(-dt * 0.9);
-      this.yawRate += (clamp(angDiff(this.yaw, this.fleeYaw), -1, 1) * 2 - this.yawRate) * (1 - Math.exp(-dt * 4));
-      if (this.stateT <= 0 || this.v < 0.3) { this.state = 'rest'; this.stateT = R(8, 16); this.v = 0; }
-      goal = [1.35, 0.55, 0.45];
+      const reach = wp.den >= 0 ? 0.2 * L + 0.25 : 0.5;
+      if (d < reach) {
+        if (wp.den >= 0) { this.cur = wp.den; this.state = 'enter'; this.route = []; return; }
+        this.route.shift(); this.pause = R(2.5, 7);
+      }
+      if (st === 'roam') {
+        if (this.watchCool <= 0 && this.pause <= 0 && dist3 < 18 && sub.speed < 2.4 && this.fs < 0.1) { this.state = 'watch'; this.watchT = R(8, 18); }
+        else if (this.hop <= 0 && this.pause <= 0 && this.fs < 0.1 && d > 6) { this.hop = R(30, 80); if (Math.random() < 0.4) { this.startJet(Math.atan2(dx, dz) + Math.PI, true, f); return; } }
+      }
     }
-    this.tint.r += (goal[0] - this.tint.r) * (1 - Math.exp(-dt * 3)); this.tint.g += (goal[1] - this.tint.g) * (1 - Math.exp(-dt * 3)); this.tint.b += (goal[2] - this.tint.b) * (1 - Math.exp(-dt * 3));
-    this.mat.color.copy(this.tint);
+    this.v += clamp(tgtV - this.v, -acc * 1.6 * dt, acc * dt);
+    this.yawRate += (clamp(angDiff(this.yaw, want), -1, 1) * turn - this.yawRate) * e1(3);
     this.yaw += this.yawRate * dt;
     const ox = this.pos.x, oz = this.pos.z;
     this.pos.x += Math.sin(this.yaw) * this.v * dt; this.pos.z += Math.cos(this.yaw) * this.v * dt;
-    // the seabed under it and the slope it lies on: re-probed every 8 frames (every 3 in a jet), at once after 0.3 m of travel or a turn of 0.2 rad
-    const co = this.cO, odx = this.pos.x - co.x, odz = this.pos.z - co.z;
+    const g = this.follow(dt, f, 0.012 * L, 8);
+    if (-g > this.sp.max - 0.5 || -g < this.sp.min + 0.3) { this.pos.x = ox; this.pos.z = oz; this.cO.ok = false; this.v = 0; this.route = [this.mouth(this.nearestDen()[0])]; this.pause = 0; }   // the ground leaves its depth band: go home
+  }
+  /** stay on the seabed under the animal (cached probes: every 8 frames, 3 in a jet; at once after 0.3 m of travel or a turn of 0.2 rad); lie on its slope; returns the ground height */
+  follow(dt, f, lift, k) {
+    const L = this.len, co = this.cO, odx = this.pos.x - co.x, odz = this.pos.z - co.z;
     if (!co.ok || this.group.frame >= co.f || odx * odx + odz * odz > 0.09 || Math.abs(this.yaw - co.yaw) > 0.2) {
       const e = 0.5 * L, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z;
-      co.f = this.group.frame + (this.v > 1.5 ? 3 : 8) + (co.ok ? 0 : this.sid); co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = field.heightAt(x, z);
-      co.sf = field.heightAt(x + ax * e, z + az * e) - field.heightAt(x - ax * e, z - az * e); co.sr = field.heightAt(x + az * e, z - ax * e) - field.heightAt(x - az * e, z + ax * e);
+      co.f = this.group.frame + 8 + (co.ok ? 0 : this.sid); co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = f.heightAt(x, z);
+      co.sf = f.heightAt(x + ax * e, z + az * e) - f.heightAt(x - ax * e, z - az * e); co.sr = f.heightAt(x + az * e, z - ax * e) - f.heightAt(x - az * e, z + ax * e);
     }
-    let g = co.g;
-    if (-g > this.sp.max || -g < this.sp.min) { this.pos.x = ox; this.pos.z = oz; g = field.heightAt(ox, oz); co.ok = false; this.v = 0; if (this.state !== 'rest') { this.state = 'rest'; this.stateT = R(6, 14); } }   // the ground leaves its depth band: stop
-    const lift = this.state === 'flee' ? (0.25 + 0.3 * smooth(0.5, 2.5, this.v)) * L : 0.012 * L;
-    this.pos.y += (g + lift - this.pos.y) * Math.min(1, dt * (this.state === 'flee' ? 3 : 8));
+    const g = co.g, e = 0.5 * L;
+    this.pos.y += (g + lift - this.pos.y) * Math.min(1, dt * k);
     if (this.pos.y < g + 0.005 * L) this.pos.y = g + 0.005 * L;
-    // lie on the slope
-    const e = 0.5 * L, sf = co.sf, sr = co.sr;
-    this.pitch += (clamp(Math.atan2(sf, 2 * e), -0.5, 0.5) - this.pitch) * Math.min(1, dt * 4); this.roll += (clamp(-Math.atan2(sr, 2 * e), -0.5, 0.5) - this.roll) * Math.min(1, dt * 4);
-    u.uAmp.value = this.state === 'rest' ? 0.025 + 0.01 * Math.sin(t * 1.3) : 0.06; u.uFreq.value = this.state === 'flee' ? 6 : 2 + this.v * 3;
-    this.place();
-    if (this.inkT < 6) {
-      this.inkT += dt; const k = this.inkT / 6;
-      const e = 0.3 + 1.5 * Math.sqrt(k); this.ink.scale.set(e * 1.3, e * 0.8, e); this.ink.material.opacity = 0.5 * Math.pow(1 - k, 1.5) * smooth(0, 0.1, this.inkT);
-      this.ink.position.y += dt * 0.12; if (this.inkT >= 6) this.ink.visible = false;
+    this.pitch += (clamp(Math.atan2(co.sf, 2 * e), -0.5, 0.5) - this.pitch) * Math.min(1, dt * 4); this.roll += (clamp(-Math.atan2(co.sr, 2 * e), -0.5, 0.5) - this.roll) * Math.min(1, dt * 4);
+    return g;
+  }
+  /**
+   * Jet: the funnel fires in pulses (a burst every 0.85 s, each weaker) and the animal goes mantle first along a gentle arc, rising and sinking again, the arms streaming behind. A
+   * startled octopus (calm = false) also inks; a calm one hops toward its next stop.
+   */
+  startJet(heading, calm, f) {
+    this.state = 'jet'; this.jetT = 0; this.calm = calm; this.jetDur = calm ? R(2.0, 2.8) : R(2.4, 3.1); this.jv = calm ? R(2.3, 3.0) : R(3.2, 4.0);
+    this.pulse = 1; this.mv = calm ? heading + Math.PI : heading + R(-0.45, 0.45); this.mvRate = R(0.25, 0.6) * (Math.random() < 0.5 ? -1 : 1); this.v = 0; this.yawRate = 0; this.leaving = false;
+    if (!calm) {
+      this.group.ink.emit(this.pos.x, this.pos.y + 0.15 * this.len, this.pos.z, 0.5 + 0.55 * this.len, 9); this.sk.start = Math.max(this.sk.start, 0.8);
     }
-    if (this.distTo(sub) > 200) this.despawn();
   }
-  flee(away) {
-    this.state = 'flee'; this.stateT = 3.2; this.v = 2.8; this.fleeYaw = away + R(-0.5, 0.5); this.yawRate = 0;
-    this.ink.position.copy(this.pos); this.ink.position.y += 0.2 * this.len; this.ink.visible = true; this.inkT = 0;
+  jetting(dt, f) {
+    const L = this.len; this.jetT += dt; const k = this.jetT / this.jetDur, ph = (this.jetT / 0.85) % 1;
+    this.pulse = 0.5 + 0.5 * Math.cos(ph * TAU);
+    this.v = this.jv * (1 - smooth(0.25, 1, k)) * (0.5 + 0.5 * this.pulse);
+    this.mv += this.mvRate * dt * (1 - 0.5 * k);
+    this.yawRate = clamp(angDiff(this.yaw, this.mv + Math.PI), -1, 1) * 7; this.yaw += this.yawRate * dt;   // the body turns arms-toward-the-threat (mantle leading)
+    const hx = Math.sin(this.mv), hz = Math.cos(this.mv), ox = this.pos.x, oz = this.pos.z;
+    this.pos.x += hx * this.v * dt; this.pos.z += hz * this.v * dt;
+    const g = Math.max(f.heightAt(this.pos.x, this.pos.z), f.heightAt(this.pos.x + hx * 0.6, this.pos.z + hz * 0.6)), ty = g + L * (0.12 + 0.6 * Math.sin(Math.PI * Math.min(1, k * 1.15)));
+    const y0 = this.pos.y; this.pos.y += (ty - this.pos.y) * Math.min(1, dt * 5); if (this.pos.y < g + 0.02 * L) this.pos.y = g + 0.02 * L;
+    const vy = (this.pos.y - y0) / Math.max(dt, 1e-3);
+    this.pitch += (clamp(-Math.atan2(vy, Math.max(0.3, this.v)), -0.9, 0.9) - this.pitch) * Math.min(1, dt * 6); this.roll += (clamp(-this.yawRate * 0.12, -0.3, 0.3) - this.roll) * Math.min(1, dt * 3);
+    this.cO.ok = false;
+    const bad = -g > this.sp.max - 0.3 || -g < this.sp.min + 0.2;
+    if (bad) { this.pos.x = ox; this.pos.z = oz; }
+    if (this.jetT >= this.jetDur || bad || this.v < 0.15 && k > 0.5) {   // landed: on to the nearest den (after a hop: the rest of the route)
+      this.state = 'roam'; this.v = 0; this.pause = this.calm ? R(1, 3) : R(2, 5); this.watchCool = Math.max(this.watchCool, 12);
+      if (!this.calm || !this.route.length) { const [i] = this.nearestDen(); this.route = [this.mouth(i)]; }
+    }
   }
-  despawn() { super.despawn(); this.cO.ok = false; this.ink.visible = false; this.inkT = 9; this.mat.color.setRGB(1, 1, 1); }
-  sights(emit) { emit(this.sp, 'big', this.len * 0.9, this.pos.x, this.pos.y + 0.12 * this.len, this.pos.z, { maxDist: 32, minFrac: 0.012 }); }   // camouflaged: only seen close up
-  collide(pos, vel, r) { return this.hit([[0, 0.09]], 0, pos, vel, r); }
+  /** skin and arms: ease every shader value toward what the state wants, refresh the seabed colour twice a second */
+  paint(dt, f) {
+    const sk = this.sk, st = this.state, e1 = (k) => 1 - Math.exp(-dt * k), jet = st === 'jet', dash = st === 'dash', den = st === 'den' || st === 'enter', watch = st === 'watch';
+    const still = this.v < 0.08, crawling = !den && !jet && this.v > 0.05;
+    if (dt > 0) {
+      const L = this.len, w = this.v * Math.PI / (2 * 0.13 * L);   // tip steps matched to the ground speed (stride 0.13 body lengths)
+      sk.gait += dt * Math.max(1, w);
+      sk.crawl += ((crawling ? clamp(this.v / 0.2, 0, 1) : 0) - sk.crawl) * e1(6);
+      sk.idle += ((den ? 0.3 : jet ? 0 : still ? (watch ? 0.5 : 0.9) : 0.2) - sk.idle) * e1(2);
+      sk.curl += ((watch ? 0.75 : den ? 0.2 : 0) - sk.curl) * e1(2.5);
+      sk.jet += ((jet ? smooth(0, 0.12, this.jetT) * (1 - smooth(0.85, 1, this.jetT / this.jetDur)) : 0) - sk.jet) * e1(14);
+      const tuckT = st === 'den' ? 1 - smooth(0.12, 0.8, this.p) : st === 'enter' ? 1 : 0;
+      sk.tuck += (tuckT - sk.tuck) * e1(4);
+      sk.br += ((jet ? -0.3 * this.pulse : 0.03 * Math.sin(this.t * 2.2)) - sk.br) * e1(jet ? 16 : 5);
+      const startT = jet || dash ? 1 : clamp((this.fs - 0.08) / 0.4, 0, 1) * 0.7;
+      sk.start += (startT - sk.start) * e1(startT > sk.start ? 7 : 0.3);
+      const camT = den ? 0.8 : sk.start > 0.12 || this.fs > 0.1 || jet ? 0 : still ? 1 : 0.45;
+      sk.cam += (camT - sk.cam) * e1(camT > sk.cam ? 0.45 : 1.6);
+      this.bgT -= dt; if (this.bgT <= 0) { this.bgT = 0.5; seabedTone(f, this.pos.x, this.pos.z, this.bgTarget ||= new THREE.Color()); }
+      this.u.uBg.value.lerp(this.bgTarget, e1(1.2));
+    } else if (!this.bgTarget) { this.bgTarget = new THREE.Color(); seabedTone(f, this.pos.x, this.pos.z, this.bgTarget); this.u.uBg.value.copy(this.bgTarget); }
+    setSkin(this.u, sk);
+    this.mesh.visible = !(st === 'den' && this.p < 0.03 && sk.tuck > 0.95);
+  }
+  despawn() { super.despawn(); this.cO.ok = false; for (const d of this.dens) { d.rock.visible = false; d.on = false; } }
+  sights(emit) {   // camouflaged: only seen close up; in the den only what looks out
+    const den = this.state === 'den' || this.state === 'enter', vis = den ? clamp(this.p * 2, 0, 1) : 1; if (vis < 0.15) return;
+    emit(this.sp, 'big', this.len * 0.9 * (0.4 + 0.6 * vis), this.pos.x, this.pos.y + 0.12 * this.len, this.pos.z, { maxDist: 32, minFrac: 0.012 });
+  }
+  collide(pos, vel, r) {
+    if (!this.active) return 0;
+    let best = 0;
+    for (const d of this.dens) if (d.on) best = Math.max(best, rockHit(d.centre, this.rs, pos, vel, r));   // the den boulders: squashed spheres
+    if (this.state !== 'den' && this.state !== 'enter') best = Math.max(best, this.hit([[0, 0.09]], 0, pos, vel, r));
+    return best;
+  }
+}
+/** a squashed sphere (a den boulder): pushes `pos` out and cancels the inward velocity; returns the impact speed */
+function rockHit(c, rs, pos, vel, r) {
+  const R2 = rs * 0.92 + r, ox = pos.x - c.x, oy = (pos.y - c.y) / 0.8, oz = pos.z - c.z;
+  if (Math.abs(ox) > R2 || Math.abs(oz) > R2) return 0;
+  const d = Math.hypot(ox, oy, oz); if (d >= R2) return 0;
+  const nx = ox / (d || 1e-4), ny = oy / (d || 1e-4), nz = oz / (d || 1e-4);
+  pos.x = c.x + nx * R2; pos.y = c.y + ny * R2 * 0.8; pos.z = c.z + nz * R2;
+  const vn = vel.x * nx + vel.y * ny + vel.z * nz;
+  if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; return -vn; }
+  return 0;
 }
 
 // ───────────────────────────── the group ─────────────────────────────
@@ -703,7 +862,7 @@ const GEOS = { yellowfin: () => M.tunaGeometry(), mahi: () => M.mahiGeometry(), 
 class PelagicGroup {
   constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.frame = 0; this.extras = []; }
   init(game) {
-    this.fauna = game.fauna; const scene = game.scene, geos = {};
+    this.fauna = game.fauna; this.game = game; const scene = game.scene, geos = {}; this.ink = new Ink(scene);   // the octopus' ink clouds
     for (const sp of PELAGIC) {
       const geo = geos[sp.id] ||= GEOS[sp.id]();
       for (let slot = 0; slot < (sp.second ? 2 : 1); slot++) {
@@ -721,7 +880,7 @@ class PelagicGroup {
     return pm * (sp.act[ctx.phase] ?? 1) * (sp.weight / 2) * spawnMul(sp, 'pelagic');
   }
   update(dt, sub, ctx) {
-    this.frame++; dt = Math.min(dt, 0.1);
+    this.frame++; dt = Math.min(dt, 0.1); this.ink.update(dt);
     for (const a of this.slots) {
       if (a.active) { a instanceof School ? a.update(dt, ctx.frame, sub, ctx) : a.update(dt, sub, ctx); continue; }
       a.timer -= dt * this.rate(a, ctx);
@@ -733,7 +892,20 @@ class PelagicGroup {
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }
   collide(pos, vel, radius) { let best = 0; for (const a of this.singles) if (a.active && a.collide) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
   sightings(emit) { for (const a of this.slots) if (a.active) a.sights(emit); for (const e of this.extras) e.sights(emit); }   // extras: individually driven animals (features/pursuit.js)
-  hideAll() { for (const a of this.slots) if (a.active) a.despawn(); }
+  hideAll() { for (const a of this.slots) if (a.active) a.despawn(); this.ink.clear(); }
+  /**
+   * Test / debug helper (window.__game.pelagic.spawnNear): put the single animal `id` ('octopus', 'moray', ...) `dist` metres from the sub, `yawOff` radians off its heading, on seabed inside its depth band
+   * (the octopus then has its den under it). Returns the animal, or null if no such seabed was found.
+   */
+  spawnNear(id = 'octopus', dist = 10, yawOff = 0, sub = this.game.sub) {
+    const f = this.game.field, a = this.singles.find((s) => s.sp.id === id), sp = a.sp, head = Math.atan2(sub.fwd.x, sub.fwd.z);
+    if (a.active) a.despawn();
+    for (let k = 0; k < 40; k++) {
+      const ang = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(ang) * d, z = sub.pos.z + Math.cos(ang) * d, g = f.heightAt(x, z);
+      if (-g >= sp.min + 1.5 && -g <= sp.max) { a.spawn({ x, z, g }, sub, { field: f }); return a; }
+    }
+    return null;
+  }
 }
 
 // Encyclopedia 3D view: the same models, tinted with the in-sea brightness gain

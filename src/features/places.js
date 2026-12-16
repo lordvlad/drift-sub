@@ -17,8 +17,17 @@ const DEFAULT_VANTAGE = {
 function install(game) {
   const { field, sub, terrain } = game, sim = window.__sim;
   if (!sim || sim.goto) return;
-  /** jump to the nearest landmark of `type` (string or array) and face it; opts: { dist (m, or <=3 = fraction of the feature radius), up (m above the seabed), yaw (view angle around it), maxR } */
+  /** jump to the nearest landmark of `type` (string or array) and face it; opts: { dist (m, or <=3 = fraction of the feature radius), up (m above the seabed), yaw (view angle around it), maxR }.
+   *  type 'runcanyon': the nearest long canyon with a marker (see runCanyons), `dist` m before its entrance (default 90) looking in, opts.skip = n skips the n nearest */
   sim.goto = (type, opts = {}) => {
+    if (type === 'runcanyon') {
+      const c = sim.runCanyons(opts.maxR || 4000)[opts.skip || 0];
+      if (!c) return null;
+      const D = opts.dist ?? 90, x = c.x - c.dx * D, z = c.z - c.dz * D;
+      sim.gotoXZ(x, z, null, opts.up ?? 8);
+      sub.yaw = Math.atan2(c.dx, c.dz); sub.pitch = opts.pitch ?? -0.05;
+      return c.f;
+    }
     const f = field.findFeature(type, sub.pos.x, sub.pos.z, opts.maxR || 4000);
     if (!f) return null;
     const d0 = DEFAULT_VANTAGE[f.type] || { dist: 30, up: 8 }, dist = opts.dist ?? d0.dist, up = opts.up ?? d0.up;
@@ -27,6 +36,20 @@ function install(game) {
     sim.gotoXZ(x, z, null, up);
     sub.yaw = Math.atan2(f.x - x, f.z - z); sub.pitch = opts.pitch ?? -0.12;
     return f;
+  };
+  /** the run canyons (the long canyons with a marker at the entrance, f.f.run) whose entrance is within maxR of the sub, nearest entrance first:
+   *  [{ f (the place), x, z (entrance), dx, dz (unit heading into the canyon), dist, total (length, m) }]; the search widens step by step so a near one stays cheap */
+  sim.runCanyons = (maxR = 4000) => {
+    const p = sub.pos;
+    for (let R = Math.min(1000, maxR); ; R = Math.min(R * 2, maxR)) {
+      const out = [];
+      for (const f of field.featuresNear(p.x, p.z, R)) {
+        if (f.type !== 'canyon' || !f.f.run) continue;
+        const L = f.f.line, q = L.pts, dist = Math.hypot(q[0] - p.x, q[1] - p.z);
+        if (dist <= R) out.push({ f, x: q[0], z: q[1], dx: (q[2] - q[0]) / L.len[0], dz: (q[3] - q[1]) / L.len[0], dist, total: L.total });
+      }
+      if (out.length || R >= maxR) return out.sort((a, b) => a.dist - b.dist);
+    }
   };
   /** jump to (x, z); y = absolute (m, negative) or null for `up` metres above the seabed */
   sim.gotoXZ = (x, z, y = null, up = 8) => {

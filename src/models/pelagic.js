@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loft, fin, tube, blob, mirrorX, merge, hash, smooth, resample, triCount } from './kit.js';
+import { tagCephalopod } from './cephalopods.js';
 
 /**
  * Open-water and cave/wreck/reef-labyrinth animals (see src/groups/pelagic.js). Conventions of src/models/kit.js:
@@ -525,14 +526,15 @@ export function octopusGeometry({ rings = 26, sides = 20 } = {}) {
       c.lerp(mot, 0.8 * smooth(0.5, 0.9, m) * smooth(-0.3, 0.3, s)); c.lerp(pal, 0.55 * smooth(0.75, 0.92, m2));   // mottled, speckled with pale papillae
     },
   });
-  const parts = [mantle];
+  const parts = [mantle], meta = [{ mant: 1 }];
   for (const sx of [1, -1]) {                                       // bulging eyes with horizontal slit pupils
     const e = [sx * 0.075, 0.15, 0.085];
     parts.push(blob(e, [0.03, 0.034, 0.034], 0x8a5a2c, { w: 10, h: 7 }));
     parts.push(blob([e[0] + sx * 0.012, e[1] + 0.003, e[2] + 0.014], [0.02, 0.023, 0.023], 0xc9a45c, { w: 8, h: 6 }));
     parts.push(blob([e[0] + sx * 0.02, e[1] + 0.003, e[2] + 0.023], [0.006, 0.004, 0.015], 0x090604, { w: 6, h: 4 }));
+    meta.push({ skin: 0 }, { skin: 0 }, { skin: 0 });
   }
-  parts.push(tube([[0.035, 0.04, 0.1, 0.014], [0.046, 0.034, 0.122, 0.01], [0.058, 0.03, 0.138, 0.007]], { segs: 3, sides: 6, color: 0xb87a46 }));   // siphon
+  parts.push(tube([[0.035, 0.04, 0.1, 0.014], [0.046, 0.034, 0.122, 0.01], [0.058, 0.03, 0.138, 0.007]], { segs: 3, sides: 6, color: 0xb87a46 })); meta.push({ mant: 1 });   // siphon
   const th = [0.3, -0.3, 0.8, -0.8, 1.5, -1.5, 2.35, -2.35];
   th.forEach((a, i) => {
     const L = [0.4, 0.4, 0.44, 0.44, 0.4, 0.4, 0.36, 0.36][i], dx = Math.sin(a), dz = Math.cos(a), px = dz, pz = -dx, pts = [];
@@ -547,9 +549,13 @@ export function octopusGeometry({ rings = 26, sides = 20 } = {}) {
       const m = hash(Math.floor(v * 16) + i * 5, Math.floor((s + 1) * 2.5));
       c.lerp(mot, 0.4 * smooth(0.5, 0.9, m) + 0.25 * smooth(0.2, 0.9, v) * smooth(-0.2, 0.8, s)); c.lerp(pal, 0.55 * smooth(0.3, -0.8, s) + 0.25 * smooth(0.85, 0.95, m));
     } }));
+    meta.push({ arm: { rows: 14, sides: 6, phase: i * 2.4 + (i % 2) * 3.14 } });
   });
-  return merged(parts);
+  const g = tagCephalopod(parts, meta); g.computeBoundingBox();
+  return g;
 }
+/** Shader frame of the common octopus (see src/cephalopod-skin.js): arm roots about (0, -0.02), root height, arm length, mantle height */
+export const OCTOPUS_FRAME = { rc: [0, -0.02], y0: 0.09, armL: 0.5, sq: 0.1 };
 
 // ===================================================== DEN ROCK (a boulder with a hole; the moray looks out of it) =====================================================
 const vn = (x, y, z) => {   // smooth value noise

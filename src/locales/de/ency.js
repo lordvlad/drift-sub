@@ -23,8 +23,6 @@ registerStrings('de', {
   'Page {no} — undiscovered': 'Seite {no} — unentdeckt',
   'Photograph this animal with the viewfinder to unlock its page.': 'Fotografiere dieses Tier mit dem Sucher, um seine Seite freizuschalten.',
   'Photograph this with the viewfinder to unlock its page.': 'Fotografiere es mit dem Sucher, um die Seite freizuschalten.',
-  'It lives around {a}–{b} m and is rare.': 'Es lebt in etwa {a}–{b}\u00a0m Tiefe und ist selten.',
-  'It lives around {a}–{b} m.': 'Es lebt in etwa {a}–{b}\u00a0m Tiefe.',
   'Photograph this plant, coral or reef organism, close enough to fill a fair part of the frame, to unlock the page.': 'Fotografiere diese Pflanze, Koralle oder dieses Riffwesen nah genug, sodass es einen guten Teil des Bildes füllt, um die Seite freizuschalten.',
   'A famous wreck: find it and photograph it from close by, with the whole ship well inside the frame, to unlock this page. A faint brass bell marks the rare ones.': 'Ein berühmtes Wrack: Finde es und fotografiere es aus der Nähe, sodass das ganze Schiff gut im Bild ist, um diese Seite freizuschalten. Ein leises Messingglöckchen verrät die seltenen.',
   'Photograph this kind of place, with the landform or the surroundings clearly in frame, to unlock the page.': 'Fotografiere diese Art von Ort, sodass die Landform oder die Umgebung deutlich im Bild ist, um die Seite freizuschalten.',

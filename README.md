@@ -19,15 +19,17 @@ Get the Android app: tap the download icon on the title screen of the web versio
 - **Explore.** The sea has coral reefs, rock formations, caves, canyons, seagrass meadows, wrecks, volcanoes, vents and deep trenches. It changes as you drive, and the submarine you use shapes what you find. Very rarely you will meet a lone column or a statue. Follow the trail of old stones and it may lead you to a sunken city.
 - **Take pictures.** Open the camera, aim, and take a snapshot. A sharp picture of an animal that fills the frame earns pearls (◎). Blurry or distant shots earn little. You see the price only when you sell, and you sell one picture at a time.
 - **Spend pearls.** Buy equipment for your submarine, buy new submarines, paint them and put decals on the hull.
-- **Fill the encyclopedia.** It has pages for animals, plants, landscapes, wrecks and ruins. A page unlocks when you photograph the subject. An animal page can earn up to three stars, and three stars unlock a 3D model you can turn around.
+- **Fill the encyclopedia.** It has pages for animals, plants, landscapes, wrecks and ruins. A page unlocks when you photograph the subject. An animal page can earn up to three stars, and three stars unlock a 3D model you can turn around. Animal pages are grouped by kind, such as fishes, sharks, whales and octopuses. If a page stays empty, you can spend pearls on a hint about where to look for it.
 - **Take requests.** While you dive, photo requests from an aquarium, a magazine or a research station arrive every few minutes. If you sell a picture that fits, you get a bonus on top of its price.
 - **Decorate a gallery.** Pin pictures to frames in the album. Visitors pay a small fee.
 
 ## The sea
 
-Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow. Cruise steadily and now and then a pod of dolphins swims in to ride the wave at your bow. Boost, turn sharply or come too close and they dart away. Within about 250 meters you can hear humpbacks sing, blue whales moan and sperm whales click, louder and clearer the closer they are, and louder still with a hydrophone.
+Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, octopuses, nautiluses, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow. Cruise steadily and now and then a pod of dolphins swims in to ride the wave at your bow. Boost, turn sharply or come too close and they dart away. Within about 250 meters you can hear humpbacks sing, blue whales moan and sperm whales click, louder and clearer the closer they are, and louder still with a hydrophone.
 
 On the seabed, oysters, giant clams and hard clams open and close their shells, and a rare pearl oyster snaps shut if you rush at it, so creep up slowly to photograph it open with its pearl showing.
+
+Crabs go about their business on rock, reef and sand. Sally Lightfoot crabs scuttle sideways in groups and run for a crevice if you rush, a giant spider crab raises its long claws if you stay calm, and a hermit crab pulls into its shell when you come too fast.
 
 The light follows your clock: dawn, day, evening and night. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
 

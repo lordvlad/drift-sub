@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSetting } from '../settings.js';
 import { registerSheets } from '../bestiary-data.js';
 import { swim, alarm } from '../fauna.js';
@@ -290,7 +290,7 @@ class Critter {
       if (!accept(sp)) { this.timer = R(2.5, 6); return false; }
       ({ x, z, g } = sp);
     }
-    this.len = R(def.len[0], def.len[1]); this.mesh.scale.setScalar(this.len);
+    this.len = R(def.len[0], def.len[1]) * sizeMul(def); this.mesh.scale.setScalar(this.len);
     this.mat.color.setScalar(R(...TINT[def.id]));
     this.speed = R(o.cruise[0], o.cruise[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined; this.yawRate = 0; this.pitch = 0; this.roll = 0; this.lift = 0; this.pause = 0; this.mat.userData.u.uBend.value.set(0, 0);
     let y;
@@ -479,7 +479,7 @@ class School extends Cluster {
   spawn(field, sub, ctx, at) {
     const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
     if (!accept(sp)) { this.timer = R(3, 8); return false; }
-    this.n = at && at.n ? Math.min(this.cap, at.n) : Math.floor(R(22, 76)); this.size = R(def.len[0], def.len[1]); this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.5), 2, 8);
+    this.n = at && at.n ? Math.min(this.cap, at.n) : Math.floor(R(22, 76)); this.size = R(def.len[0], def.len[1]) * sizeMul(def); this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.5), 2, 8);
     this.speed = R(0.9, 1.8); this.t = R(0, 100); this.seed = [R(0, 6), R(0, 6), R(0, 6)]; this.depthPref = Math.random();
     const top = ctx.phase === 'night' ? 8 : def.min;
     const y = at ? at.y : clamp(sub.pos.y + R(-10, 10), -def.max, -top);
@@ -557,7 +557,7 @@ class Bloom extends Cluster {
     this.c.set(sp.x, Math.max(at ? at.y : clamp(sub.pos.y + R(-12, 12), -def.max, -def.min), sp.g + 5), sp.z); this.y0 = this.c.y;
     const col = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
-      const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.6, 0.6); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]); this.YAW[i] = R(0, 6.28);
+      const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.6, 0.6); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * sizeMul(def); this.YAW[i] = R(0, 6.28);
       this.P[j] = this.c.x + this.O[j] * this.radius; this.P[j + 2] = this.c.z + this.O[j + 2] * this.radius; this.sink[i] = R(-0.05, 0.05);
       this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9 * this.SZ[i] + 1.5; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2];
       this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius, this.FL[i]);
@@ -609,7 +609,7 @@ class ShrimpCloud extends Cluster {
       const hx = site.x + Math.cos(a) * r, hz = site.z + Math.sin(a) * r, g = field.heightAt(hx, hz);
       this.O[j] = hx; this.O[j + 1] = Math.max(g + 0.25 + h * 0.6, Math.min(site.y + h, g + 4)); this.O[j + 2] = hz;
       this.P[j] = hx; this.P[j + 1] = this.O[j + 1]; this.P[j + 2] = hz; this.V[j] = this.V[j + 1] = this.V[j + 2] = 0;
-      this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * R(0.85, 1.15); this.D[j] = R(-1, 1); this.D[j + 1] = 0; this.D[j + 2] = R(-1, 1); this.FL[i] = g + 0.3; this.FX[i] = hx; this.FZ[i] = hz;
+      this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * R(0.85, 1.15) * sizeMul(def); this.D[j] = R(-1, 1); this.D[j + 1] = 0; this.D[j + 2] = R(-1, 1); this.FL[i] = g + 0.3; this.FX[i] = hx; this.FZ[i] = hz;
       this.tint(i, col.setHSL(R(0.04, 0.09), R(0.25, 0.5), R(0.78, 0.92)));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
@@ -650,7 +650,7 @@ class CrabClump extends Cluster {
     for (let i = 0; i < this.n; i++) {
       const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(Math.random()), x = site.x + Math.cos(a) * r, z = site.z + Math.sin(a) * r;
       this.P[j] = x; this.P[j + 2] = z; this.P[j + 1] = field.heightAt(x, z) + 0.1; this.T[i * 2] = x; this.T[i * 2 + 1] = z;
-      this.PH[i] = R(0, 6.28); this.SZ[i] = R(this.def.len[0], this.def.len[1]); this.YAW[i] = R(0, 6.28); this.PIT[i] = 0; this.FX[i] = Infinity; this.PAUSE[i] = R(0, 6); this.V[j] = 0;
+      this.PH[i] = R(0, 6.28); this.SZ[i] = R(this.def.len[0], this.def.len[1]) * sizeMul(this.def); this.YAW[i] = R(0, 6.28); this.PIT[i] = 0; this.FX[i] = Infinity; this.PAUSE[i] = R(0, 6); this.V[j] = 0;
       this.tint(i, col.setHSL(R(0.06, 0.11), R(0.08, 0.3), R(0.82, 0.96)));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;

@@ -1,5 +1,5 @@
 /**
- * Canyon run: every canyon (a procedural place, see biomes.js) has a red smoke marker at its entrance - the first point of its line. Dive in
+ * Canyon run: every run canyon (the long canyons of biomes.js, 1 in 4 of the ordinary canyons plus the run-only ones of PROFILES.runExtra) has a red smoke marker at its entrance - the first point of its line. Dive in
  * through the entrance and a timer starts; get as far along the canyon as fast as you can. Progress = the furthest distance reached along
  * the canyon's centre line. The run is complete at the far end; it also ends when the sub leaves the canyon for a while, when it stalls, or
  * the moment the hull takes damage - then the sub is lifted out of the canyon on its own (Sub.forceRise). Repairs are locked while the run
@@ -17,13 +17,14 @@ import { captureView } from './capture-view.js';
 import { addRecord, best, fmtTime, fmtResult } from './canyon-records.jsx';
 
 export const CFG = {
-  markRange: 260,        // m: canyons whose entrance is this close to the sub get a smoke marker
-  markDrop: 330,         // m: markers further away than this are removed
+  markRange: 450,        // m: canyons whose entrance is this close to the sub get a smoke marker (the column is drawn past the far plane, see VERT)
+  markDrop: 520,         // m: markers further away than this are removed
   maxMarkers: 4,
   gate: 24,              // m along the line within which the sub counts as "at the entrance"
   gateWidth: 1.5,        // x hw: lateral reach of the entrance
   outWidth: 2,           // x hw: further from the centre line (or ...
   outAbove: 4,           // ... m above the rim) counts as outside the canyon
+  mouthAbove: 9, mouthLen: 60,   // at the mouth (the first mouthLen m, where the canyon is still shallow) the sub may be this high above the rim: a marker reached from a little above still starts the run
   outTime: 2,            // s outside before the run ends
   stallTime: 60,         // s without progress before the run ends
   finishBefore: 12,      // m before the far end that count as through
@@ -31,7 +32,7 @@ export const CFG = {
   cooldown: 20,          // s before the same canyon can be started again
   riseMax: 15,           // s at most for the forced ascent
   riseClear: 1.8,        // m of clearance above the rim at which the sub is released
-  smokeH: 55, smokeN: 240,
+  smokeH: 55, smokeN: 300,
   intro: 6, ready: 1.6,  // s: instructions on show (the smoke pulses slowly), then "Ready?"
   quick: 0.4, slow: 1.3, // s between pulses: three quick ones before the start, slow ones during the instructions
   endGap: 1.0, endPause: 2.2,   // s: two slow pulses at the end of a run, then the result messages
@@ -94,11 +95,13 @@ void main(){
   vec3 p = vec3(0.0, pow(age, 0.85) * 55.0, 0.0);   // the mesh's scale.y fits the column under the surface
   p.xz += vec2(0.9, 0.5) * age * age * 16.0 + aR.xz * (0.2 + age * 2.0)
         + 1.3 * age * vec2(sin(t * 0.3 + aR.y * 6.28 + age * 4.0), cos(t * 0.27 + aR.x * 6.28 + age * 3.5));
-  float wsz = (1.4 + age * 5.5) * (0.7 + aP.z * 0.6) * (1.0 + uPulse * 0.9);
-  float a = min(smoothstep(0.0, 0.04, age) * pow(1.0 - age, 0.9) * 0.6 * (1.0 + uPulse * 1.2), 1.0);
+  float wsz = (2.2 + age * 8.0) * (0.7 + aP.z * 0.6) * (1.0 + uPulse * 0.9);   // wide puffs: the column has to read as a beacon from far away
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
+  float dist = max(-mvPosition.z, 0.1);
+  float a = min(smoothstep(0.0, 0.04, age) * pow(1.0 - age, 0.9) * 0.8 * (1.0 + uPulse * 1.2) * (1.0 + clamp(dist / 400.0, 0.0, 1.0) * 0.7), 1.0);
   gl_Position = projectionMatrix * mvPosition;
-  gl_PointSize = clamp(wsz * uScale / max(-mvPosition.z, 0.1), 1.0, 260.0);
+  gl_Position.z = min(gl_Position.z, gl_Position.w * 0.999);   // past the camera's far plane the column is drawn at the far plane instead of being clipped (the water there is all haze anyway)
+  gl_PointSize = clamp(max(wsz * uScale / dist, clamp(dist / 35.0, 1.0, 11.0)), 1.0, 260.0);   // never thinner than a few pixels, so a distant column stays readable
   vCol = vec4(mix(mix(vec3(1.0, 0.17, 0.08), vec3(0.62, 0.1, 0.09), age), vec3(1.0, 0.5, 0.3), uPulse * 0.5), a);
   #include <fog_vertex>
 }`;
@@ -289,13 +292,13 @@ function update(dt, g) {
 
   if (S.phase === 'idle') {
     if (g.fleet.repairLock) g.fleet.repairLock = false;   // safety net: nothing else may keep repairs locked
-    if (g.detached) return;   // the main sub idles while the mini sub is out: no run starts
+    if (g.detached || sub.pinned) return;   // the main sub idles while the mini sub is out, and another mini game may hold it: no run starts
     for (const c of S.near) {
       if (c.dist > CFG.markRange || S.cool.has(c.id)) continue;
       if (Math.abs(x - c.x0) > 80 || Math.abs(z - c.z0) > 80) continue;
       project(c, x, z, 0, CFG.gate + 4);
       if (P.d > c.hw * CFG.gateWidth || P.s > CFG.gate) continue;
-      if (sub.pos.y > insideTop(c, x, z) + 0.5 || panelOpen()) continue;   // inside the mouth, not passing over it
+      if (sub.pos.y > insideTop(c, x, z) + CFG.mouthAbove || panelOpen()) continue;   // inside the mouth, not passing high over it
       start(c); break;
     }
     return;
@@ -319,7 +322,7 @@ function update(dt, g) {
   S.tau += dt;
   if (S.hit || sub.damage > S.dmg + 1e-6) { finish('damage'); return; }   // the 'hit' flag covers an already wrecked hull (damage capped at 1)
   project(c, x, z, Math.max(0, S.far - 25), S.far + 55);
-  const inside = P.d <= c.hw * CFG.outWidth && sub.pos.y <= insideTop(c, x, z) + CFG.outAbove;
+  const inside = P.d <= c.hw * CFG.outWidth && sub.pos.y <= insideTop(c, x, z) + (P.s < CFG.mouthLen ? CFG.mouthAbove : CFG.outAbove);
   if (inside) {
     S.out = 0;
     if (P.s > S.far) { if (P.s > S.far + 0.5) S.stall = 0; S.far = P.s; }

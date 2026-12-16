@@ -59,11 +59,16 @@ const RULES = {
   walrus: { test: ({ s, sh }) => decent(s, sh, count(s) >= 2 ? 0.07 : 0.22), hint: 'keep very still, and get close' },
   dugong: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'a mother keeps her calf close' },
   cuttlefish: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'two of a kind, in colourful conversation' },
+  nautilus: { test: ({ s, sh }) => night(sh) && (sh.depth ?? 99) <= 40 && decent(s, sh, 0.08), hint: 'it rises from the dark when the light is gone' },
+  blueringed: { test: ({ s, sh }) => !!s.flash && decent(s, sh, 0.05), hint: 'a warning, if you dare to provoke it' },
   whaleshark: { test: ({ s, sh, others }) => decent(s, sh, 0.1) && others.some((o) => o.id === 'trevally'), hint: 'it never travels alone' },
   sunfish: { test: ({ s, sh }) => decent(s, sh, 0.15) && ((sh.depth ?? 99) <= 4 || (sh.biomes?.reef || 0) + (sh.biomes?.bigreef || 0) >= 0.3), hint: 'it likes to sunbathe, and to be cleaned' },
   pearloyster: { test: ({ s, sh }) => !!(s.open && s.pearl) && decent(s, sh, 0.08) && (sh.blur ?? 0) <= 0.15, hint: 'it keeps a treasure, and shows it only to the patient' },
   giantclam: { test: ({ s, sh }) => (s.dist ?? 99) <= 3 && decent(s, sh, 0.2), hint: 'get close, but gently' },
   oyster: { test: ({ s, sh }) => count(s) >= Math.max(10, (s.bank || 12) * 0.9) && decent(s, sh, 0.02), hint: 'there is strength in numbers' },
+  lightfoot: { test: ({ s, sh }) => count(s) >= 4 && decent(s, sh, 0.04), hint: 'they gather where the waves wash the rocks' },
+  spidercrab: { test: ({ s, sh }) => !!s.display && decent(s, sh, 0.15), hint: 'it stands tall for those who stay calm' },
+  hermitcrab: { test: ({ s, sh }) => count(s) >= 2 && !!s.out && decent(s, sh, 0.05), hint: 'a quiet street of tiny homes' },
   hardclam: { test: ({ s, sh }) => !!s.open && decent(s, sh, 0.06), hint: 'it only comes out when it feels safe' },
 };
 const CLASS_RULES = {

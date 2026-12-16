@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { FISH, registerSpecies, spawnMul } from '../species.js';
+import { FISH, registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { fishGeometry } from '../models/fish.js';
 import { registerSheets } from '../bestiary-data.js';
 import { WHALESHARK_SHEETS } from '../data/whaleshark-sheets.js';
@@ -190,7 +190,7 @@ class Entourage {
     const order = [mouth[0], ...[...mouth.slice(1), ...rest].sort(() => Math.random() - 0.5)];   // always at least one rider in front of the mouth
     const sy = Math.sin(shark.yaw), cy = Math.cos(shark.yaw);
     for (let i = 0; i < n; i++) {
-      this.slot[i] = order[i]; this.PH[i] = R(0, TAU); this.SZ[i] = R(0.5, 0.8);
+      this.slot[i] = order[i]; this.PH[i] = R(0, TAU); this.SZ[i] = R(0.5, 0.8) * sizeMul(TREVALLY);
       this.target(shark, i, 0, _v); this.P.set([_v.x, _v.y, _v.z], i * 3); this.D.set([sy, 0, cy], i * 3);
       c.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.85, 1.1)); this.mesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
@@ -233,7 +233,7 @@ class Encounter {
   /** place the animal at `spot` ({ x, z, g }) heading roughly past the sub, with `n` riders */
   spawn(spot, sub, ctx, n) {
     const sp = this.sp, f = ctx.field, s = this.shark;
-    s.len = R(sp.len[0], sp.len[1]); s.mesh.scale.setScalar(s.len);
+    s.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); s.mesh.scale.setScalar(s.len);
     this.state = 'cruise'; this.t = R(0, 50); this.st = R(40, 90); this.fear = 0; this.wp = null; this.wpT = 0; this.safe = { x: spot.x, z: spot.z };
     this.cr = R(sp.cruise[0], sp.cruise[1]); this.depth = R(4, 11); this.sway = R(0, TAU);
     const toSub = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z);

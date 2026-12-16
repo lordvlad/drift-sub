@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeCreatureMaterial } from '../materials.js';
 import { alarm } from '../fauna.js';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { SUNFISH_SHEETS } from '../data/sunfish-sheets.js';
 import { sunfishGeometry } from '../models/sunfish.js';
@@ -126,7 +126,7 @@ class Sunfish {
   place(wob = 0) { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw + 0.03 * wob, this.roll + 0.025 * wob); }
   /** Put the animal at `spot` ({ x, z, g }), heading roughly towards the sub, in state `st` (cruise | bask | clean). */
   spawn(spot, sub, field, st = null) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     this.cr = R(sp.cruise[0], sp.cruise[1]); this.dep = R(7, 28); this.dir = Math.random() < 0.5 ? 1 : -1; this.curious = Math.random() < 0.8;
     this.t = R(0, 50); this.cool = R(0, 20); this.idle = R(25, 80); this.wp = null; this.wpT = 0; this.fs = 0; this.reef = null; this.phi = R(0, TAU); this.ph = R(0, TAU);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = this.cr * 0.8;

@@ -22,12 +22,13 @@ const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 /** Terrain character per submarine kind. bias: mean depth shift (m, negative = deeper). reach: deepest seabed worth placing sub-oriented places on.
- *  runExtra: extra per-cell chance (on top of the canyon rate) of a run-canyon-only site, for profiles whose diveable band holds too few run canyons. */
+ *  runExtra: extra per-cell chance (on top of the canyon rate) of a run-canyon-only site. About 1 canyon in 4 is a run canyon anyway, but that left a Lemon start with a run canyon
+ *  (the canyon run mini game) more than 2 km away; the values give every profile roughly one within 800 m of a typical start (the shallow profiles are limited by their thin diveable band). */
 export const PROFILES = {
-  lemon:     { id: 0, name: 'lemon',     bias: 0,   amp: 1,    detail: 1,    shelf: 0, rock: 0,     reef: 0.02,  reach: 58 },
-  manta:     { id: 1, name: 'manta',     bias: 3,   amp: 1.1,  detail: 1.25, shelf: 0, rock: 0.08,  reef: 0.0,   reach: 44 },
-  barracuda: { id: 2, name: 'barracuda', bias: -6,  amp: 0.8,  detail: 0.3,  shelf: 1, rock: -0.12, reef: -0.05, reach: 44, runExtra: 0.35 },
-  squid:     { id: 3, name: 'squid',     bias: -20, amp: 1.1,  detail: 1,    shelf: 0, rock: 0.1,   reef: -0.03, reach: 92 },
+  lemon:     { id: 0, name: 'lemon',     bias: 0,   amp: 1,    detail: 1,    shelf: 0, rock: 0,     reef: 0.02,  reach: 58, runExtra: 0.1 },
+  manta:     { id: 1, name: 'manta',     bias: 3,   amp: 1.1,  detail: 1.25, shelf: 0, rock: 0.08,  reef: 0.0,   reach: 44, runExtra: 0.6 },
+  barracuda: { id: 2, name: 'barracuda', bias: -6,  amp: 0.8,  detail: 0.3,  shelf: 1, rock: -0.12, reef: -0.05, reach: 44, runExtra: 0.9 },
+  squid:     { id: 3, name: 'squid',     bias: -20, amp: 1.1,  detail: 1,    shelf: 0, rock: 0.1,   reef: -0.03, reach: 92, runExtra: 0.03 },
 };
 export const PROFILE_IDS = Object.keys(PROFILES);
 
@@ -139,6 +140,7 @@ export function createBiomes(seed, base) {
   // A run canyon floor (base depth + canyon depth) may reach P.reach + CT_FLOOR metres; sites tried per cell. The shallow profiles (manta, barracuda:
   // reach < 50) get a thinner diveable band, so they accept a shallower canyon (9 m), shallower sites / contours and a stricter ridge limit.
   const CT_FLOOR = 0, CT_TRIES = 6;
+  const CT_RUN_SITES = 24, CT_RUN_TRIES = 12;   // run-only rolls (PROFILES.runExtra) search harder: a thin diveable band hides most sites from the default 8 samples
   const ctMinDepth = () => P.reach < 50 ? 9 : 12;      // never shallower than this
   const ctSiteMin = () => P.reach < 50 ? 16 : 24;      // base depth of a run canyon site
   const ctWalkMin = () => P.reach < 50 ? 14 : 18;      // surface clearance along the walk
@@ -316,11 +318,12 @@ export function createBiomes(seed, base) {
       const run = runOnly || mulberry32(hash2(ix * 13 + 3, iz * 29 + 11, seed ^ 0xca17)) () < 0.25 * RUN_K;
       const runRng = run ? mulberry32(hash2(ix * 13 + 5, iz * 29 + 7, seed ^ 0xca18)) : null;
       const runScore = (x, z) => { const d = depthAt(x, z); return d < ctSiteMin() || d > P.reach + CT_FLOOR - ctMinDepth() ? -1 : 0.3 + base.rock(x, z) + (d < P.reach ? 0.3 : 0); };
-      let rs = run ? site(runRng, ix, iz, runScore) : null;
+      const sites = runOnly ? CT_RUN_SITES : 8, tries = runOnly ? CT_RUN_TRIES : CT_TRIES;
+      let rs = run ? site(runRng, ix, iz, runScore, sites) : null;
       if (!s && !rs) return null;
       if (rs) {
         const L = 380 + runRng() * 120, ang = runRng() * 6.283;
-        for (let att = 0; rs && att < CT_TRIES; att++, rs = site(runRng, ix, iz, runScore)) {
+        for (let att = 0; rs && att < tries; att++, rs = site(runRng, ix, iz, runScore, sites)) {
           const line = contourLine(runRng, rs[0], rs[1], ang + att * 1.7, L * 0.5);
           if (line) {
             const hw = P.id === 1 ? 5 + runRng() * 3.5 : 6.5 + runRng() * 4.5;

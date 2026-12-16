@@ -14,3 +14,6 @@ import './cuttlefish.js';
 import './whaleshark.js';
 import './sunfish.js';
 import './shellfish.js';
+import './crabs.js';
+import './clades.js';   // animal groups of the Fauna tab and the hint shop of locked pages
+import './cephalopods.js';

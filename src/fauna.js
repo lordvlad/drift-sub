@@ -9,7 +9,7 @@ import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
 import { enableBend, enableHead, bendInstance, resetBend, arcBend } from './bend.js';
 import { bus } from './bus.js';
-import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
+import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, sizeMul, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -123,6 +123,7 @@ class Swarm {
     const sg = this.geos && this.geos.get(sp.shape); if (sg && this.mesh.geometry !== sg) this.mesh.geometry = sg;
     this.mat.emissive.set(sp.glow ? sp.colors[0] : 0x000000).multiplyScalar(sp.glow ? 0.45 : 0);
     this.size = (this.n > 100 ? 0.75 : 1) * R(sp.size[0], sp.size[1]);
+    const szK = sizeMul(sp);   // debug size multiplier: scales every member (photo length, hit and frame estimates read SZ)
     this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.6) * (0.6 + this.size), 2, 13);
     this.speed = this.type === 'open' ? R(1.8, 4.2) * (0.7 + this.size) : R(0.3, 0.9);
     this.alt = this.type === 'open' ? R(4, 38) : R(1.5, 6);
@@ -136,7 +137,7 @@ class Swarm {
       let x, y, z; do { x = R(-1, 1); y = R(-1, 1); z = R(-1, 1); } while (x * x + y * y + z * z > 1);
       this.O[j] = x; this.O[j + 1] = y; this.O[j + 2] = z;
       this.W[i] = R(0.25, 0.8) * (Math.random() < 0.5 ? -1 : 1);
-      this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.8, 1.2);
+      this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.8, 1.2) * szK;
       if (rainbow) c.setHSL(Math.random(), 0.8, 0.55); else c.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.85, 1.1));
       this.mesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
@@ -297,7 +298,7 @@ class Shark extends Big {
     const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
     const sp = this.sp = pick(SHARKS, -g - 4);
     this.mesh.geometry = this.geos[sp.id] || this.mesh.geometry;
-    this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     bodyTint(sp, this.mat.color, 0.15);
     this.speed = R(2.6, 4); this.curious = Math.random() < 0.5; this.cur = this.curious ? R(25, 50) : 0; this.t = Math.random() * 50;
     this.pos.set(px, this.bandY(g + R(5, 22), g, 4), pz);
@@ -352,7 +353,7 @@ class Whale extends Big {
     const g0 = field.heightAt(this.pos.x, this.pos.z);
     const sp = this.sp = pick(WHALES, -g0 - 12);
     this.mesh.geometry = this.calfMesh.geometry = this.geos[sp.id] || this.mesh.geometry;
-    this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     bodyTint(sp, this.mat.color, 0.1); this.calfMesh.material.color.copy(this.mat.color).multiplyScalar(1.05);
     this.speed = R(2.4, 3.2); this.t = Math.random() * 50;
     // aim to pass 25-45 units from the sub
@@ -415,7 +416,7 @@ class Cruiser extends Big {
     const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
     const sp = pick(this.list, -g - o.margin);
     if (-g < sp.min + o.margin) { this.timer = R(6, 14); return; } // too shallow here, try again later
-    this.sp = sp; this.len = R(sp.len[0], sp.len[1]); this.mesh.scale.setScalar(this.len);
+    this.sp = sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     bodyTint(sp, this.mat.color, o.exotic);
     this.speed = R(o.speed[0], o.speed[1]); this.t = Math.random() * 50;
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g, o.margin), pz);
@@ -471,7 +472,7 @@ class Pod {
     const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
     const sp = pick(this.list, -g - 3);
     if (-g < sp.min + 3) { this.timer = R(6, 14); return; }
-    this.sp = sp; this.len = R(sp.len[0], sp.len[1]); const pod = o.pod || sp.pod; this.n = Math.min(this.max, Math.floor(R(pod[0], pod[1] + 1)));
+    this.sp = sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); const pod = o.pod || sp.pod; this.n = Math.min(this.max, Math.floor(R(pod[0], pod[1] + 1)));
     this.speed = R(o.speed[0], o.speed[1]); this.t = Math.random() * 50;
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g), pz);
     // head across the sub's path, passing at 20-50 m

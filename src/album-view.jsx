@@ -4,7 +4,7 @@
  * Tabs and viewer buttons that features contribute (the Gallery) come through the controller's registries (addTab / addViewAction).
  * Object URLs of the pictures live in useBlobUrl and are revoked when a picture changes or the album closes (unmount).
  */
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { t, locale } from './i18n.js';
 import { addStyle } from './ui.js';
 import { IconButton, useBus, useRegistry, mount, unmount } from './ui/index.js';
@@ -12,7 +12,8 @@ import { ExtensionTile } from './extension-tile.jsx';
 
 addStyle(`body.kbhint #album #albumTabs [data-key]::after{top:auto;bottom:1px;transform:translate(-50%,0);font-size:10px;line-height:1.2;padding:0 5px}
 body.kbhint #albumTabs button{position:relative}
-#viewBar .ib:disabled{opacity:.3;cursor:default}`);
+#viewBar .ib:disabled{opacity:.3;cursor:default}
+#viewMain{touch-action:pan-y}`);
 
 const fmt = (n) => n.toLocaleString(locale());
 
@@ -55,16 +56,23 @@ function Snapshots({ ui }) {
   );
 }
 
-/** single-picture viewer over the album: prev / caption / next on the first row, the actions (features' buttons first, then sell, share, download, delete) on their own row */
+/** single-picture viewer over the album: newer / caption / older on the first row, the actions (features' buttons first, then sell, share, download, delete) on their own row.
+ *  Direction as in Google Photos: the grid is newest first, so Right arrow / swipe left / the right button go to the OLDER picture (cur + 1), Left / swipe right / the left button to the NEWER one. */
 function Viewer({ ui, rec }) {
-  const url = useBlobUrl(rec.full), actions = useRegistry(ui.viewActions);
+  const url = useBlobUrl(rec.full), actions = useRegistry(ui.viewActions), swipe = useRef(null);
+  const down = (e) => { if (e.pointerType === 'mouse') return; swipe.current = { id: e.pointerId, x: e.clientX, y: e.clientY }; };
+  const up = (e) => {
+    const s = swipe.current; swipe.current = null; if (!s || s.id !== e.pointerId) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.5 * Math.abs(dy)) ui.show(ui.cur + (dx < 0 ? 1 : -1));   // finger moves left: the picture to the right, i.e. the older one
+  };
   return (
     <div id="albumView">
-      <div id="viewMain"><img id="albumImg" alt={t('snapshot')} src={url} /></div>
+      <div id="viewMain" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { swipe.current = null; }}><img id="albumImg" alt={t('snapshot')} src={url} draggable={false} /></div>
       <div id="viewBar">
-        <IconButton id="viewPrev" icon="chevL" label="Older" keyHint="←" disabled={ui.cur >= ui.items.length - 1} onClick={() => ui.show(ui.cur + 1)} />
+        <IconButton id="viewPrev" icon="chevL" label="Newer" keyHint="←" disabled={ui.cur <= 0} onClick={() => ui.show(ui.cur - 1)} />
         <span id="albumCap">{ui.caption(rec)}</span>
-        <IconButton id="viewNext" icon="chevR" label="Newer" keyHint="→" disabled={ui.cur <= 0} onClick={() => ui.show(ui.cur - 1)} />
+        <IconButton id="viewNext" icon="chevR" label="Older" keyHint="→" disabled={ui.cur >= ui.items.length - 1} onClick={() => ui.show(ui.cur + 1)} />
         <span class="sp"></span>
         {actions.map((a) => <a.View key={a.id} rec={rec} />)}
         <IconButton id="viewSell" primary icon="coin" label="Sell this snapshot" onClick={() => ui.sell()} />

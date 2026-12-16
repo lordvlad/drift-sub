@@ -125,8 +125,8 @@ export class AlbumUI {
       if (e.code === 'Escape') { if (this.cur >= 0) this.closeViewer(); else if (!this._tab().back?.()) this.close(); }
       else if (e.code === 'PageDown' || e.code === 'PageUp') { const l = this.tabList(); this.setTab(l[(l.findIndex((x) => x.id === this.tab) + (e.code === 'PageUp' ? -1 : 1) + l.length) % l.length].id); gone(); }
       else if (!e.ctrlKey && !e.metaKey && !e.altKey && /^(?:Digit|Numpad)[1-9]$/.test(e.code) && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement ? document.activeElement.tagName : '')) { const x = this.tabList()[+e.code.slice(-1) - 1]; if (x) { this.setTab(x.id); gone(); } }
-      else if (this.cur >= 0 && e.code === 'ArrowLeft') this.show(this.cur + 1);
-      else if (this.cur >= 0 && e.code === 'ArrowRight') this.show(this.cur - 1);
+      else if (this.cur >= 0 && e.code === 'ArrowLeft') this.show(this.cur - 1);   // Google Photos: Left = newer picture
+      else if (this.cur >= 0 && e.code === 'ArrowRight') this.show(this.cur + 1);   // Right = older picture
     }, true);
   }
   get isOpen() { return !this.root.hidden; }

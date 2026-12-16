@@ -26,7 +26,7 @@ import { createRegistry } from '../ui/hooks.js';
 
 export const sections = createRegistry();
 
-
+// Locked pages sell hints for pearls (src/encyclopedia/hints.js), paid from enc.hooks.wallet.
 const LS = 'drift-enc-';
 const store = new Map();            // section id -> { entryId: record }
 const listeners = new Set();
@@ -35,7 +35,8 @@ const read = (id) => { let s = store.get(id); if (!s) { try { s = JSON.parse(loc
 const write = (id) => { try { localStorage.setItem(LS + id, JSON.stringify(store.get(id) || {})); return true; } catch { return false; } };
 
 let queue = Promise.resolve();      // unlocks are serialised: each one decodes a full-size JPEG
-const NO_TOAST = { toast: null };
+/** hooks the Encyclopedia sets: toast(text) shows a message, wallet is the pearl wallet the hint shop (hints.js) pays from */
+const NO_TOAST = { toast: null, wallet: null };
 
 /** crop a 4:3 window around the subject (NDC x,y; frac = its height as a fraction of the frame) out of the snapshot: the decoded canvas of a fresh shot (rec.src), else the stored JPEG Blob */
 async function crop(src, { x = 0, y = 0, frac = 0.3 } = {}) {

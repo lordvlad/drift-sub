@@ -460,7 +460,7 @@ async function finishSnapshot({ buf, w, h, meta, score, damage, t, zoom: shotZoo
   tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
   const [full0, thumb] = await Promise.all([blobOf(cv, 0.9), blobOf(tc, 0.8)]);
   // EXIF + XMP: the visible animals, the recognised reef life and the game's address travel with the file (download, share)
-  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), flora: score.shot.flora.map((f) => nameOf('flora', f.id, f.name)), url: siteUrl, created: new Date() });
+  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), flora: score.shot.flora.map((f) => nameOf('flora', f.id, f.name)), url: siteUrl, created: new Date(), pricing: score.breakdown });   // pricing: the whole price derivation, XMP only
   // Fauna pages: crop each animal out of the (possibly cracked) snapshot
   const fresh = bestiary.record(score.spots.filter((p) => p.frac >= 0.03).map(   // must be recognisable: >= 3% of frame height
     (p) => ({ id: p.id, frac: p.frac, crop: () => {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { registerSpecies, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul, spawnMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { DUGONG_SHEETS } from '../data/dugong-sheets.js';
 import { dugongGeometry } from '../models/dugong.js';
@@ -87,7 +87,7 @@ class DugongParty {
     const yaw = R(0, TAU);
     this.members.forEach((m, i) => {
       if (i >= this.n) { if (m.active) m.deactivate(); return; }
-      m.len = i ? R(SP.calf[0], SP.calf[1]) : R(SP.len[0], SP.len[1]); m.mesh.scale.setScalar(m.len);
+      m.len = (i ? R(SP.calf[0], SP.calf[1]) : R(SP.len[0], SP.len[1])) * sizeMul(SP); m.mesh.scale.setScalar(m.len);
       const x = spot.x + (i ? Math.cos(yaw) * 1.3 : 0), z = spot.z + (i ? -Math.sin(yaw) * 1.3 : 0), g = f.heightAt(x, z);
       m.pos.set(x, g + 0.4 * m.len + 0.2, z);
       m.yaw = yaw + R(-0.2, 0.2); m.pitch = -0.5; m.roll = 0; m.yawRate = 0; m.v = 0.2; m.fs = 0; m.trick = null; m.phi = R(0, TAU);

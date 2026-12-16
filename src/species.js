@@ -42,8 +42,8 @@ let densityK = 1, forceRare = false, offN = 0;
 const groupK = Object.create(null), speciesK = Object.create(null);
 const SPAWN_GROUPS = [
   ['pods', 'Pods (dolphins, orcas, narwhals, belugas)'], ['big', 'Big animals (sharks, whales, mantas, giant squid)'], ['schools', 'Fish schools and squid (share of the pool that is out)'],
-  ['pelagic', 'Pelagic animals'], ['deep', 'Deep sea animals'], ['jellies', 'Jellyfish blooms'], ['pinnipeds', 'Pinnipeds (seals, sea lions, walrus)'], ['shellfish', 'Oysters and clams'],
-  ['cuttlefish', 'Cuttlefish'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'],
+  ['pelagic', 'Pelagic animals'], ['deep', 'Deep sea animals'], ['jellies', 'Jellyfish blooms'], ['pinnipeds', 'Pinnipeds (seals, sea lions, walrus)'], ['shellfish', 'Oysters and clams'], ['crabs', 'Crabs (rock, spider, hermit)'],
+  ['cuttlefish', 'Cuttlefish'], ['cephalopods', 'Nautilus and blue-ringed octopus'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'],
 ];
 for (const [g] of SPAWN_GROUPS) groupK[g] = 1;
 registerSetting({ id: 'spawn.density', group: 'Spawning', label: 'Animal density, global spawn rate (x)', type: 'number', min: 0, max: 4, step: 0.05, value: 1, apply: (v) => { densityK = v; } });
@@ -60,12 +60,21 @@ export const schoolsShare = () => Math.min(1, densityK * groupK.schools);
 /** true when every species of a pool is switched off */
 export function allOff(list) { for (let i = 0; i < list.length; i++) if (speciesMul(list[i]) !== 0) return false; return true; }
 
+// ---- size controls (debug menu): global size x per-species size, exactly 1 by default (x * 1 is bit-identical) ----
+let sizeK = 1;
+const sizeSK = Object.create(null);
+/** body size multiplier of a species (setting size.global times size.<id>); apply it where an individual's length / scale is rolled, so hit radii, shy distances and photo lengths follow */
+export function sizeMul(sp) { const m = sizeSK[sp.id]; return sizeK * (m === undefined ? 1 : m); }
+registerSetting({ id: 'size.global', group: 'Species', label: 'Animal size, global multiplier (x, new animals)', type: 'number', min: 0.25, max: 4, step: 0.05, value: 1, apply: (v) => { sizeK = v; } });
+
 /** one 'species.<id>' spawn weight setting per bestiary entry; call once after every group has registered its species */
 export function registerSpeciesSettings() {
   for (const sp of BESTIARY) {
     const id = sp.id;
     registerSetting({ id: 'species.' + id, group: 'Species', label: sp.name + ' spawn weight (x, 0 = off)', type: 'number', min: 0, max: 10, step: 0.1, value: 1, toggle: true,
       apply: (v) => { speciesK[id] = v; offN = 0; for (const k in speciesK) if (speciesK[k] === 0) offN++; } });
+    registerSetting({ id: 'size.' + id, group: 'Species', label: sp.name + ' size (x, new animals)', type: 'number', min: 0.25, max: 4, step: 0.05, value: 1,
+      apply: (v) => { sizeSK[id] = v; } });
   }
 }
 
