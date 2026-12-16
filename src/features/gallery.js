@@ -118,7 +118,7 @@ export const gallery = { pin, unpin, tick, payout, quality, shotQuality, get pin
 export default {
   name: 'gallery',
   init(g) {
-    game = g; g.gallery = gallery; window.__gallery = gallery; dbReady = openDb();
+    game = g; g.gallery = gallery; g.album.saleLocked = (r) => !!pinOf(r);   // pinned pictures are not for sale window.__gallery = gallery; dbReady = openDb();
     addStyle(`.gl-head{display:flex;justify-content:space-between;align-items:baseline;margin:6px 0 12px}.gl-head b{color:#ffd21f;font-weight:500}
 .gl-wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:18px;padding:16px;border-radius:16px;background:radial-gradient(120% 100% at 50% 0,#12384e,#082234)}
 .gl-frame{margin:0;position:relative;background:#e9e1cf;padding:9px 9px 6px;border-radius:3px;box-shadow:0 6px 18px #0009,inset 0 0 0 3px #7a5a34}

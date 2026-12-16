@@ -75,7 +75,9 @@ function Viewer({ ui, rec }) {
         <IconButton id="viewNext" icon="chevR" label="Older" keyHint="→" disabled={ui.cur >= ui.items.length - 1} onClick={() => ui.show(ui.cur + 1)} />
         <span class="sp"></span>
         {actions.map((a) => <a.View key={a.id} rec={rec} />)}
-        <IconButton id="viewSell" primary icon="coin" label="Sell this snapshot" onClick={() => ui.sell()} />
+        {ui.saleLocked && ui.saleLocked(rec)
+          ? <IconButton id="viewSell" primary icon="coin" label="Pinned to the gallery: unpin it to sell" disabled onClick={() => {}} />
+          : <IconButton id="viewSell" primary icon="coin" label="Sell this snapshot" onClick={() => ui.sell()} />}
         <IconButton id="viewShare" icon="share" label="Share" onClick={() => ui.share(rec)} />
         <IconButton id="viewDl" icon="download" label="Download" onClick={() => ui.download(rec)} />
         <IconButton id="viewDel" icon="trash" label="Delete" onClick={() => ui.del()} />
@@ -86,7 +88,7 @@ function Viewer({ ui, rec }) {
 }
 
 export function Album({ ui }) {
-  useBus(['album', 'wallet']); useRegistry(ui.tabReg);
+  useBus(['album', 'wallet', 'gallery']); useRegistry(ui.tabReg);
   const tabs = ui.tabList(), tab = tabs.find((x) => x.id === ui.tab) || tabs[0], rec = ui.cur >= 0 ? ui.items[ui.cur] : null;
   return (
     <>

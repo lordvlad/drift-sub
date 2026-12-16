@@ -141,6 +141,7 @@ registerStrings('de', {
   'Link copied to the clipboard': 'Link in die Zwischenablage kopiert',
   'Delete': 'Löschen',
   'Sell this snapshot': 'Diesen Schnappschuss verkaufen',
+  'Pinned to the gallery: unpin it to sell': 'An die Galerie geheftet: erst lösen, um zu verkaufen',
 
   // ---- donate card ----
   'Thank you for diving': 'Danke fürs Tauchen',

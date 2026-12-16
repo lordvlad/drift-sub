@@ -182,7 +182,7 @@ export class AlbumUI {
   }
   download(rec) { download(rec); }
   async sell() {
-    const rec = this.items[this.cur]; if (!rec) return;
+    const rec = this.items[this.cur]; if (!rec || (this.saleLocked && this.saleLocked(rec))) return;   // a picture pinned to the gallery cannot be sold
     const price = this.wallet.price(rec), bonus = this.commissionBonus ? this.commissionBonus(rec, price) : 0, v = price + bonus;   // bonus: commission payment, a fraction of this snapshot's price (set by src/features/commissions.js)
     this.wallet.add(v); this.wallet.markSold(rec.key); await this.store.remove(rec.id);
     const next = Math.min(this.cur, this.items.length - 2);
