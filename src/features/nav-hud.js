@@ -1,8 +1,8 @@
 /**
  * Navigation HUD (the Navigation shop item, fleet.js `nav`; the model is src/nav.js). Nothing shows until it is owned. One round button at the top left (N)
  * switches all overlays (nav.js overlayOn / setOverlay, persisted); each overlay is hidden on the title screen, while a panel is open and in the camera view.
- *   - compass ribbon, top centre under the message line: heading from the active sub's forward vector, ticks every 5 deg, diamonds for the target (gold)
- *     and the beacons (cyan) that slide along it, pinned to the edge when off the ribbon. Drops down a line per extra message and below the hydrophone arc.
+ *   - compass ribbon, bottom edge of the screen (no frame: only ticks, letters and markers): heading from the active sub's forward vector, ticks every 5 deg, diamonds for the target (gold)
+ *     and the beacons (cyan) that slide along it, pinned to the edge when off the ribbon.
  *   - round minimap, top left under the button: discovered cells of game.seamap (colour by kind and depth), landmarks, beacons, target, the track of the last
  *     ten minutes (nav.js trackAt), a sub arrow. The canvas is redrawn at 4 Hz north-up and only turned by CSS in heading-up mode (smooth, no redraw). Tap opens
  *     the map panel (game.openMap, Full map owned), the small corner control or a long press switches north-up / heading-up. Location chip under it (lat / lon).
@@ -34,13 +34,13 @@ registerIcons({
 const $ = (id) => document.getElementById(id);
 const PANEL = '.fpanel:not([hidden]), #donate:not([hidden])';
 const TAU = Math.PI * 2, PICK_RANGE = 60, CHIP_SHOW = 6, CHIP_NEAR = 150, MAP_HZ = 0.25, TRACK_MS = 6e5, MAX_WP = MAX + 1;
-const RIB_H = 58, RIB_SPAN = 110, GOLD = '#ffd21f', CYAN = '#7fdcff';
+const RIB_H = 40, RIB_SPAN = 110, GOLD = '#ffd21f', CYAN = '#7fdcff';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 let G, own = false, mapOwn = false, vis = false, started = false, panelUp = false, dpr = 1, slowT = 0;
 let root, btn, bcn, ribWrap, ribCv, rc, ribW = 360, mapBox, mapBtn, mapCv, mc, mapS = 140, arrow, modeBtn, posEl, chip, chipArr, chipName, chipPos, chipLine, world, markers = [];
 let headingUp = true, hd = 0, lastRibHd = -999, ribT = 0, mapT = 0, uiT = 0, lastRot = -999, chipT = 0, lastChipRot = -999;
-let posX = 1e9, posZ = 1e9, fontFam = 'sans-serif', lms = [], lmT = 0, ribOff = -1;
+let posX = 1e9, posZ = 1e9, fontFam = 'sans-serif', lms = [], lmT = 0;
 try { headingUp = localStorage.getItem('drift-nav-up') !== '0'; } catch {}
 
 // ---- waypoints: the target first, then the beacons (rebuilt on nav events; distances are refreshed every frame without allocating) ----
@@ -71,26 +71,25 @@ const used = new Float32Array(2 * (MAX_WP + 1));
 function drawRibbon() {
   const c = rc, W = ribW, mid = W / 2, ppd = W / RIB_SPAN;
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, RIB_H);
-  pill(c, 0.5, 10, W - 1, 24); c.fillStyle = 'rgba(8,38,56,.5)'; c.fill(); c.lineWidth = 1; c.strokeStyle = 'rgba(159,227,255,.3)'; c.stroke();
-  c.save(); pill(c, 0.5, 10, W - 1, 24); c.clip();
+  // no frame, no fill: only ticks, letters and markers on the bottom edge of the screen (a soft shadow keeps them readable over bright water)
+  c.shadowColor = 'rgba(2,14,22,.7)'; c.shadowBlur = 3; c.shadowOffsetY = 0;
   const half = mid / ppd + 5, first = Math.ceil((hd - half) / 5) * 5;
-  c.beginPath(); c.strokeStyle = 'rgba(223,246,255,.75)'; c.lineWidth = 1.2;
-  for (let d = first; d <= hd + half; d += 5) { const x = mid + (d - hd) * ppd, major = ((d % 15) + 15) % 15 === 0; c.moveTo(x, major ? 26 : 29.5); c.lineTo(x, 34); }
+  c.beginPath(); c.strokeStyle = 'rgba(223,246,255,.85)'; c.lineWidth = 1.3;
+  for (let d = first; d <= hd + half; d += 5) { const x = mid + (d - hd) * ppd, major = ((d % 15) + 15) % 15 === 0; c.moveTo(x, major ? 28 : 33); c.lineTo(x, 40); }
   c.stroke();
   c.font = '600 11px ' + fontFam; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#eaf8ff';
-  for (let d = Math.ceil((hd - half) / 45) * 45; d <= hd + half; d += 45) c.fillText(cardTxt[(((d / 45) % 8) + 8) % 8], mid + (d - hd) * ppd, 19.5);
-  c.restore();
-  c.fillStyle = '#eaf8ff'; c.beginPath(); c.moveTo(mid - 5, 1); c.lineTo(mid + 5, 1); c.lineTo(mid, 9); c.closePath(); c.fill();   // caret
-  c.font = '600 12px ' + fontFam; c.fillStyle = '#eaf8ff'; c.fillText(hdgTxt[Math.round(hd) % 360], mid, 46);
+  for (let d = Math.ceil((hd - half) / 45) * 45; d <= hd + half; d += 45) { const x = mid + (d - hd) * ppd; if (Math.abs(x - mid) > 14) c.fillText(cardTxt[(((d / 45) % 8) + 8) % 8], x, 19.5); }
+  c.strokeStyle = '#eaf8ff'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(mid, 21); c.lineTo(mid, 40); c.stroke();   // the heading mark: one tall tick
+  c.font = '600 12px ' + fontFam; c.fillStyle = '#eaf8ff'; c.fillText(hdgTxt[Math.round(hd) % 360], mid, 7);
   // waypoints: beacons within 1.5 km and the target; the label row skips what would sit on the heading number or another label
   let nu = 0; c.font = '11px ' + fontFam;
   for (let i = 0; i < wpN; i++) {
     const w = wps[i]; if (!w.tg && w.d > 1500) continue;
     const rel = angleDiff(hd, w.brg), x = mid + rel * ppd, on = Math.abs(rel) * ppd < mid - 9, col = w.tg ? GOLD : CYAN;
-    if (on) diamond(c, x, 22, w.tg ? 6.5 : 5, col, 1);
+    if (on) diamond(c, x, 21, w.tg ? 6.5 : 5, col, 1);
     else {
-      const px = rel > 0 ? W - 10 : 10; diamond(c, px, 22, w.tg ? 6.5 : 4, col, w.tg ? 0.95 : 0.55);
-      if (w.tg) { c.fillStyle = col; c.beginPath(); c.moveTo(rel > 0 ? W - 1.5 : 1.5, 22); c.lineTo(rel > 0 ? W - 5.5 : 5.5, 18); c.lineTo(rel > 0 ? W - 5.5 : 5.5, 26); c.closePath(); c.fill(); }
+      const px = rel > 0 ? W - 10 : 10; diamond(c, px, 21, w.tg ? 6.5 : 4, col, w.tg ? 0.95 : 0.55);
+      if (w.tg) { c.fillStyle = col; c.beginPath(); c.moveTo(rel > 0 ? W - 1.5 : 1.5, 21); c.lineTo(rel > 0 ? W - 5.5 : 5.5, 17); c.lineTo(rel > 0 ? W - 5.5 : 5.5, 25); c.closePath(); c.fill(); }
     }
     if (!w.tg && !on) continue;
     const tw = c.measureText(w.text).width, lx = clamp(on ? x : (rel > 0 ? W - 10 - tw / 2 : 10 + tw / 2), tw / 2 + 2, W - tw / 2 - 2), a = lx - tw / 2, b = lx + tw / 2;
@@ -98,7 +97,7 @@ function drawRibbon() {
     let hit = false; for (let u = 0; u < nu; u++) if (a < used[u * 2 + 1] + 6 && b > used[u * 2]) { hit = true; break; }
     if (hit) continue;
     used[nu * 2] = a; used[nu * 2 + 1] = b; nu++;
-    c.fillStyle = col; c.globalAlpha = w.tg ? 1 : 0.8; c.textAlign = 'center'; c.fillText(w.text, lx, 47); c.globalAlpha = 1;
+    c.fillStyle = col; c.globalAlpha = w.tg ? 1 : 0.8; c.textAlign = 'center'; c.fillText(w.text, lx, 7); c.globalAlpha = 1;
   }
 }
 
@@ -185,7 +184,7 @@ function pickUp() {
 const typing = () => /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
 const panelOpen = () => G.album.isOpen || G.encyclopedia.isOpen || !!document.querySelector(PANEL);
 
-/** slow checks (5 Hz): ownership, panels, title screen, message stack and hydrophone offset of the ribbon */
+/** slow checks (5 Hz): ownership, panels, title screen */
 function slow() {
   const o = G.fleet.has('nav'), m = G.fleet.has('map');
   if (o !== own) { own = o; btn.hidden = bcn.hidden = !own; if (own) { btnIcon(); rebuild(); } }
@@ -193,10 +192,6 @@ function slow() {
   started = $('intro').classList.contains('gone'); panelUp = panelOpen();
   const v = own && overlayOn() && started && !panelUp;
   if (v !== vis) { vis = v; root.hidden = !v; document.body.classList.toggle('navrib', v); if (v) { sizeCanvases(); mapT = 1; lastRibHd = -999; chipT = CHIP_SHOW; } }
-  if (!vis) return;
-  let live = 0; for (const m2 of $('msgs').children) if (!m2.classList.contains('out')) live++;
-  const hy = !!(G.equipment && G.equipment.hydro.on), off = (hy ? 62 : 0) + Math.max(0, live - 1) * 24;
-  if (off !== ribOff) { ribOff = off; ribWrap.style.transform = off ? 'translateY(' + off + 'px)' : ''; }
 }
 
 // ---- target chip, position chip, world markers ----
@@ -246,7 +241,8 @@ body.kbhint #navBtn[data-key]::after{top:auto;bottom:-4px;transform:translate(-5
 body.vf #navBtn,body.vf #navHud{display:none!important}
 #dock .dl,#dock .dr{gap:8px}
 #navHud{--nm:140px;position:fixed;inset:0;z-index:4;pointer-events:none;color:#dff6ff;font-variant-numeric:tabular-nums}#navHud[hidden]{display:none}
-#navRibWrap{position:absolute;left:0;right:0;top:calc(94px + var(--sat,0px));display:flex;justify-content:center;transition:transform .5s ease}#navRibWrap canvas{display:block}
+#navRibWrap{position:absolute;left:0;right:0;bottom:var(--sab,0px);display:flex;justify-content:center}#navRibWrap canvas{display:block}
+body.navrib #dock{bottom:calc(max(24px,env(safe-area-inset-bottom)) + 14px)}
 #navMapBox{position:absolute;left:calc(12px + var(--sal,0px));top:calc(62px + var(--sat,0px));width:var(--nm);height:var(--nm)}
 #navMap{position:absolute;inset:0;width:100%;height:100%;padding:0;border-radius:50%;overflow:hidden;border:1.5px solid #9fe3ff55;background:radial-gradient(circle,#0c3447cc,#04141fe6);pointer-events:auto;cursor:default;display:block;-webkit-tap-highlight-color:transparent}
 #navMap.open{cursor:pointer}#navMap canvas{display:block;width:100%;height:100%;will-change:transform}
@@ -254,7 +250,7 @@ body.vf #navBtn,body.vf #navHud{display:none!important}
 #navMapMode{position:absolute;right:-4px;bottom:-4px;width:30px!important;height:30px!important;pointer-events:auto;color:#dff6ff;background:#0b2f44cc;border:1px solid #9fe3ff55;cursor:pointer;font:inherit}
 #navMapMode::before{content:'';position:absolute;inset:-8px}#navMapMode svg{width:16px;height:16px}
 #navPos{position:absolute;left:calc(12px + var(--sal,0px));top:calc(62px + var(--nm) + 8px + var(--sat,0px));width:var(--nm);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:4px 8px;border-radius:14px;background:#0b2f4455;border:1px solid #9fe3ff2a;font-size:12px;line-height:1.35;letter-spacing:.02em;text-shadow:0 1px 4px #0008;white-space:nowrap}
-#navChip{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 88px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:999px;background:#0b2f44aa;border:1px solid #9fe3ff44;backdrop-filter:blur(6px);max-width:min(400px,calc(100vw - 24px));box-sizing:border-box;opacity:0;transition:opacity .9s ease;pointer-events:none;text-shadow:0 1px 4px #0008}
+#navChip{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 102px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:999px;background:#0b2f44aa;border:1px solid #9fe3ff44;backdrop-filter:blur(6px);max-width:min(400px,calc(100vw - 24px));box-sizing:border-box;opacity:0;transition:opacity .9s ease;pointer-events:none;text-shadow:0 1px 4px #0008}
 #navChip.on{opacity:1;pointer-events:auto;transition-duration:.3s}
 #navChipArr{flex:none;width:28px;height:28px;fill:${GOLD};stroke:#04141f;stroke-width:1.2;stroke-linejoin:round}
 #navChip .nm{min-width:0;display:flex;flex-direction:column;gap:1px;font-size:12px;line-height:1.3}#navChip .l1{display:flex;gap:8px;align-items:baseline;min-width:0}
@@ -265,8 +261,7 @@ body.vf #navBtn,body.vf #navHud{display:none!important}
 .nw::before{content:'';position:absolute;left:-6px;top:-6px;width:12px;height:12px;box-sizing:border-box;border:2px solid ${CYAN};background:#04141f66;transform:rotate(45deg)}
 .nw.tg::before{border-color:${GOLD};background:#ffd21f55;left:-7px;top:-7px;width:14px;height:14px}
 .nw span{position:absolute;bottom:14px;left:0;transform:translateX(-50%);white-space:nowrap;font-size:12px;letter-spacing:.03em;color:${CYAN};text-shadow:0 1px 3px #000c,0 0 8px #0009}.nw.tg span{color:${GOLD};font-size:13px}
-body.navrib #sonarView{top:176px}
-@media (max-width:520px){#navHud{--nm:104px}#navRibWrap{top:calc(216px + var(--sat,0px))}#navChip{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 184px)}body.lat #navChip{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 266px)}#navPos{font-size:11px}}
+@media (max-width:520px){#navHud{--nm:104px}#navChip{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 198px)}body.lat #navChip{bottom:calc(max(26px,env(safe-area-inset-bottom)) + 280px)}#navPos{font-size:11px}}
 @media (max-height:460px){#navHud{--nm:92px}#navMapBox{top:calc(58px + var(--sat,0px))}#navPos{top:calc(58px + var(--nm) + 6px + var(--sat,0px))}#navPos{font-size:10.5px;line-height:1.25;padding:2px 6px}#navChip{padding:4px 6px 4px 10px}}`);
 
 const feature = {
