@@ -2,7 +2,7 @@ import { registerStrings } from '../../i18n.js';
 
 registerStrings('de', {
   'Navigation': 'Navigation',
-  'A compass ribbon, a round minimap and your position as latitude and longitude. Includes 2 buoys to drop (B) and steer back to; the compass button (N) switches the overlays. Applies to all submarines.': 'Ein Kompassband, eine runde Minikarte und deine Position in Breiten- und Längengrad. Zwei Bojen sind dabei: Setze sie (B) und steuere sie wieder an. Mit dem Kompass-Knopf (N) schaltest du die Anzeigen an und aus. Gilt für alle U-Boote.',
+  'A round minimap at the top left with your position as latitude and longitude, and a bearing rail along the top (tap the minimap to show or hide it). Includes 2 buoys to drop (B) and steer back to. Applies to all submarines.': 'Eine runde Minikarte oben links mit deiner Position in Breiten- und Längengrad und ein Kompassbogen am oberen Rand (tippe auf die Minikarte, um ihn ein- oder auszublenden). Zwei Bojen sind dabei: Setze sie (B) und steuere sie wieder an. Gilt für alle U-Boote.',
   'Buoy extension I': 'Bojen-Erweiterung I',
   '+2 buoys (4 in total). Applies to all submarines.': '+2 Bojen (insgesamt 4). Gilt für alle U-Boote.',
   'Buoy extension II': 'Bojen-Erweiterung II',
@@ -10,11 +10,7 @@ registerStrings('de', {
   'Buoy extension III': 'Bojen-Erweiterung III',
   '+5 buoys (12 in total). Applies to all submarines.': '+5 Bojen (insgesamt 12). Gilt für alle U-Boote.',
   'Full map': 'Gesamtkarte',
-  'A chart of everything you have seen so far: terrain, depth and places (8). Pick a place or a buoy on it to set your course. Applies to all submarines.': 'Eine Karte von allem, was du bisher gesehen hast: Gelände, Tiefe und Orte (8). Tippe auf einen Ort oder eine Boje, um deinen Kurs zu setzen. Gilt für alle U-Boote.',
-  'Navigation: on (N)': 'Navigation: an (N)',
-  'Navigation: off (N)': 'Navigation: aus (N)',
-  'navigation on': 'Navigation an',
-  'navigation off': 'Navigation aus',
+  'A chart of everything you have seen so far: terrain, depth and places (8, or double tap the minimap). Pick a place or a buoy on it to set your course. Applies to all submarines.': 'Eine Karte von allem, was du bisher gesehen hast: Gelände, Tiefe und Orte (8 oder Doppeltippen auf die Minikarte). Tippe auf einen Ort oder eine Boje, um deinen Kurs zu setzen. Gilt für alle U-Boote.',
   'Drop a buoy (B), hold to pick one up': 'Boje setzen (B), gedrückt halten zum Einholen',
   'Buoy': 'Boje',
   'Position': 'Position',
@@ -27,7 +23,8 @@ registerStrings('de', {
   'Bearing': 'Peilung',
   'Clear target': 'Ziel löschen',
   'Minimap': 'Minikarte',
-  'Minimap: heading up (tap to switch)': 'Minikarte: Fahrtrichtung oben (Tippen zum Wechseln)',
-  'Minimap: north up (tap to switch)': 'Minikarte: Norden oben (Tippen zum Wechseln)',
+  'Tap: show or hide the bearing rail': 'Tippen: Kompassbogen ein- oder ausblenden',
+  'Double tap: Full map': 'Doppeltippen: Gesamtkarte',
+  'Hold and drag or press + and − to resize': 'Halten und ziehen oder + und − drücken: Größe ändern',
   'NE': 'NO', 'E': 'O', 'SE': 'SO',
 });

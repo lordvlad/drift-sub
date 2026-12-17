@@ -34,6 +34,7 @@ export default {
 #submarinePanel .fbar{align-items:baseline}#submarinePanel .fbar .ib{align-self:center}#submarinePanel h3.sgroup{margin:16px 0 6px;font-weight:500;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#9fe3ff;opacity:.85}
 .srow{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:8px;border-radius:12px;background:#ffffff0f;border:1px solid #9fe3ff22}
 .smain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px}.smain b{font-weight:600;font-size:14px}.smain span{opacity:.75}.smain em{font-style:normal;font-size:12px;color:#9fe3ff}
+.sright{display:flex;align-items:center;gap:8px;flex:none}
 #submarinePanel .sbtn{min-width:96px;min-height:40px;flex:none;font-size:13px}#submarinePanel .sbtn.big{min-height:48px;padding:0 28px;font-size:16px}
 #submarinePanel .sbtn.buy:not(:disabled){background:#ffd21f;color:#06222f;border:0;font-weight:600}
 #submarinePanel .sbtn:disabled{opacity:.45;cursor:default}#submarinePanel .sbtn.owned:disabled{opacity:.7}

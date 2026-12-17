@@ -246,8 +246,8 @@ $('albumBtn').addEventListener('click', (e) => { album.open(); e.currentTarget.b
 const panelRoot = () => album.isOpen ? album.root : encyclopedia.isOpen ? encyclopedia.root : document.querySelector('.fpanel:not([hidden]), #donate:not([hidden])');
 const panelOpen = () => !!panelRoot();
 input.blockLock = panelOpen; input.keepLock = () => vf;
-/** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone, sonar and fullscreen have their own) */
-const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn', 'debugBtn', 'mapBtn'].includes(b.id)).slice(0, 7);   // mapBtn has its own key 8 (features/map.js)
+/** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone and fullscreen have their own) */
+const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'fsBtn', 'debugBtn', 'mapBtn'].includes(b.id)).slice(0, 7);   // mapBtn has its own key 8 (features/map.js)
 let hadPanel = false;
 const submarineOpen = () => !!document.querySelector('#submarinePanel:not([hidden])');   // the Submarine panel (features/submarine.js)
 
@@ -678,8 +678,8 @@ function frame(now) {
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');   // encyclopedia buttons and tabs carry their own data-key
-    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T'); mark('#vfMini', 'G'); mark('#miniLever', 'W S');
-    mark('#mapBtn', '8');
+    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#vfMini', 'G'); mark('#miniLever', 'W S');
+    mark('#mapBtn', '8'); mark('#navMapBox.canmap', '8');   // the minimap opens the Full map on a double tap (features/nav-hud.js sets .canmap with the item)
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
   // the main sub idles (pinned, engines off) while the mini is out; the player's sub (`act`) drives fauna, terrain, bubbles and audio

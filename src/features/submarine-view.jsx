@@ -7,11 +7,12 @@
 import { Fragment } from 'preact';
 import { useState, useLayoutEffect, useRef } from 'preact/hooks';
 import { t, locale } from '../i18n.js';
-import { useBus, usePanel } from '../ui/index.js';
+import { useBus, usePanel, IconButton } from '../ui/index.js';
 import { SUBS, SUB_IDS, ITEMS, ITEM, GROUPS, PRICE_MULT, hullBonus } from '../fleet.js';
 import { LogbookView } from './logbook-view.jsx';
 import { SkinsView } from './wardrobe-view.jsx';
 import { SubPreview } from './sub-preview-view.jsx';
+import { Legend } from './equipment-legend-view.jsx';
 
 const fmt = (n) => n.toLocaleString(locale());
 const TABS = [['logbook', 'Logbook'], ['equipment', 'Equipment'], ['skins', 'Skins']];
@@ -38,7 +39,7 @@ function Row({ title, text, state, right }) {
 }
 
 /** one shop item of the Equipment tab */
-function Item({ game, sub, it }) {
+function Item({ game, sub, it, onInfo }) {
   const { fleet, wallet } = game, name = SUBS[sub].name;
   const owned = !it.consumable && fleet.has(it.id, sub), why = fleet.itemBlock(it.id, wallet, sub), price = fleet.priceOf(it.id, sub);
   let state = '', right;
@@ -57,21 +58,28 @@ function Item({ game, sub, it }) {
     };
     right = <button class="sbtn buy" disabled={!!why} onClick={buy}>{`◎ ${fmt(price)}`}</button>;
   }
+  if (onInfo) right = <span class="sright"><IconButton icon="info" label="What the colours mean" onClick={(e) => onInfo(e.currentTarget)} />{right}</span>;
   return <Row title={t(it.name)} text={t(it.effect, { n: it.id === 'hull2' ? hullBonus(sub)[1] : hullBonus(sub)[0] })} state={state || (owned && it.shared ? t('Applies to all submarines') : '')} right={right} />;
 }
 
 /** the Equipment tab of one sub (album and gallery extensions are bought in the album itself, see src/extension-tile.jsx) */
 function Equipment({ game, sub }) {
-  const name = SUBS[sub].name, mult = PRICE_MULT[sub] || 1;
+  const name = SUBS[sub].name, mult = PRICE_MULT[sub] || 1, panel = usePanel();
+  const [legend, setLegend] = useState(false), from = useRef(), open = useRef(false);
+  open.current = legend;
+  const close = () => { setLegend(false); if (from.current && from.current.isConnected) from.current.focus(); };
+  // Esc closes the pop-out first, the panel only when none is open
+  useLayoutEffect(() => { panel.back = () => { if (!open.current) return false; close(); return true; }; return () => { panel.back = null; }; }, []);
   return (
     <>
       <p class="snote">{t('Upgrades are fitted to this submarine only; they do not move to another sub.') + (mult !== 1 ? ' ' + t('Equipment on the {sub} costs ×{mult} (the repair kit costs the same everywhere).', { sub: name, mult: fmt(mult) }) : '') + ' ' + t('An upgrade already fitted to another sub costs half.')}</p>
       {GROUPS.filter((g) => g !== 'Album').map((group) => (
         <Fragment key={group}>
           <h3 class="sgroup">{t(group)}</h3>
-          {ITEMS.filter((i) => i.group === group).map((it) => <Item key={it.id} game={game} sub={sub} it={it} />)}
+          {ITEMS.filter((i) => i.group === group).map((it) => <Item key={it.id} game={game} sub={sub} it={it} onInfo={it.id === 'sonar' || it.id === 'hydro' ? (el) => { from.current = el; setLegend(true); } : null} />)}
         </Fragment>
       ))}
+      {legend ? <Legend onClose={close} /> : null}
     </>
   );
 }

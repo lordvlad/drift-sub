@@ -89,12 +89,12 @@
   #fsBanner #fsGo { background: #ffd21f; color: #06222f; }
   @keyframes fsIn { from { opacity: 0; transform: translate(-50%, 10px); } }
   body.touch #fsBanner { bottom: 18px; }
-  /* bottom dock: the camera button is always dead centre; sonar sits to its left, flashlight to its right (equal-width side cells keep it centred whatever is owned) */
+  /* bottom dock: the camera button is always dead centre; the flashlight and the buoy button sit to its right (equal-width side cells keep it centred whatever is owned) */
   #dock { position: fixed; left: 0; right: 0; bottom: max(24px, env(safe-area-inset-bottom)); z-index: 5; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 12px; pointer-events: none; --d1: 64px; --d2: 52px; }
   #dock .dl { justify-self: end; display: flex; } #dock .dr { justify-self: start; display: flex; }
   #dock button { pointer-events: auto; position: relative; display: grid; place-items: center; color: #dff6ff; background: #0b2f4466; border: 1px solid #9fe3ff66; backdrop-filter: blur(4px); cursor: pointer; padding: 0; border-radius: 50%; width: var(--d2); height: var(--d2); }
   #dock #snapBtn { width: var(--d1); height: var(--d1); } #dock #snapBtn:active { background: #ffd21f99; }
-  #dock button[hidden] { display: none !important; } #dock #sonarBtn.cool { opacity: .4; }
+  #dock button[hidden] { display: none !important; }
   body.touch #dock { --d1: 68px; --d2: 56px; }
   @media (max-width: 520px) { #dock { --d1: 60px; --d2: 46px; column-gap: 8px; } body.touch #dock { --d1: 60px; --d2: 46px; } #sgNow b { display: none; } #gTicks i span { display: none; } body.lat #dock { bottom: calc(max(26px, env(safe-area-inset-bottom)) + 186px); } }
   @keyframes sgPulse { 0%, 100% { filter: brightness(.8); } 50% { filter: brightness(1.5); } }

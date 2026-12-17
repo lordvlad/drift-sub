@@ -4,8 +4,8 @@
  * World <-> geographic: a plain equirectangular grid with a per-seed origin. North is -z, east is +x. 1' of latitude = 1852 m; longitude uses cos(lat0) of the origin,
  * a constant, so the mapping is linear and exactly invertible (a coordinate typed in lands on the same spot). The origin is a hash of the seed: the same seed always
  * gives the same coordinates. The map store keeps tiles in metres; only the display converts.
- * Beacons ('buoys') and the overlay switch persist: beacons per fixed seed in localStorage 'drift-beacons-<seed>' (a random seed is a new world on every load: kept in
- * memory only), the overlay switch in 'drift-nav-on'. Events on the bus: 'nav' { what: 'target' | 'beacons' | 'overlay' }.
+ * Beacons ('buoys') and the bearing rail switch persist: beacons per fixed seed in localStorage 'drift-beacons-<seed>' (a random seed is a new world on every load: kept in
+ * memory only), the rail switch in 'drift-nav-rail'. Events on the bus: 'nav' { what: 'target' | 'beacons' | 'rail' }.
  */
 import { lang, t } from './i18n.js';
 import { bus } from './bus.js';
@@ -13,7 +13,7 @@ import { bus } from './bus.js';
 const M_PER_MIN = 1852, MAX_BEACONS = 12, BASE_BEACONS = 2;   // the Navigation kit includes BASE_BEACONS buoys; extension items raise the cap (setBeaconCap) up to MAX_BEACONS
 let cap = BASE_BEACONS;
 let seed = 0, fixed = false, lat0 = 0, lon0 = 0, kLon = 1;
-let beacons = [], target = null, overlay = true, nextId = 1;
+let beacons = [], target = null, nextId = 1;
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const emit = (what) => bus.emit('nav', { what });
@@ -25,7 +25,6 @@ export function initNav(s, isFixed) {
   let a = (seed ^ 0x9e3779b9) >>> 0; const r = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   lat0 = (r() - 0.5) * 80; lon0 = (r() - 0.5) * 360; kLon = 1 / Math.cos(lat0 * Math.PI / 180);
   beacons = []; target = null; nextId = 1;
-  try { overlay = localStorage.getItem('drift-nav-on') !== '0'; } catch {}
   if (fixed) try { const j = JSON.parse(localStorage.getItem('drift-beacons-' + seed) || 'null'); if (j) { beacons = (j.b || []).slice(0, MAX_BEACONS); nextId = j.n || beacons.length + 1; } } catch {}
 }
 const save = () => { if (fixed) try { localStorage.setItem('drift-beacons-' + seed, JSON.stringify({ b: beacons, n: nextId })); } catch {} };
@@ -72,9 +71,11 @@ export const fmtDist = (m) => (m < 1000 ? Math.round(m) + ' m' : dec((m / 1000).
 /** "−34 m" signed vertical difference to a target depth (negative = deeper) */
 export const fmtDepthDiff = (dy) => (dy < 0 ? '−' : '+') + Math.round(Math.abs(dy)) + ' m';
 
-// ---- overlay switch ----
-export const overlayOn = () => overlay;
-export function setOverlay(v) { overlay = !!v; try { localStorage.setItem('drift-nav-on', overlay ? '1' : '0'); } catch {} emit('overlay'); }
+// ---- bearing rail (the arc across the top centre, drawn by features/equipment-hud.js; the minimap tap toggles it, persisted) ----
+let rail = true;
+try { rail = localStorage.getItem('drift-nav-rail') !== '0'; } catch {}
+export const railOn = () => rail;
+export function setRail(v) { rail = !!v; try { localStorage.setItem('drift-nav-rail', rail ? '1' : '0'); } catch {} emit('rail'); }
 
 // ---- target ----
 /** target: { kind: 'beacon' | 'landmark' | 'point', id, name, x, z, y? } or null */

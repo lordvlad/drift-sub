@@ -33,7 +33,7 @@ export function addTool(id, iconName, title, onClick, { before = 'timeBtn' } = {
 
 /**
  * Full-screen panel in the album/bestiary style (z-index 20, closes with Esc / its X).
- * Returns { root, bar, body, open(), close(), isOpen }. Put your DOM into `body` (scrolls vertically).
+ * Returns { root, bar, body, open(), close(), isOpen }. Put your DOM into `body` (scrolls vertically). Set `back = () => boolean` to let Esc close a pop-out inside the panel first.
  */
 export function addPanel(id, title) {
   addStyle(`.fpanel{position:fixed;inset:0;z-index:20;background:#031420f2;backdrop-filter:blur(8px);display:flex;flex-direction:column;touch-action:auto;user-select:text;-webkit-user-select:text}
@@ -53,6 +53,6 @@ export function addPanel(id, title) {
     open() { if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock(); root.hidden = false; api.onOpen && api.onOpen(); },
     close() { root.hidden = true; api.onClose && api.onClose(); } };
   x.addEventListener('click', () => api.close());
-  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !root.hidden) { api.close(); e.stopPropagation(); } }, true);
+  addEventListener('keydown', (e) => { if (e.code === 'Escape' && !root.hidden) { if (!(api.back && api.back())) api.close(); e.stopPropagation(); } }, true);   // api.back(): a pop-out inside the panel that Esc closes first (returns true when it did)
   return api;
 }
