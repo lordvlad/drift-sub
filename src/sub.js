@@ -35,7 +35,6 @@ export class Sub {
     this.phi = 1; this.airborne = false; this.floating = false; this.water = 0; this.air = -99;
     this.phiProp = 1; this.sBow = 1; this.sStern = 1; this.sPort = 1; this.sStar = 1;   // submersion of the bow, stern, port and starboard samples and of the propeller
     this.trim = 0; this.trimOn = false; this.riseHold = 0;   // surface trim: B eases to SURF.trimB while the rise lever is held near the waterline
-    this.blowB = 1; this.blowT = 0; this.blowDur = 0;   // ballast blow: buoyancy factor and seconds left (see blow())
     this.grounded = false; this.beachT = 0; this._n = [0, 1, 0];
     this.B = 1; this.trimK = 0; this._kAir = 0; this._phiPrev = 1;
     this._in = true; this._airT = 0; this._apex = 0; this._airPrev = -99; this.leaps = 0; this.apexBest = 0;
@@ -77,12 +76,6 @@ export class Sub {
     const steep = clamp((0.93 - n[1]) / 0.12, 0, 1), rock = Math.max(steep, field.rockAt(this.pos.x, this.pos.z) * 0.55 * clamp((0.985 - n[1]) / 0.05, 0, 1));
     return 0.15 + 0.85 * rock;
   }
-  /** Ballast blow: buoyancy factor `B` for `dur` s (the tanks are emptied at once: an emergency ascent at depth, a surge near the surface). Does nothing in the air. Returns whether it fired. */
-  blow(B, dur) {
-    if (this.airborne) return false;
-    this.blowB = B; this.blowT = this.blowDur = dur;
-    return true;
-  }
   _splash(dir, vrel) {
     const power = clamp(Math.abs(vrel) / 9, 0, 1);
     if (power >= 0.04) bus.emit('splash', { x: this.pos.x, y: this.water, z: this.pos.z, power, dir, vy: this.vel.y });
@@ -90,7 +83,7 @@ export class Sub {
   /**
    * The medium around the hull, once per step: waterline under the sub (`water`, `air`), the submerged fraction `phi` from bow, stern, port and starboard samples (each a
    * sphere of the hull radius against sea.waterline), the propeller's own submersion `phiProp`, then the surface trim (buoyancy B eases to SURF.trimB while the rise lever
-   * is held for 0.6 s within 1.5 m of the waterline; diving eases it back), the ballast blow, and the contract events (splash in / out, leap, surfaced).
+   * is held for 0.6 s within 1.5 m of the waterline; diving eases it back), and the contract events (splash in / out, leap, surfaced).
    * Fully under: every sample is 1, B = 1 and nothing here changes the old neutral-hull behaviour.
    */
   _medium(dt, inRise, forced) {
@@ -133,11 +126,6 @@ export class Sub {
     const tb = Math.min(SURF.trimB, st.buoyMax || 99);
     this.trimK = tb > 1 ? this.trim * clamp(1 - Math.max(0, -air - 0.5 * R), 0, 1) : 0;   // full strength from the waterline down to the hull top, fading out over the next metre
     let B = 1 + (tb - 1) * this.trimK;
-    if (this.blowT > 0) {
-      this.blowT = Math.max(0, this.blowT - dt);
-      const el = this.blowDur - this.blowT, env = Math.min(1, el / 0.1) * Math.min(1, this.blowT / 0.15);
-      B = Math.max(B, 1 + (this.blowB - 1) * env);
-    }
     this.B = B;
     this.floating = !this.airborne && Math.abs(air) < R * 1.2 && (this.trim > 0.5 || phi < 0.95);
     if (this.floating && !surfacedSeen) {

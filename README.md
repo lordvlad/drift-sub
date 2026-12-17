@@ -46,7 +46,7 @@ At night and in the dark deep, glowing plankton drifts through the water. It glo
 | Barracuda | 45 m | Costs ◎80,000. |
 | Squid | 95 m | Costs ◎150,000. It dives deepest and its hull is the most fragile. |
 
-Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar ping, a ballast blow for a quick burst of buoyancy, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine.
+Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar ping, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine.
 
 There is no health bar. Hard bumps damage the hull and can break the camera. A repair kit in the submarine menu fixes it.
 
