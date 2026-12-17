@@ -196,6 +196,10 @@ export class Surface {
             vec2 p=vW.xz*.1; float w=sin(p.x*3.+uTime*.8)+sin(p.y*2.3-uTime*.6)+sin((p.x+p.y)*4.1+uTime*1.1);
             vec3 c=uLight*(.8+.04*w+g.x*.25-g.y*.15)+glint*vec3(.5,.7,.7);
             c*=exp(-max(-cameraPosition.y,0.)*.018);
+            if (uSnell > .5) {   // the mirror of the sea ahead: it takes the colour of the water the reflected ray runs into (the fog colour, a little brighter near the horizon, darker where it dives), so the ceiling melts into the view instead of reading as a lid
+              float dd=clamp(-reflect(-vd,n).y,0.,1.);
+              c=uFog*mix(1.12,.74,smoothstep(0.,.75,dd))*(.97+.015*w+g.x*.05-g.y*.03)+glint*vec3(.5,.7,.7)*.5;
+            }
             float f=1.-exp(-pow(d*uDensity,2.)); c=mix(c,uFog,f);
             float a=1.;
             if (uSnell > .5) {   // Snell's window: the unpolarised Fresnel reflectance of water (1.33) to air; beyond the critical angle (sin t >= 1) the ceiling above is a mirror
