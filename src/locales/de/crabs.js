@@ -33,6 +33,9 @@ registerContent('de', 'fauna', {
 
 registerStrings('de', {
   'they gather where the waves wash the rocks': 'sie sammeln sich dort, wo die Wellen die Felsen umspülen',
+  'On wet rocks and in the shallows': 'Auf nassen Felsen und im Flachwasser',
+  'on wet rocks by the water and in the shallows': 'auf nassen Felsen am Wasser und im Flachwasser',
+  'on wet rocks by the water, or on rocky reefs close to the surface': 'auf nassen Felsen am Wasser oder auf Felsriffen dicht unter der Oberfläche',
   'it stands tall for those who stay calm': 'sie richtet sich auf, wenn man ruhig bleibt',
   'a quiet street of tiny homes': 'eine ruhige Straße voller winziger Häuser',
 });

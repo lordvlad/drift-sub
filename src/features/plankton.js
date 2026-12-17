@@ -20,6 +20,7 @@
 import { registerSetting } from '../settings.js';
 import * as THREE from 'three';
 import { shared } from '../materials.js';
+import { camWater } from '../medium.js';
 
 export const CFG = {
   near: { count: 1000, box: 18 },
@@ -98,7 +99,7 @@ function build() {
         vec4 mv = viewMatrix * vec4(w, 1.);
         gl_Position = projectionMatrix * mv;
         float dist = length(mv.xyz), tw = .7 + .3*sin(uTime*(1.1+aSeed*1.6)+ph*3.);
-        float fade = (1. - smoothstep(bx*.3, bx*.5, length(q))) * smoothstep(.5, 3., -mv.z) * exp(-pow(uFog*dist, 2.)) * mix(1., uGuestK, aGuest);
+        float fade = (1. - smoothstep(bx*.3, bx*.5, length(q))) * smoothstep(.5, 3., -mv.z) * exp(-pow(uFog*dist, 2.)) * mix(1., uGuestK, aGuest) * smoothstep(.3, -.7, w.y);   // none above the water
         vA = uStrength * fade * (uBase*(1.-.7*aGuest)*tw + e*(.75 + .25*tw)); vE = e;
         gl_PointSize = clamp(uScale * (uSize.x*(1.+aGuest) + (uSize.y - uSize.x)*e) * (.6 + aSeed*.8) / max(-mv.z, .1), 1., 16.);
       }`,
@@ -222,10 +223,11 @@ function target(game) {
 }
 
 function update(dt, game) {
-  const want = started() ? target(game) : 0;
+  const want = started() ? target(game) : 0, med = camWater(game);   // the camera medium (1 under, 0 in the air) fades the cloud with the waterline
   cur += (want - cur) * (1 - Math.exp(-dt * CFG.ease));
   if (want === 0 && cur < 0.004) { cur = 0; if (points.visible) { points.visible = false; energy.fill(0); guestOn = false; guestK = 0; guestLit = false; points.geometry.attributes.aEnergy.needsUpdate = true; } return; }
-  points.visible = true; u.uStrength.value = cur;
+  if (med < 0.004) { points.visible = false; return; }
+  points.visible = true; u.uStrength.value = cur * med;
   if (panelOpen()) return;
   u.uFog.value = game.scene.fog.density;
   u.uScale.value = game.renderer.domElement.height * 0.5 / Math.tan(THREE.MathUtils.degToRad(game.camera.fov) / 2);

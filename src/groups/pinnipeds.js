@@ -7,6 +7,11 @@ import { PINNIPED_SHEETS } from '../data/pinniped-sheets.js';
 import * as M from '../models/pinnipeds.js';
 import { registerModel } from '../models/registry.js';
 import { arcBend } from '../bend.js';
+import { registerSetting } from '../settings.js';
+import { hash2 } from '../noise.js';
+import { sea } from '../sea.js';
+import { bus } from '../bus.js';
+import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 
 /**
  * Marine mammals of the shallows (the "pinniped" fauna group): harbour seal, California sea lion, walrus.
@@ -14,6 +19,7 @@ import { arcBend } from '../bend.js';
  *   seal      1-3 animals, curious: drift along slowly, now and then swim up for air, and when a calm sub is near they come over, circle it at 4-8 m, then wander off
  *   sealion   2-6 animals, playful and bold: fast agile swimming with flipper strokes, circle the sub at 6-11 m with loops, corkscrews and close passes
  *   walrus    rare, 1-2 animals, shy: root along the soft seabed head down, travel between patches, glance at a quiet sub, bolt from a fast one
+ * Haul-outs: the same species also rest on the ledges and beaches of islands (HaulParty below): lying, lifting the head, sliding into the sea when the sub comes fast or close.
  * All meshes are allocated once; a party is recycled when it falls 195 m behind the sub, so memory is bounded.
  */
 
@@ -49,6 +55,7 @@ export const PINNIPEDS = [
 // the vertex colours are authored for the model preview; the sea is darker, so each species gets a brightness gain
 const GAIN = { seal: 1.45, sealion: 2.0, walrus: 1.15 };
 registerSpecies(PINNIPEDS);
+const SP_BY_ID = Object.fromEntries(PINNIPEDS.map((s) => [s.id, s]));
 registerSheets(PINNIPED_SHEETS);
 
 const GEOS = { seal: () => M.sealGeometry(), sealion: () => M.seaLionGeometry(), walrus: () => M.walrusGeometry() };
@@ -411,14 +418,204 @@ class WalrusParty extends Party {
   }
 }
 
+// ───────────────────────────── haul-outs (islands) ─────────────────────────────
+/**
+ * Colonies resting on islands: a flat spot is a ledge or beach of an island (src/shore.js `shoreSpots`: the wave-cut ledge of an islet, the black sand of a volcanic island, a cay's beach), 0.3-1.8 m over the mean sea level.
+ * Which islands host a colony, and of which species, is a pure function of (island seed, sub profile, time of day), so a visit finds what the last one did: `colonyOf` (hash per island: hosts at all, which species,
+ * present now; the walrus only for the squid's cold, dark waters; presence follows the species' own `act` table, so dusk and dawn show the most animals and the night the fewest). A HaulParty is built when the sub
+ * comes within ~150 m of the island and recycled at 260 m. Each animal is a state machine: LIE (flat on the rock, now and then a head lift, a flipper scratch), WATCH (head up, turning toward a sub that comes closer),
+ * SLIDE (a fright, or the sub within `close` metres: it follows the spot's path down to the sea, then SWIM away: splash on bus 'splash' as it crosses the waterline), GONE (out of sight for a while) and RETURN
+ * (back from the sea, up the path, onto its spot again) once the sub is far and calm. Members lie on a plane fitted to the terrain mesh at their spot (`fitPlane`, `restY`: the underside probes of the species never
+ * sink below it), so nothing floats or sinks. The party exposes `leaping = breaching = false` (shared photo flags); sightings carry `info.haul` for the stars.
+ * Test helper: __game.pinnipeds.haulNow(id, n) puts a colony of species `id` on the nearest island (ignores the time of day and the dice).
+ */
+const LIE = 0, WATCH = 1, SLIDE = 2, SWIM = 3, GONE = 4, RETURN = 5;
+// pool: animals per colony; n: colony size; slide: land speed on the way to the sea (m/s); close: distance (m) that always sends an animal into the water; th: fright (0..1) that does; sens: alarm() sensitivity; look: head lift (rad) when it watches
+const HAUL = {
+  seal: { pool: 6, n: [2, 5], slide: 1.7, close: 5, th: [0.3, 0.55], sens: 0.55, look: [0.3, 0.5] },
+  sealion: { pool: 8, n: [3, 7], slide: 3.2, close: 6.5, th: [0.25, 0.5], sens: 0.45, look: [0.35, 0.55] },
+  walrus: { pool: 5, n: [2, 4], slide: 1.2, close: 4.5, th: [0.4, 0.65], sens: 0.7, look: [0.25, 0.4] },
+};
+const HOST = { islet: 0.7, volisland: 0.45, cay: 0.25 };   // share of islands (by kind) with a colony
+const HAUL_GAIN = 0.8;   // above the waves the sun is strong: the in-sea brightness gain is toned down
+const HAUL_INFO = { haul: true };
+let haulK = 1;
+registerSetting({ id: 'surface.haulouts', group: 'Surface', label: 'Haul-outs: share of islands with a colony (x, 0 = none)', type: 'number', min: 0, max: 3, step: 0.1, value: 1, toggle: true, apply: (v) => { haulK = v; } });
+const h01 = (isl, k) => hash2(isl.seed | 0, k, 0x4a11) / 4294967296;
+const splash = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
+
+/** the species resting on island `isl` now (null: nobody); `force` skips the dice (test helper) */
+function colonyOf(isl, ctx, force) {
+  if (!force && h01(isl, 2) >= Math.min(0.95, (HOST[isl.type] ?? 0.3) * haulK)) return null;
+  const u = h01(isl, 1), id = ctx.profile === 'squid' ? (u < 0.35 ? 'walrus' : u < 0.7 ? 'seal' : 'sealion') : isl.type === 'cay' ? (u < 0.3 ? 'seal' : 'sealion') : u < 0.55 ? 'seal' : 'sealion';
+  if (!force && h01(isl, 3) >= Math.min(0.96, (SP_BY_ID[id].act[ctx.phase] ?? 1) * 0.8)) return null;
+  return id;
+}
+
+const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3(1, 0, 0), _nv = new THREE.Vector3(), _n3 = [0, 1, 0], _UP3 = [0, 1, 0];
+
+class HaulMember extends Member {
+  constructor(scene, sp, geo) {
+    super(scene, sp, geo);
+    this.st = LIE; this.tm = 0; this.lift = 0; this.liftT = 0; this.yawT = 0; this.yaw0 = 0; this.spot = null; this.pu = 0; this.sv = 0; this.slideV = 1; this.th = 0.4; this.dl = 1e9; this.scr = 0; this.calm = 0; this.gone = 0;
+    this.wet = false; this.land = true; this.rc = 0.1; this.top = -1; this.ey = 0; this.swimYaw = 0; this.nx = 0; this.ny = 1; this.nz = 0; this.wt = 0;
+    this.pl = { x0: 0, z0: 0, y0: 0, gx: 0, gz: 0 }; this.pn = [0, 1, 0];
+  }
+  place() {
+    if (!this.land) { super.place(); return; }
+    this.mesh.position.copy(this.pos);
+    _qa.setFromUnitVectors(_up, _nv.set(this.nx, this.ny, this.nz)); _qa.multiply(_qb.setFromAxisAngle(_up, this.yaw));
+    this.mesh.quaternion.copy(_qa.multiply(_qc.setFromAxisAngle(_ax, -this.lift)));
+  }
+  /** a plane through the terrain mesh under the animal (never above any of 5 samples), and its normal */
+  fitPlane(f) {
+    const d = Math.max(0.5, 0.45 * this.len), x = this.pos.x, z = this.pos.z, p = this.pl;
+    const hc = meshHeight(f, x, z), a = meshHeight(f, x + d, z), b = meshHeight(f, x - d, z), c = meshHeight(f, x, z + d), e = meshHeight(f, x, z - d);
+    p.x0 = x; p.z0 = z; p.gx = (a - b) / (2 * d); p.gz = (c - e) / (2 * d);
+    p.y0 = hc + Math.max(0, a - (hc + p.gx * d), b - (hc - p.gx * d), c - (hc + p.gz * d), e - (hc - p.gz * d));
+    const l = Math.hypot(p.gx, 1, p.gz); this.pn[0] = -p.gx / l; this.pn[1] = 1 / l; this.pn[2] = -p.gz / l;
+    this.nx = this.pn[0]; this.ny = this.pn[1]; this.nz = this.pn[2];
+  }
+  /** lowest centre height at which no underside probe of the lying body is below the plane (head lift and heading included) */
+  restY() {
+    const pr = this.sp.probes, L = this.len, cl = Math.cos(this.lift), sl = Math.sin(this.lift), ax = Math.sin(this.yaw), az = Math.cos(this.yaw), p = this.pl; let need = -1e9;
+    for (let i = 0; i < pr.length; i++) {
+      const s = (pr[i][0] * cl - pr[i][1] * sl) * L, v = (pr[i][1] * cl + pr[i][0] * sl) * L, px = this.pos.x + ax * s, pz = this.pos.z + az * s;
+      const g = p.y0 + p.gx * (px - p.x0) + p.gz * (pz - p.z0) - v; if (g > need) need = g;
+    }
+    return need + 0.02;
+  }
+}
+
+class HaulParty {
+  constructor(group, sp, scene, geo) {
+    this.group = group; this.sp = sp; this.id = sp.id; this.H = HAUL[sp.id];
+    this.members = Array.from({ length: this.H.pool }, () => new HaulMember(scene, sp, geo));
+    this.n = 0; this.active = false; this.isl = null; this.hostId = 0; this.t = 0; this.alarmT = 0; this.chk = 0; this.present = true; this.forced = false; this.leaping = false; this.breaching = false;
+    this.W = {};
+  }
+  /** a colony of up to n animals on the island's spots; false when fewer than one animal found a free spot */
+  spawn(game, isl, spots, n, ctx, forced) {
+    const sp = this.sp, H = this.H, f = game.field; let k = 0;
+    this.isl = isl; this.hostId = isl.id; this.forced = forced; this.present = true; this.chk = 4; this.alarmT = 0; this.t = 0;
+    for (let i = 0; i < spots.length && k < n; i++) {
+      const s = spots[i], m = this.members[k], L = R(sp.len[0], sp.len[1]) * sizeMul(sp);
+      if (!loaded(game, s.x, s.z, 4) || blockedAt(game, s.x, s.z, L * 0.5)) continue;
+      m.len = L; m.mesh.scale.setScalar(L); m.spot = s; m.pos.set(s.x, s.y, s.z); m.yaw = m.yaw0 = m.yawT = s.yaw + R(-1.1, 1.1); m.pitch = 0; m.roll = 0; m.yawRate = 0; m.v = 0; m.sv = 0; m.fs = 0; m.trick = null;
+      m.lift = 0; m.liftT = 0; m.land = true; m.st = LIE; m.tm = R(2, 25); m.th = R(H.th[0], H.th[1]); m.dl = 1e9; m.scr = 0; m.calm = 0; m.wet = false; m.phi = R(0, TAU);
+      let rc = 0; for (let q = 0; q < sp.probes.length; q++) rc = Math.max(rc, -sp.probes[q][1]);
+      m.rc = rc * L; m.top = -(sp.ceil + 0.12 * L);
+      const g0 = GAIN[sp.id] * HAUL_GAIN; m.mat.color.setRGB(g0 * R(0.92, 1.08), g0 * R(0.92, 1.05), g0 * R(0.9, 1.05));
+      const u = m.mat.userData.u; u.uBend.value.set(0, 0); u.uAmp.value = 0.004; u.uFreq.value = 1.3; u.uFl.value = 0;
+      m.fitPlane(f); m.pos.y = m.restY(); m.pitch = 0;
+      m.activate(); k++;
+    }
+    for (let i = k; i < this.members.length; i++) if (this.members[i].active) this.members[i].deactivate();
+    this.n = k; this.active = k > 0;
+    return this.active;
+  }
+  despawn() { this.active = false; this.isl = null; for (const m of this.members) if (m.active) m.deactivate(); this.n = 0; }
+  update(dt, sub, ctx) {
+    this.t += dt; this.alarmT -= dt; this.chk -= dt;
+    if (this.chk <= 0) { this.chk = 4; this.present = this.forced || colonyOf(this.isl, ctx, false) === this.id; }
+    for (let i = 0; i < this.n; i++) {
+      const m = this.members[i];
+      if (m.st <= WATCH) this.rest(m, dt, sub);
+      else if (m.st === SLIDE || m.st === RETURN) this.walk(m, dt, ctx.field);
+      else if (m.st === SWIM) this.swim(m, dt, ctx.field);
+      else this.away(m, dt, sub);
+    }
+    if (Math.hypot(this.isl.x - sub.pos.x, this.isl.z - sub.pos.z) > 260) this.despawn();
+  }
+  /** lying or watching: breathe, peek, scratch; watch a sub that comes near; leave for the sea when frightened (or when the colony's time of day is over) */
+  rest(m, dt, sub) {
+    const H = this.H, sp = this.sp, u = m.mat.userData.u;
+    m.scare(sub, dt, H.sens);
+    const dx = sub.pos.x - m.pos.x, dz = sub.pos.z - m.pos.z, d = Math.hypot(dx, dz);
+    if ((m.wt -= dt) <= 0) { m.wt = 0.5; if (m.dl > 1e8 && sea.waterline(m.pos.x, m.pos.z) > m.pos.y - 0.4 * m.rc) m.dl = R(0, 1.5); }   // a wave washes over the ledge: into the sea
+    if (!this.present && m.dl > 1e8) m.dl = R(1, 25);
+    if (m.dl > 1e8 && (m.fs > m.th * (this.alarmT > 0 ? 0.5 : 1) || d < H.close)) { m.dl = R(0, 0.7); this.alarmT = 7; }
+    if (m.dl < 1e8 && (m.dl -= dt) <= 0) { this.startSlide(m); return; }
+    if (m.fs > 0.03 || d < 28 || this.alarmT > 0) {
+      if (m.st !== WATCH) { m.st = WATCH; m.liftT = R(H.look[0], H.look[1]); }
+      m.calm = 0; m.yawT = m.yaw0 + clamp(angDiff(m.yaw0, Math.atan2(dx, dz)), -1.1, 1.1);
+    } else if (m.st === WATCH) {
+      if ((m.calm += dt) > 4) { m.st = LIE; m.liftT = 0; m.yawT = m.yaw0; m.tm = R(8, 30); }
+    } else if ((m.tm -= dt) <= 0) {
+      if (m.liftT > 0) { m.liftT = 0; m.tm = R(10, 35); }
+      else { m.liftT = R(0.22, 0.42); m.tm = R(3, 7); if (Math.random() < 0.4) m.scr = R(1.5, 3); }
+    }
+    if (m.scr > 0) { m.scr -= dt; u.uFl.value = 0.5; u.uFreq.value = 3.2; if (m.scr <= 0) { u.uFl.value = 0; u.uFreq.value = 1.3; } }
+    const dl = m.liftT - m.lift, dy = angDiff(m.yaw, m.yawT);
+    if (Math.abs(dl) > 5e-4 || Math.abs(dy) > 2e-3) {
+      m.lift += dl * (1 - Math.exp(-dt * 2.4)); m.yaw += clamp(dy, -0.7 * dt, 0.7 * dt); m.pos.y = m.restY(); m.pitch = m.lift; m.place();
+    }
+  }
+  startSlide(m) {
+    const u = m.mat.userData.u;
+    m.st = SLIDE; m.pu = 0; m.sv = 0; m.v = 0; m.dl = 1e9; m.liftT = 0; m.scr = 0; m.wet = false; m.slideV = this.H.slide * R(0.85, 1.15); u.uFl.value = this.sp.fl > 0 ? 0.9 : 0;
+  }
+  /** along the spot's path: down to the sea (SLIDE) or up from it (RETURN); the belly follows the terrain mesh, below `top` the animal swims under the surface */
+  walk(m, dt, f) {
+    const sp = this.sp, u = m.mat.userData.u, path = m.spot.path, last = path.length / 2 - 1, plen = last * 1.4, dir = m.st === SLIDE ? 1 : -1;
+    let seg = Math.min(last - 1, Math.max(0, Math.floor(m.pu / 1.4)));
+    const hd = Math.atan2(path[seg * 2 + 2] - path[seg * 2], path[seg * 2 + 3] - path[seg * 2 + 1]) + (dir < 0 ? Math.PI : 0), ey = angDiff(m.yaw, hd);
+    m.yaw += clamp(ey, -3 * dt, 3 * dt);
+    m.sv += (m.slideV * clamp(1 - Math.abs(angDiff(m.yaw, hd)) / 1.2, 0.2, 1) - m.sv) * (1 - Math.exp(-dt * 2.5)); m.v = m.sv;
+    m.pu = clamp(m.pu + dir * m.sv * dt, 0, plen);
+    seg = Math.min(last - 1, Math.floor(m.pu / 1.4)); const fr = m.pu / 1.4 - seg;
+    const x = path[seg * 2] + (path[seg * 2 + 2] - path[seg * 2]) * fr, z = path[seg * 2 + 1] + (path[seg * 2 + 3] - path[seg * 2 + 1]) * fr;
+    m.pos.x = x; m.pos.z = z;
+    const ground = meshHeight(f, x, z, _n3), yOn = ground + m.rc + 0.02, wl = sea.waterline(x, z);
+    m.land = yOn > m.top + 0.04; m.pos.y = Math.max(yOn, m.top);
+    const k = 1 - Math.exp(-dt * 6), tn = m.land ? _n3 : _UP3;
+    m.nx += (tn[0] - m.nx) * k; m.ny += (tn[1] - m.ny) * k; m.nz += (tn[2] - m.nz) * k; const nl = Math.hypot(m.nx, m.ny, m.nz); m.nx /= nl; m.ny /= nl; m.nz /= nl;
+    m.lift += (0 - m.lift) * (1 - Math.exp(-dt * 4)); m.pitch = 0;
+    if (dir > 0 && !m.wet && ground < wl - 0.1) { m.wet = true; splash(x, wl, z, this.id === 'seal' ? 0.18 : 0.26, 'in', -1.2); }
+    else if (dir < 0 && m.wet && ground > wl + 0.1) { m.wet = false; splash(x, wl, z, 0.1, 'out', 1); }
+    u.uAmp.value = sp.mat.amp * 1.3; u.uFreq.value = 4 + m.sv * 2;
+    m.place();
+    if (dir > 0 && m.pu >= plen) {   // in the open water: swim away
+      m.st = SWIM; m.tm = 0; m.land = false; m.pitch = 0; m.roll = 0; m.yawRate = 0; m.ey = m.pos.y; m.swimYaw = Math.atan2(path[last * 2] - path[last * 2 - 2], path[last * 2 + 1] - path[last * 2 - 1]);
+      m.cF.ok = m.cG.ok = false; u.uFl.value = sp.fl; m.place();
+    } else if (dir < 0 && m.pu <= 0) {   // back on the spot
+      m.st = LIE; m.land = true; m.yaw0 = m.spot.yaw + R(-1.1, 1.1); m.yawT = m.yaw0; m.lift = 0; m.liftT = 0; m.tm = R(8, 25); m.calm = 0; m.dl = 1e9; m.fs = 0;
+      m.nx = m.pn[0]; m.ny = m.pn[1]; m.nz = m.pn[2]; m.pos.y = m.restY(); u.uAmp.value = 0.004; u.uFreq.value = 1.3; u.uFl.value = 0; m.place();
+    }
+  }
+  swim(m, dt, f) {
+    const sp = this.sp, w = this.W; m.tm += dt;
+    w.yaw = m.swimYaw + 0.25 * Math.sin(m.phi + m.tm * 0.8); w.speed = Math.min(sp.burst * 0.75, sp.cruise[1] * 2.2); w.y = m.top; w.turn = sp.turn * 1.5; w.agile = 2.5; w.fl = 1;
+    m.drive(dt, f, w);
+    if (m.tm < 1.2) { const q = m.tm / 1.2; m.pos.y = m.ey + (m.pos.y - m.ey) * q * q * (3 - 2 * q); m.place(); }
+    if (m.tm > 14) { m.deactivate(); m.st = GONE; m.gone = R(70, 150); }
+  }
+  /** out at sea: when the colony is due again and the sub is far and calm, come back up the beach */
+  away(m, dt, sub) {
+    if ((m.gone -= dt) > 0 || !this.present) return;
+    const p = m.spot.path, last = p.length / 2 - 1, ex = p[last * 2], ez = p[last * 2 + 1];
+    if (sub.speed > 3 || Math.hypot(ex - sub.pos.x, ez - sub.pos.z) < 55 || sea.waterline(m.spot.x, m.spot.z) > m.spot.y - 0.3) { m.gone = 6; return; }   // (not while the waves reach the ledge)
+    m.st = RETURN; m.pu = last * 1.4; m.sv = 0; m.wet = true; m.land = false; m.pos.set(ex, m.top, ez);
+    m.yaw = Math.atan2(p[last * 2 - 2] - ex, p[last * 2 - 1] - ez); m.pitch = 0; m.roll = 0; m.lift = 0; m.slideV = this.H.slide * R(0.7, 1.0);
+    m.mat.userData.u.uFl.value = this.sp.fl > 0 ? 0.9 : 0; m.activate();
+  }
+  sights(emit) {
+    for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active) emit(this.sp, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 180, minFrac: 0.012, flag: this, info: m.land ? HAUL_INFO : null }); }
+  }
+  /** a fleeing animal startles the fish around it */
+  threat(push, r) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active && (m.st === SLIDE || m.st === SWIM || m.st === RETURN)) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); } }
+  collide(pos, vel, r) { let best = 0; for (let i = 0; i < this.n; i++) best = Math.max(best, this.members[i].hit(pos, vel, r)); return best; }
+}
+
 // ───────────────────────────── the group ─────────────────────────────
 const CLASSES = { seal: SwimParty, sealion: SwimParty, walrus: WalrusParty };
 
 class PinnipedGroup {
-  constructor() { this.id = 'pinnipeds'; this.parties = []; this.fauna = null; this.field = null; }
+  constructor() { this.id = 'pinnipeds'; this.parties = []; this.haul = []; this.hosting = new Map(); this.ht = 2; this.fauna = null; this.field = null; }
   init(game) {
     this.fauna = game.fauna; this.field = game.field; this.game = game;
     for (const sp of PINNIPEDS) this.parties.push(new CLASSES[sp.id](this, sp, game.scene, GEOS[sp.id]()));
+    for (const sp of PINNIPEDS) this.haul.push(new HaulParty(this, sp, game.scene, GEOS[sp.id]()));
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */
@@ -432,11 +629,34 @@ class PinnipedGroup {
       const spot = findSpot(ctx.field, sub, p.sp);
       if (spot) p.spawn(spot, sub, ctx); else p.timer = R(3, 9);
     }
+    for (const p of this.haul) if (p.active) { p.update(dt, sub, ctx); if (!p.active) this.hosting.delete(p.hostId); }
+    if ((this.ht -= dt) <= 0) { this.ht = 1.5; this.scanIslands(sub, ctx); }
   }
-  threats(push) { for (const p of this.parties) if (p.active) p.threat(push, p.id === 'sealion' ? 8 : p.id === 'seal' ? 6 : 3); }
-  collide(pos, vel, radius) { let best = 0; for (const p of this.parties) if (p.active) best = Math.max(best, p.collide(pos, vel, radius)); return best; }
-  sightings(emit) { for (const p of this.parties) if (p.active) p.sights(emit); }
-  hideAll() { for (const p of this.parties) if (p.active) p.despawn(); }
+  /** islands within reach that host a colony now and have none yet: build it */
+  scanIslands(sub, ctx) {
+    if (sub.pos.y < -30 || haulK <= 0) return;
+    const list = islandsNear(ctx.field, sub.pos.x, sub.pos.z, 260);
+    for (let i = 0; i < list.length; i++) {
+      const isl = list[i]; if (this.hosting.has(isl.id)) continue;
+      if (Math.hypot(isl.x - sub.pos.x, isl.z - sub.pos.z) - (isl.rho || isl.r) > 150) continue;
+      const id = colonyOf(isl, ctx, false); if (!id) continue;
+      const p = this.haul.find((q) => q.id === id); if (p.active) continue;
+      this.startColony(p, isl, ctx, false);
+    }
+  }
+  startColony(p, isl, ctx, forced, count) {
+    const all = shoreSpots(this.field, isl, 'rock'); if (all.length < 1) return false;
+    const sp = this.game.active.pos, spots = all.slice().sort((a, b) => Math.hypot(a.x - sp.x, a.z - sp.z) - Math.hypot(b.x - sp.x, b.z - sp.z));   // the colony forms around the spots nearest to the sub (a big island is only built around it)
+    const n = Math.min(spots.length, count || Math.floor(R(p.H.n[0], p.H.n[1] + 1)));
+    if (!p.spawn(this.game, isl, spots, n, ctx, forced)) return false;
+    this.hosting.set(isl.id, p); return true;
+  }
+  /** Test / debug helper: the haul-out spots of an island record (src/shore.js, kind 'rock' | 'beach') */
+  spotsOf(isl, kind = 'rock') { return shoreSpots(this.field, isl, kind); }
+  threats(push) { for (const p of this.parties) if (p.active) p.threat(push, p.id === 'sealion' ? 8 : p.id === 'seal' ? 6 : 3); for (const p of this.haul) if (p.active) p.threat(push, p.id === 'sealion' ? 8 : p.id === 'seal' ? 6 : 3); }
+  collide(pos, vel, radius) { let best = 0; for (const p of this.parties) if (p.active) best = Math.max(best, p.collide(pos, vel, radius)); for (const p of this.haul) if (p.active) best = Math.max(best, p.collide(pos, vel, radius)); return best; }
+  sightings(emit) { for (const p of this.parties) if (p.active) p.sights(emit); for (const p of this.haul) if (p.active) p.sights(emit); }
+  hideAll() { for (const p of this.parties) if (p.active) p.despawn(); for (const p of this.haul) if (p.active) { p.despawn(); this.hosting.delete(p.hostId); } }
   /** Test / debug helper: put a party of species `id` (n animals) `dist` metres from the sub, `yawOff` radians off its heading, on seabed inside the species' depth window. Returns the party. */
   spawnNear(id, dist = 24, n, yawOff = 0, sub = this.game.sub) {
     const p = this.parties.find((q) => q.id === id), f = this.field; if (p.active) p.despawn();
@@ -445,6 +665,15 @@ class PinnipedGroup {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
       if (-g >= p.sp.sMin && -g <= p.sp.sMax) { p.spawn({ x, z, g }, sub, ctx, n); return p; }
     }
+    return null;
+  }
+  /** Test / debug helper (window.__game.pinnipeds.haulNow): a colony of species `id` (n animals) on the nearest island within 600 m of the sub, whatever the dice and the time of day say. Returns the party or null. */
+  haulNow(id = 'seal', n, sub = this.game.active) {
+    const p = this.haul.find((q) => q.id === id), f = this.field, list = islandsNear(f, sub.pos.x, sub.pos.z, 600);
+    if (!p || !list.length) return null;
+    list.sort((a, b) => Math.hypot(a.x - sub.pos.x, a.z - sub.pos.z) - Math.hypot(b.x - sub.pos.x, b.z - sub.pos.z));
+    if (p.active) { p.despawn(); this.hosting.delete(p.hostId); }
+    for (const isl of list) { const q = this.hosting.get(isl.id); if (q) { q.despawn(); this.hosting.delete(isl.id); } if (this.startColony(p, isl, { field: f, phase: 'day', profile: f.profile }, true, n)) return p; }
     return null;
   }
 }

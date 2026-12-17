@@ -72,6 +72,11 @@ export default {
     };
     registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }], value: '', apply: teleport });
 
+    // islands (biomes-islands.js): jump to the nearest one of a kind, just under the waterline (group 'Surface')
+    for (const [type, label] of [['islet', 'rocky islet'], ['volisland', 'volcanic island'], ['cay', 'coral cay']]) {
+      registerSetting({ id: 'surface.goto.' + type, group: 'Surface', label: 'Teleport to the nearest ' + label, type: 'action', button: 'Go', run: () => teleport(type) });
+    }
+
     // next ruin: the nearest ruin piece or city that has not been visited yet (cycles through them, nearest first; the list restarts when all have been seen)
     const seenRuins = new Set();
     registerSetting({ id: 'misc.nextRuin', group: 'Misc', label: 'Teleport to the next ruin (nearest one not visited yet, trail pieces and cities)', type: 'action', button: 'Next ruin', run: () => {

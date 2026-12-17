@@ -16,7 +16,7 @@ float causticPat(vec2 uv, float t){
   return pow(abs(c), 8.0);
 }`;
 
-function patch(mat, { sway, caustics, glow }) {
+function patch(mat, { sway, caustics, glow, land }) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = shared.uTime; shader.uniforms.uSwayK = shared.uSwayK; shader.uniforms.uGust = shared.uGust; shader.uniforms.uSwell = shared.uSwell;
     shader.vertexShader = shader.vertexShader
@@ -39,8 +39,16 @@ ${sway ? `{
       .replace('#include <opaque_fragment>', `
 ${caustics ? `{
   float cp = causticPat(vWPos.xz * 0.045, uTime * 0.5 + 23.0);
-  float fade = exp(vWPos.y * 0.045);
+  float fade = exp(vWPos.y * 0.045) * (1.0 - smoothstep(-0.4, 0.1, vWPos.y));   // no caustics above the water
   outgoingLight += outgoingLight * cp * 2.2 * fade + vec3(0.5,0.8,1.0) * cp * 0.25 * fade;
+}` : ''}
+${land ? `if (vWPos.y > -0.1) {
+  // land (islands): the colour of dry sand, grass, ash and rock comes from the vertex colours (terrain.js landShade); here the spray zone: a dark wet band
+  // up to 0.6 m above the waterline, and a fine grain so a 1.6 m grid does not read as flat paint
+  float wet = (1.0 - smoothstep(0.0, 0.6, vWPos.y)) * smoothstep(-0.1, 0.05, vWPos.y);
+  vec2 gp = floor(vWPos.xz * 2.6);
+  float grain = fract(sin(dot(gp, vec2(12.9898, 78.233))) * 43758.5453);
+  outgoingLight *= (1.0 - 0.42 * wet) * (0.93 + 0.14 * grain);
 }` : ''}
 ${glow ? `if (vGlow > 0.003) {
   // lava / hot rock: warm emission that survives darkness, slowly pulsing
@@ -51,11 +59,11 @@ ${glow ? `if (vGlow > 0.003) {
 }` : ''}
 #include <opaque_fragment>`);
   };
-  mat.customProgramCacheKey = () => `m${sway ? 's' : ''}${caustics ? 'c' : ''}${glow ? 'g' : ''}`;
+  mat.customProgramCacheKey = () => `m${sway ? 's' : ''}${caustics ? 'c' : ''}${glow ? 'g' : ''}${land ? 'l' : ''}`;
   return mat;
 }
 
-export const makeTerrainMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { caustics: true, glow: true });
+export const makeTerrainMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { caustics: true, glow: true, land: true });
 export const makeDecorMaterial = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { sway: true, caustics: true, glow: true });
 
 /**

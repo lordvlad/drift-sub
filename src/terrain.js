@@ -12,7 +12,7 @@ registerSetting({ id: 'world.flora', group: 'World', label: 'Flora density: cora
 export const CS = 64;           // chunk size (world units)
 const RES = 40;                  // cells per side
 const STEP = CS / RES;
-const RADIUS = 2;                // chunks loaded around the sub (5x5)
+export const RADIUS = 2;                // chunks loaded around the sub (5x5)
 
 const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _sc = new THREE.Vector3(), _n = new THREE.Vector3(), _yq = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -26,7 +26,7 @@ export const KELP_TINTS = [0x9a8a2a, 0x7c8f30, 0xb09030, 0x6e7a2a];
 
 /** Growable triangle-soup accumulator for a chunk's decor: position, normal, colour, sway amplitude, glow. */
 export class Out {
-  constructor(cap = 1 << 13) { this.n = 0; this.cap = 0; this._alloc(cap); }
+  constructor(cap = 1 << 13) { this.n = 0; this.cap = 0; this.maxY = Infinity; this._alloc(cap); }   // maxY: decor above it is not placed (reef flora must stay out of islands' dry land)
   _alloc(cap) {
     const keep = this.n, o = this;
     const f = (old, k) => { const a = new Float32Array(cap * k); if (old) a.set(old.subarray(0, keep * k)); return a; };
@@ -58,7 +58,7 @@ export class Out {
     this.n += N;
   }
   place(tpl, x, y, z, yaw, sx, sy, sz, nrm, tilt, tint, swayScale = 1, shade = 1) {
-    if (this.far && tpl.small) return;   // far chunks (deep in the fog) skip the small reef flora; placement, colliders and flora records are unchanged
+    if (y > this.maxY || (this.far && tpl.small)) return;   // far chunks (deep in the fog) skip the small reef flora; placement, colliders and flora records are unchanged
     _n.set(nrm[0], nrm[1], nrm[2]);
     _q.setFromUnitVectors(UP, _n.lerp(UP, 1 - tilt).normalize());
     _yq.setFromAxisAngle(UP, yaw);
@@ -102,6 +102,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     if (rng() > 0.03 + rm * 0.45 || field.clearAt(x, z)) continue;
     let s = 0.7 + rng() * rng() * 3.2 + (rng() < 0.05 + rm * 0.12 ? R(3, 9) : 0);
     const y = ground(x, z);
+    if (y > -1.5 && field.places.islandAt(x, z)?.type === 'cay') continue;   // a cay is sand and palms, not boulders
     const jit = R(-0.12, 0.12);
     rockTint.setRGB(1 + jit, 1 + jit * 0.6, 1 + jit * 0.2);
     out.place(pick(T.rocks), x, y - s * 0.22, z, rng() * 6.28, s, s * R(0.8, 1.2), s * R(0.8, 1.2), nrm, 0.3, rockTint);
@@ -114,6 +115,9 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     }
   }
 
+  // islands: flora and reef decor grows under the waterline only (records of what was skipped are dropped at the end)
+  const isles = field.places.near(x0 + CS * 0.5, z0 + CS * 0.5).isles.length > 0;
+  if (isles) out.maxY = -0.6;
   // --- coral patches ---
   let coralCount = 0, weedCount = 0;
   for (let k = 0; k < 6; k++) {
@@ -158,9 +162,17 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
       weeds.push(x, y, z, (kind === 'kelp' ? 10 : kind === 'tall' ? 4 : 2) * s); addFlora(fk, x, y, z, s);
     }
   }
+  out.maxY = Infinity;
 
   // --- landmarks: big reefs, vents, lava, volcanoes, caves, arches, wrecks, gardens ---
   decorLandmarks({ cx, cz, x0, z0, CS, field, T, seed, out, colliders, corals, weeds, flora, addFlora, emitters, heat, ground, nrm, tint, CORAL_TINTS, WEED_TINTS, KELP_TINTS });
+
+  if (isles) {
+    const keep = (a, k, test) => { const r = []; for (let i = 0; i < a.length; i += k) if (test(a, i)) for (let j = 0; j < k; j++) r.push(a[j + i]); return r; };
+    const wet = (a, i) => !(a[i + 1] > -0.6);
+    corals.splice(0, corals.length, ...keep(corals, 3, wet)); weeds.splice(0, weeds.length, ...keep(weeds, 4, wet)); flora.splice(0, flora.length, ...keep(flora, 5, wet));
+    colliders.splice(0, colliders.length, ...keep(colliders, 5, (a, i) => !(a[i + 4] === 0.6 && a[i + 1] > -0.2)));
+  }
 
   const g = out.geometry();
   g.computeBoundingSphere();
@@ -170,7 +182,51 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
 
 const SAND = new THREE.Color(0xe3cf9a), DEEP = new THREE.Color(0x6b7378), ROCK = new THREE.Color(0x7d7872), REEFSAND = new THREE.Color(0xcdc196);
 const _c = new THREE.Color();
-const _s = { k: 0, r: 0, g: 0, b: 0, glow: 0 };
+const _s = { k: 0, r: 0, g: 0, b: 0, glow: 0, isl: 0 };
+
+// ---- land (islands, see biomes-islands.js): dry sand, grass, ash and rock above the waterline; the wet band and the grain are in the material (materials.js) ----
+const L_ROCK = [0.47, 0.43, 0.38], L_ROCK_D = [0.3, 0.28, 0.26], L_GRASS = [0.3, 0.46, 0.17], L_LIME = [0.82, 0.8, 0.72], L_SHINGLE = [0.6, 0.56, 0.48];
+const L_BLACK = [0.1, 0.095, 0.1], L_ASH = [0.27, 0.245, 0.22], L_ASH2 = [0.37, 0.32, 0.27], L_LAVA = [0.17, 0.155, 0.15], L_GREEN = [0.28, 0.4, 0.15];
+const L_SCORIA = [0.36, 0.2, 0.14];
+const L_SAND = [0.94, 0.88, 0.7], L_SAND2 = [0.84, 0.78, 0.6], L_SCRUB = [0.4, 0.52, 0.22];
+const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const lmix = (c, a, t) => { c.r += (a[0] - c.r) * t; c.g += (a[1] - c.g) * t; c.b += (a[2] - c.b) * t; };
+/** colour of the ground of island kind `isl` (1 islet, 2 volcanic island, 3 cay) at height h above the waterline and surface normal y `ny`, blended in over the first 0.6 m above the water */
+function landShade(c, isl, h, ny, x, z, field) {
+  const nn = field.noise(x * 0.11 + 5, z * 0.11), n2 = field.noise(x * 0.5 - 3, z * 0.5 + 8), ls = sst(-0.5, 0.25, h), lc = _lc.copy(c);
+  if (isl === 1) {
+    lmix(lc, nn > 0 ? L_ROCK : L_ROCK_D, 1); lc.multiplyScalar(0.9 + 0.2 * n2);
+    lmix(lc, L_SHINGLE, (1 - sst(0.5, 1.2, h)) * sst(0.8, 0.92, ny) * 0.8);
+    lmix(lc, L_GRASS, sst(0.8, 1.6, h) * sst(0.8, 0.93, ny) * (0.55 + 0.45 * sst(-0.3, 0.3, nn)));
+    lmix(lc, L_LIME, sst(0.55, 0.8, n2) * sst(1.5, 4, h) * 0.55);   // seabird lime on the tops
+  } else if (isl === 2) {
+    lmix(lc, L_ASH, 1); lmix(lc, L_ASH2, sst(-0.35, 0.45, nn)); lmix(lc, L_SCORIA, sst(0.1, 0.7, n2) * sst(25, 60, h) * 0.55); lc.multiplyScalar(0.82 + 0.36 * n2);
+    lmix(lc, L_LAVA, sst(0.9, 0.78, ny));
+    lmix(lc, L_BLACK, (1 - sst(1.2, 2.8, h)) * sst(0.8, 0.95, ny));   // black sand beach
+    lmix(lc, L_GREEN, sst(3, 8, h) * (1 - sst(30, 60, h)) * sst(0.84, 0.92, ny) * sst(0.05, 0.4, nn) * 0.7);
+  } else {
+    lmix(lc, nn > 0.1 ? L_SAND2 : L_SAND, 1); lc.multiplyScalar(0.94 + 0.12 * n2);
+    lmix(lc, L_SCRUB, sst(0.55, 1.2, h) * (0.35 + 0.65 * sst(-0.1, 0.35, nn)) * sst(0.85, 0.95, ny));
+  }
+  c.lerp(lc, ls);
+}
+const _lc = new THREE.Color();
+
+/** vertex colour of the seabed / land at (x, z): height h, surface normal y `ny`. Writes the colour into `c` (a THREE.Color) and returns the glow (lava). The terrain chunks and the island LOD meshes (features/island-lod.js) both shade through this, so their colours agree. */
+export function groundShade(c, field, x, z, h, ny) {
+  const rm = field.rockAt(x, z), reef = field.reefAt(x, z);
+  const dep = Math.min(1, Math.max(0, (-h - 18) / 55));
+  c.copy(SAND).lerp(REEFSAND, reef * 0.6).lerp(DEEP, dep * 0.75);
+  const steep = Math.min(1, Math.max(0, (0.93 - ny) / 0.12));
+  const rock = Math.max(steep, rm * 0.55 * Math.min(1, Math.max(0, (0.985 - ny) / 0.05)));
+  c.lerp(ROCK, rock);
+  field.surfaceAt(x, z, _s);
+  if (_s.k > 0) { c.r += (_s.r - c.r) * _s.k; c.g += (_s.g - c.g) * _s.k; c.b += (_s.b - c.b) * _s.k; }
+  if (_s.isl && h > -0.5) landShade(c, _s.isl, h, ny, x, z, field);
+  const vn = (field.noise(x * 0.35, z * 0.35) * 0.5 + field.noise(x * 1.3, z * 1.3) * 0.5) * 0.07;
+  c.r *= 1 + vn; c.g *= 1 + vn; c.b *= 1 + vn;
+  return _s.glow;
+}
 
 function buildTerrain(cx, cz, field, indexAttr) {
   const x0 = cx * CS, z0 = cz * CS, W = RES + 3;
@@ -186,17 +242,8 @@ function buildTerrain(cx, cz, field, indexAttr) {
     const l = Math.hypot(dx, 2 * STEP, dz);
     const nx = -dx / l, ny = 2 * STEP / l, nz = -dz / l;
     nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz;
-    const rm = field.rockAt(x, z), reef = field.reefAt(x, z);
-    const dep = Math.min(1, Math.max(0, (-h - 18) / 55));
-    _c.copy(SAND).lerp(REEFSAND, reef * 0.6).lerp(DEEP, dep * 0.75);
-    const steep = Math.min(1, Math.max(0, (0.93 - ny) / 0.12));
-    const rock = Math.max(steep, rm * 0.55 * Math.min(1, Math.max(0, (0.985 - ny) / 0.05)));
-    _c.lerp(ROCK, rock);
-    field.surfaceAt(x, z, _s);
-    if (_s.k > 0) { _c.r += (_s.r - _c.r) * _s.k; _c.g += (_s.g - _c.g) * _s.k; _c.b += (_s.b - _c.b) * _s.k; }
-    glow[v] = _s.glow;
-    const vn = (field.noise(x * 0.35, z * 0.35) * 0.5 + field.noise(x * 1.3, z * 1.3) * 0.5) * 0.07;
-    col[v * 3] = _c.r * (1 + vn); col[v * 3 + 1] = _c.g * (1 + vn); col[v * 3 + 2] = _c.b * (1 + vn);
+    glow[v] = groundShade(_c, field, x, z, h, ny);
+    col[v * 3] = _c.r; col[v * 3 + 1] = _c.g; col[v * 3 + 2] = _c.b;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));

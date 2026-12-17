@@ -6,6 +6,7 @@ export const TERRAIN_GROUPS_DE = {
   'Reefs': 'Riffe',
   'Areas': 'Gebiete',
   'Ruins': 'Ruinen',
+  'Islands': 'Inseln',
 };
 
 export const TERRAIN_DE = {
@@ -350,5 +351,39 @@ export const TERRAIN_DE = {
       'Schwimm durchs Tor und lass dir Zeit. Jede Ecke der Stadt ist ein anderes Bild: die Säulenhalle, die Tempeltreppe, der Koloss, die Türme und die Hafenmauer. Ein Foto von innerhalb der Mauern zählt für die ganze Stadt.',
     ],
     fun: 'Die Städte von Drift sind immer gleich herum gebaut: Das Tor blickt zum Pfad, auf dem du gekommen bist, und die Hafenmauer liegt auf der gegenüberliegenden Seite.',
+  },
+  // Inseln: über oder unter Wasser fotografiert
+  islet: {
+    name: 'Felsige Insel',
+    hint: 'Eine kahle Felskuppe, die aus dem Meer ragt, mit Felsnadeln zu ihren Füßen. Komm an die Wasserlinie hoch und sieh dich um.',
+    facts: [['Gefunden mit', 'Manta-U-Boot'], ['Seltenheit', 'Selten'], ['Gefahr', 'Felsen an der Wasserlinie']],
+    text: [
+      'Ein Eiland ist eine ganz kleine Insel. Viele sind nur die Spitze eines Felshügels, dessen untere Hänge unter dem Meer liegen. Das harte Gestein, das übrig bleibt, ragt sehr lange aus dem Wasser, denn die Wellen tragen es nur langsam ab. Um viele Eilande hat das Meer Stücke aus der Steilküste geschnitten, die nun als Brandungspfeiler allein im Wasser stehen.',
+      'Auf Eilanden ist viel los. Seevögel rasten und brüten auf dem kahlen Fels, ihr Kot färbt die Kuppen hell und düngt eine dünne Grasdecke. Robben ziehen sich auf die flachen Absätze zurück, und kleine Krabben huschen durch die Gischt. Unter Wasser geht der Fels weiter, die Wände sind voller Leben, und so sieht man auf einem Ausflug beide Welten.',
+      'In Drift ist eine felsige Insel eine Kuppe von 5 bis 40\u00a0m Durchmesser und 3 bis 25\u00a0m Höhe, mit einigen Felsnadeln, die im Wasser um sie herum stehen. Du kannst sie von über den Wellen oder von unten fotografieren, und das U-Boot kann bis dicht an den Fels heranschwimmen. Das Manta-U-Boot, das Landzungen mag, findet sie am häufigsten.',
+    ],
+    fun: 'Ein Brandungspfeiler bleibt übrig, wenn Wellen eine Landzunge durchschneiden: erst eine Höhle, dann ein Felsentor, und wenn das Tor einstürzt, ein Pfeiler.',
+  },
+  volisland: {
+    name: 'Vulkaninsel',
+    hint: 'Ein dunkler Kegel, der aus dem Meer ragt, mit einem Rauchfaden an der Spitze. Man sieht ihn schon von weit her.',
+    facts: [['Gefunden mit', 'Squid-U-Boot'], ['Seltenheit', 'Selten'], ['Gefahr', 'Heißer, steiler Boden']],
+    text: [
+      'Eine Vulkaninsel ist der Gipfel eines Vulkans, der so hoch gewachsen ist, dass er aus dem Meer ragt. Sie beginnt am Meeresboden als Haufen aus Lava, der immer wieder ausbricht und einen Kegel aufbaut, manchmal viele Tausend Meter hoch, von dem nur die Spitze über Wasser liegt. Hawaii und Island sind Vulkaninseln, ebenso Surtsey, das 1963 aus dem Meer entstand.',
+      'Neues Vulkanland ist dunkel, kahl und locker. Die Wellen mahlen Lava zu schwarzem Sand, Regen schneidet Rinnen in die Aschehänge, und mit den Jahren bringen Wind und Vögel Samen. Zuerst kommen Flechten und Moos, dann Gras und in warmen Gegenden sogar Wald. Oben sitzt ein Krater, der rauchen, dampfen, einen See enthalten oder von Lava glühen kann.',
+      'In Drift ist eine Vulkaninsel ein Kegel von 100 bis 300\u00a0m Durchmesser, dessen Spitze 30 bis 90\u00a0m über dem Meer liegt. Am Gipfel sitzt ein Krater mit einer dünnen Rauchsäule, am Fuß ein Strand aus schwarzem Sand. Nach Einbruch der Dunkelheit siehst du vielleicht Lava an einer Flanke herabrinnen. Das Squid-U-Boot, das Vulkanland erkundet, findet sie am häufigsten. Man sieht sie schon von Weitem, und unter Wasser geht der Kegel weiter in die Tiefe.',
+    ],
+    fun: 'Surtsey vor der Küste Islands stieg 1963 aus dem Meer auf. Heute ist es ein Naturschutzgebiet, das nur Forschende betreten dürfen, um zu beobachten, wie sich Leben auf neuem Land ansiedelt.',
+  },
+  cay: {
+    name: 'Koralleninsel & Atoll',
+    hint: 'Eine flache Bank aus hellem Sand mit ein paar Palmen, auf einem Riff. Kaum höher als die Wellen.',
+    facts: [['Gefunden mit', 'Lemon-U-Boot'], ['Seltenheit', 'Selten'], ['Gefahr', 'Flaches Riff']],
+    text: [
+      'Ein Cay (auch Key geschrieben) ist eine kleine, flache Insel aus Sand und Korallenschutt auf einem Riff. Die Wellen türmen zerbrochene Korallen und Muscheln auf dem Riffdach auf, und im Schutz des Riffs wächst der Haufen, bis er bei Flut trocken bleibt. Cays sind selten mehr als ein paar Meter hoch, und sie bleiben nie ganz gleich, denn Stürme und Strömungen formen sie immer wieder um.',
+      'Manche Riffe wachsen als Ring um eine Lagune. Ist dieser Ring in Inselchen und Lücken zerteilt, nennt man ihn Atoll. Charles Darwin vermutete, dass ein Atoll als Riff um eine Vulkaninsel beginnt: Sinkt die Insel langsam und trägt sich ab, wächst das Riff weiter nach oben, und der Ring bleibt. Palmen schlagen auf dem Sand Wurzeln, Seevögel und Schildkröten kommen zum Nisten, und die Lagune hinter dem Riff ist warm und klar.',
+      'In Drift ist ein Cay eine 1 bis 3\u00a0m hohe Bank aus hellem Sand auf einem großen Riff, mit bis zu einem Dutzend Palmen. Etwa jeder achte ist ein Ring aus Inselchen um eine 4 bis 8\u00a0m tiefe Lagune. Fotografiere ihn von über den Wellen wegen der Palmen und des Sandes, von unten wegen des Riffs im Flachwasser oder von der Wasserlinie aus für beides zugleich. Das Lemon-U-Boot, das Riffe liebt, findet sie am häufigsten.',
+    ],
+    fun: 'Die Malediven, ein Land aus Korallenatollen, sind das niedrigste Land der Welt: Ihr höchster natürlicher Punkt liegt nur etwa 2,4\u00a0m über dem Meer.',
   },
 };

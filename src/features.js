@@ -21,14 +21,21 @@ import shellfish from './groups/shellfish.js';
 import crabs from './groups/crabs.js';
 import cephalopods from './groups/cephalopods.js';
 import jellies from './groups/jellies.js';
+import birds from './groups/birds.js';   // seabirds above the waves, and the flying fish page (late species of pelagic.js): their pages come after every other group's
+import turtles from './groups/turtles.js';   // green turtles: swimmers, and nesting turtles on the beaches of cays at night (page after the seabirds')
 import pursuit from './features/pursuit.js';
 import dance from './features/dance.js';
 import canyon from './features/canyon.js';
 import plankton from './features/plankton.js';
+import splash from './features/splash.js';   // splash particles, foam rings, camera shake; gates marine snow and shafts by the camera medium
+import lens from './features/lens.js';   // lens droplets after surfacing and the meniscus at the waterline (also baked into snapshots)
+import whales from './features/whales.js';   // game.whales (breachNow / blowNow) and the whale blow puffs, see fauna.js, breach.js, spout.js
 import flora from './encyclopedia/flora.js';   // registers the Encyclopedia Flora tab at import time
 import terrain from './encyclopedia/terrain-pages.js';   // registers the Encyclopedia Terrain tab at import time
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
 import ruins from './features/ruins.js';   // ruins.rarity debug setting (sunken ruins: biomes.js, landmarks-ruins.js)
 import seamap from './features/seamap.js';   // discovered-map storage (IndexedDB), see features/seamap.js
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, pursuit, dance, canyon, plankton, flora, terrain, wrecks, ruins, seamap, debug];
+import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
+import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, debug];

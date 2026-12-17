@@ -21,7 +21,7 @@ const CURVE_HZ = 30;                                         // sample rate of t
 export class WhaleSong {
   constructor(ctx, dest) {
     this.ctx = ctx; this.dest = dest; this.chain = null; this.groups = new Set(); this.waves = {};
-    this.created = 0; this.freed = 0; this.key = null; this.kind = null; this.fading = false; this.freeAt = 0; this.nextT = 0;
+    this.created = 0; this.freed = 0; this.key = null; this.kind = null; this.fading = false; this.freeAt = 0; this.nextT = 0; this.air = 0;
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.chain) { this._release(this.ctx.currentTime, 0.03); setTimeout(() => { if (this.fading) this._free(); }, 300); } });
   }
   /** debug: nodes alive now / created / freed, current singer */
@@ -49,8 +49,9 @@ export class WhaleSong {
     const e = cam.matrixWorld.elements, dx = best.x - cam.position.x, dy = best.y - cam.position.y, dz = best.z - cam.position.z, il = 1 / (Math.hypot(dx, dy, dz) || 1);
     const side = (dx * e[0] + dy * e[1] + dz * e[2]) * il, front = -(dx * e[8] + dy * e[9] + dz * e[10]) * il;
     const depthK = clamp(0.75 + (-sub.pos.y) / 100 * 0.4, 0.75, 1.15);   // sound carries better in deeper water
-    const gain = LEVEL[kind] * Math.pow(near, 1.4) * depthK * (hydro ? 1.6 : 1) * whaleK;
-    const cut = (300 + 2900 * Math.pow(near, 1.2)) * (hydro ? 1.5 : 1) * (kind === 'sperm' ? 1.6 : 1) * (0.8 + 0.1 * (front + 1));
+    const air = this.air || 0;   // 0 camera under water .. 1 above: heard muffled (about -18 dB, duller) from the air
+    const gain = LEVEL[kind] * Math.pow(near, 1.4) * depthK * (hydro ? 1.6 : 1) * whaleK * Math.pow(10, -0.9 * air);
+    const cut = (300 + 2900 * Math.pow(near, 1.2)) * (hydro ? 1.5 : 1) * (kind === 'sperm' ? 1.6 : 1) * (0.8 + 0.1 * (front + 1)) * (1 - 0.4 * air);
     ch.out.gain.setTargetAtTime(gain, t, 0.3);
     ch.lp.frequency.setTargetAtTime(cut, t, 0.3);
     if (ch.pan) ch.pan.pan.setTargetAtTime(clamp(side * 1.1, -1, 1), t, 0.2);

@@ -40,6 +40,8 @@ registerStrings('de', {
   'loud': 'laut',
   'Speed and noise: animals notice you from about {r} m': 'Tempo und Lärm: Tiere bemerken dich aus etwa {r}' + NB + 'm Entfernung',
   '{d} m · {phase}': '{d}' + NB + 'm · {phase}',
+  '0 m · surfaced': '0' + NB + 'm · aufgetaucht',
+  '+{h} m': '+{h}' + NB + 'm',
   'motion': 'Bewegung',
   'Motion: a taller bar means a blurrier shot': 'Bewegung: ein höherer Balken bedeutet ein unschärferes Foto',
   'drag to aim': 'zum Zielen ziehen',

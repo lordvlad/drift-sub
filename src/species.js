@@ -33,7 +33,7 @@ export const SHARKS = [
 ];
 
 export const WHALES = [
-  { id: 'humpback', name: 'Humpback whale', min: 8,  max: 50, value: 400, len: [14, 19], hue: 0.62, hueJ: 0.1,  sat: [0.12, 0.4],  val: [0.85, 1],   weight: 3, rare: true },
+  { id: 'humpback', name: 'Humpback whale', breach: 'full', min: 8,  max: 50, value: 400, len: [14, 19], hue: 0.62, hueJ: 0.1,  sat: [0.12, 0.4],  val: [0.85, 1],   weight: 3, rare: true },
   { id: 'blue',     name: 'Blue whale',     min: 15, max: 60, value: 800, len: [24, 30], hue: 0.6,  hueJ: 0.05, sat: [0.35, 0.6],  val: [0.8, 1],    weight: 1, rare: true },
 ];
 
@@ -43,7 +43,7 @@ const groupK = Object.create(null), speciesK = Object.create(null);
 const SPAWN_GROUPS = [
   ['pods', 'Pods (dolphins, orcas, narwhals, belugas)'], ['big', 'Big animals (sharks, whales, mantas, giant squid)'], ['schools', 'Fish schools and squid (share of the pool that is out)'],
   ['pelagic', 'Pelagic animals'], ['deep', 'Deep sea animals'], ['jellies', 'Jellyfish blooms'], ['pinnipeds', 'Pinnipeds (seals, sea lions, walrus)'], ['shellfish', 'Oysters and clams'], ['crabs', 'Crabs (rock, spider, hermit)'],
-  ['cuttlefish', 'Cuttlefish'], ['cephalopods', 'Nautilus and blue-ringed octopus'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'],
+  ['cuttlefish', 'Cuttlefish'], ['cephalopods', 'Nautilus and blue-ringed octopus'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'], ['birds', 'Seabirds'], ['turtles', 'Green turtles'],
 ];
 for (const [g] of SPAWN_GROUPS) groupK[g] = 1;
 registerSetting({ id: 'spawn.density', group: 'Spawning', label: 'Animal density, global spawn rate (x)', type: 'number', min: 0, max: 4, step: 0.05, value: 1, apply: (v) => { densityK = v; } });
@@ -116,7 +116,7 @@ export const MANTAS = [
   { id: 'manta', name: 'Manta ray', min: 3, max: 40, value: 220, len: [4, 6.5], hue: 0.6, hueJ: 0.06, sat: [0.05, 0.25], val: [0.8, 1], weight: 1, rare: true },
 ];
 export const ORCAS = [
-  { id: 'orca', name: 'Orca', min: 2, max: 40, value: 300, len: [6, 8], pod: [2, 6], weight: 1, rare: true },
+  { id: 'orca', name: 'Orca', breach: 'full', min: 2, max: 40, value: 300, len: [6, 8], pod: [2, 6], weight: 1, rare: true },
 ];
 export const NARWHALS = [
   { id: 'narwhal', name: 'Narwhal', min: 5, max: 60, value: 320, len: [4, 5.5], pod: [2, 5], weight: 1, rare: true },
@@ -125,7 +125,7 @@ export const BELUGAS = [
   { id: 'beluga', name: 'Beluga', min: 2, max: 40, value: 300, len: [3.5, 5], pod: [3, 8], weight: 1, rare: true },
 ];
 export const DOLPHINS = [
-  { id: 'dolphin', name: 'Bottlenose dolphin', min: 1, max: 25, value: 120, len: [2.2, 3], pod: [3, 9], weight: 1 },
+  { id: 'dolphin', name: 'Bottlenose dolphin', breach: 'porpoise', min: 1, max: 25, value: 120, len: [2.2, 3], pod: [3, 9], weight: 1 },
 ];
 
 /** Bestiary page order (page number = index + 1). */

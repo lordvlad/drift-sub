@@ -45,7 +45,8 @@ export function pricingJson(p) {
 export function pricingLine(p) {
   const f = (a, n) => (a || []).slice().sort((x, y) => y.amt - x.amt).slice(0, n).map((x) => `${x.name || x.kind || x.type}${x.n > 1 ? ' x' + x.n : ''} ${Math.round(x.amt)}`);
   const parts = [...f(p.subjects, 4), ...f(p.flora, 2), ...f(p.scenic, 2)], mult = (p.mult || []).map(([l, m]) => `${l} x${m.toFixed(2)}`);
-  return `Value ${p.value} pearls (composition ${p.key}): ${parts.join(', ') || 'seascape'}${mult.length ? '; ' + mult.join(', ') : ''}; ${p.inputs ? `${Math.round(p.inputs.depth)} m, ${p.inputs.phase}, blur ${p.inputs.blur}` : ''}`.replace(/[;,\s]+$/, '');
+  const where = !p.inputs ? '' : p.inputs.air > 0.3 ? `${p.inputs.air.toFixed(1)} m above the waves` : p.inputs.rel >= -0.3 ? 'at the surface' : `${Math.round(p.inputs.depth)} m`;   // old pricing JSON without `rel`: depth only
+  return `Value ${p.value} pearls (composition ${p.key}): ${parts.join(', ') || 'seascape'}${mult.length ? '; ' + mult.join(', ') : ''}; ${p.inputs ? `${p.inputs.rel === undefined ? Math.round(p.inputs.depth) + ' m' : where}, ${p.inputs.phase}, blur ${p.inputs.blur}` : ''}`.replace(/[;,\s]+$/, '');
 }
 const NS_DRIFT = 'https://lordvlad.github.io/drift-sub/ns/1.0/';
 function xmpSegment({ description, keywords, url, created, pricing }) {

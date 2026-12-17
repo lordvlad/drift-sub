@@ -90,10 +90,23 @@ export class Wallet {
 }
 
 const fmt = (n) => n.toLocaleString(locale());
-/** Snapshot descriptors are stored in English ("25 m deep · evening · calm seas"): shown in the active language. */
+/**
+ * Snapshot descriptors are stored in English and shown in the active language:
+ *   "25 m deep · evening · calm seas", "at the surface · day · calm seas" (eye within 0.3 m of the local waterline), "2.4 m above the waves · day · calm seas" (eye higher: a leap).
+ * `rel` = eye height over the local waterline (m, negative under water), `depth` = depth of the sub's centre (m).
+ */
+export function metaLine({ rel, depth, phase, state }) {
+  const tail = ` · ${phase} · ${state} seas`;
+  if (rel > 0.3) return `${rel >= 10 ? Math.round(rel) : rel.toFixed(1)} m above the waves${tail}`;
+  if (rel >= -0.3) return `at the surface${tail}`;
+  return `${Math.max(0, Math.round(depth))} m deep${tail}`;
+}
 export function metaText(meta) {
-  const m = /^(\d+) m deep · (\w+) · (\w+) seas$/.exec(meta || '');
-  return m ? t('{d} m deep · {phase} · {state} seas', { d: m[1], phase: t(m[2]), state: t(m[3]) }) : meta || '';
+  let m = /^(\d+) m deep · (\w+) · (\w+) seas$/.exec(meta || '');
+  if (m) return t('{d} m deep · {phase} · {state} seas', { d: m[1], phase: t(m[2]), state: t(m[3]) });
+  if ((m = /^at the surface · (\w+) · (\w+) seas$/.exec(meta || ''))) return t('at the surface · {phase} · {state} seas', { phase: t(m[1]), state: t(m[2]) });
+  if ((m = /^([\d.]+) m above the waves · (\w+) · (\w+) seas$/.exec(meta || ''))) return t('{h} m above the waves · {phase} · {state} seas', { h: (+m[1]).toLocaleString(locale(), { maximumFractionDigits: 1 }), phase: t(m[2]), state: t(m[3]) });
+  return meta || '';
 }
 const pad = (n) => String(n).padStart(2, '0');
 export const fileName = (t) => { const d = new Date(t); return `drift-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.jpg`; };

@@ -106,7 +106,7 @@ function FaunaPage({ bestiary, i }) {
       <div class="bpstars" aria-label={stars}><Stars n={f.stars} /></div>
       <div class="bnext">{next}</div>
       <div class="bfacts">
-        <span>{t('Depth {a}–{b} m', { a: s.min, b: s.max })}</span>{s.rare ? <span>{t('Rare')}</span> : null}
+        <span>{s.zone ? t(s.zone) : t('Depth {a}–{b} m', { a: s.min, b: s.max })}</span>{s.rare ? <span>{t('Rare')}</span> : null}
         <Chips facts={p.facts} />
         <span>{t('First photographed {date}', { date: new Date(f.t).toLocaleDateString(locale()) })}</span>
       </div>

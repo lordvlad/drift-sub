@@ -60,6 +60,19 @@ function stacks(f, c, rng, L) {
   }
 }
 
+/** one sea stack of an islet (landmarks-islands.js): it stands on the ground at (x, z) and its top reaches `top` metres above the waterline (y = 0); the caller owns the chunk test */
+export function isletStack(c, x, z, top, rad, vk, yaw) {
+  const T = RT(), { out, colliders } = c, y = c.ground(x, z), h = top - y;
+  if (h < 4) return;
+  const sy = h / STACK_H, sx = rad / STACK_R, shade = 0.9 + 0.2 * nz(x * 0.2, z * 0.2);
+  out.place(T.stacks[vk], x, y, z, yaw, sx, sy, sx, UPN, 0, null, 1, shade);
+  const nS = Math.max(4, Math.ceil(h / rad));
+  for (let k = 0; k < nS; k++) {
+    const t = 0.03 + (0.97 * k) / (nS - 1), yy = y + sy * (-1 + t * (STACK_H + 1));
+    colliders.push(x, yy, z, Math.max(0.9, STACK_R * stackRadius(t) * sx * 0.88), 1);
+  }
+}
+
 // ------------------------------------------------------------------------------------------------------------ blue hole
 function bluehole(f, c, rng, L) {
   const { out, colliders } = c;

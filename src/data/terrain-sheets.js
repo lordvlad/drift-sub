@@ -469,4 +469,50 @@ export const TERRAIN_ENTRIES = [
       ],
       fun: 'The cities of Drift are always built the same way round: the gate faces the trail you came along, and the harbour wall lies on the opposite side.',
     } },
+
+  // ---------------------------------------------------------------- Islands (appended last: the page numbers of the pages above never change). Seen from above or below the water.
+  { id: 'islet', group: 'Islands', name: 'Rocky Islet',
+    hint: 'A bare rock dome that pokes out of the sea, with sea stacks around its feet. Come up to the waterline and look around.', depth: [0, 25],
+    facts: [['Depth', '0–25 m'], ['Found by', 'Manta sub'], ['Rarity', 'Rare'], ['Hazard', 'Rocks at the waterline']],
+    criterion: 'a rocky islet within 400 m, ≥ 8 % of frame height, photographed from above or below the water',
+    sheet: {
+      text: [
+        'An islet is a very small island. Many are just the top of a rocky hill whose lower slopes lie under the sea. The hard rock that is left stands out of the water for a very long time, because the waves wear it down only slowly. Around many islets the sea has cut off pieces of the cliff, and these stand alone as sea stacks.',
+        'Islets are busy places. Seabirds rest and nest on the bare rock, and their droppings turn the tops pale and feed a thin cap of grass. Seals haul out onto the flat ledges, and small crabs scuttle through the spray. Under the waves the rock goes on, with walls covered in life, so a diver can see both worlds on one outing.',
+        'In Drift a rocky islet is a dome 5 to 40 m across and 3 to 25 m high, with a few sea stacks standing in the water around it. You can photograph it from above the waves or from below, and the sub can float right up to the rock. The Manta sub, which likes headlands, finds them most often.',
+      ],
+      fun: 'A sea stack is what is left when waves cut through a headland: first a cave, then an arch, and when the arch falls, a stack.',
+      wiki: 'Islet',
+      links: [['Wikipedia: Islet', 'https://en.wikipedia.org/wiki/Islet'], ['Wikipedia: Stack (geology)', 'https://en.wikipedia.org/wiki/Stack_(geology)']],
+    } },
+
+  { id: 'volisland', group: 'Islands', name: 'Volcanic Island',
+    hint: 'A dark cone that rises out of the sea with a thread of smoke at its top. You can see it from a long way off.', depth: [0, 90],
+    facts: [['Depth', '0–90 m'], ['Found by', 'Squid sub'], ['Rarity', 'Rare'], ['Hazard', 'Hot, steep ground']],
+    criterion: 'a volcanic island within 850 m, ≥ 12 % of frame height, photographed from above or below the water',
+    sheet: {
+      text: [
+        'A volcanic island is the top of a volcano that has grown tall enough to rise out of the sea. It starts on the sea floor as a heap of lava that erupts again and again and builds a cone, sometimes thousands of metres high, with only the peak above the water. Hawaii and Iceland are volcanic islands, and so is Surtsey, which was born from the sea in 1963.',
+        'New volcanic land is dark, bare and loose. The waves grind lava into black sand, rain cuts gullies into the ash slopes, and over the years wind and birds bring seeds. First come lichens and moss, then grass, and in warm places even forests. At the top there is a crater, which may smoke, steam, hold a lake or glow with lava.',
+        'In Drift a volcanic island is a cone 100 to 300 m across, with its top 30 to 90 m above the sea. There is a crater at the summit with a thin column of smoke, and a beach of black sand at the foot. After dark you may see lava trickling down a flank. The Squid sub, which explores volcanic country, finds them most often. You see them from far away, and under the water the cone goes on down.',
+      ],
+      fun: 'Surtsey, off the coast of Iceland, rose from the sea in 1963. It is now a nature reserve that only scientists may visit, to watch how life settles on new land.',
+      wiki: 'Volcanic island',
+      links: [['Wikipedia: Volcanic island', 'https://en.wikipedia.org/wiki/Volcanic_island'], ['Wikipedia: Surtsey', 'https://en.wikipedia.org/wiki/Surtsey']],
+    } },
+
+  { id: 'cay', group: 'Islands', name: 'Coral Cay & Atoll',
+    hint: 'A low bank of pale sand with a few palms, resting on a reef. Barely higher than the waves.', depth: [0, 12],
+    facts: [['Depth', '0–12 m'], ['Found by', 'Lemon sub'], ['Rarity', 'Rare'], ['Hazard', 'Shallow reef']],
+    criterion: 'a coral cay or atoll within 600 m, ≥ 8 % of frame height, photographed from above or below the water',
+    sheet: {
+      text: [
+        'A cay (also spelled key) is a small, low island of sand and coral rubble that sits on a reef. The waves pile up broken coral and shell on the reef flat, and in the shelter of the reef the heap grows until it stays dry at high tide. Cays are rarely more than a few metres high, and they never stay quite the same, because storms and currents keep reshaping them.',
+        'Some reefs grow in a ring around a lagoon. When that ring is broken up into cays and gaps, it is called an atoll. Charles Darwin suggested that an atoll begins as a reef around a volcanic island: as the island slowly sinks and wears away, the reef keeps growing upward and the ring stays. Palms take root on the sand, seabirds and turtles come to nest, and the lagoon behind the reef is warm and clear.',
+        'In Drift a cay is a bank of pale sand 1 to 3 m high on a big reef, with up to a dozen palms. About one in eight is a ring of cays around a lagoon 4 to 8 m deep. Photograph it from above the waves for the palms and the sand, from below for the reef in the shallows, or from the waterline for both at once. The Lemon sub, which loves reefs, finds them most often.',
+      ],
+      fun: 'The Maldives, a country made of coral atolls, is the lowest country in the world: its highest natural point is only about 2.4 m above the sea.',
+      wiki: 'Cay',
+      links: [['Wikipedia: Cay', 'https://en.wikipedia.org/wiki/Cay'], ['Wikipedia: Atoll', 'https://en.wikipedia.org/wiki/Atoll']],
+    } },
 ];

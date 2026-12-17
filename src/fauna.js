@@ -9,10 +9,23 @@ import { squidGeometry, giantSquidGeometry } from './models/squid.js';
 import { makeCreatureMaterial } from './materials.js';
 import { enableBend, enableHead, bendInstance, resetBend, arcBend } from './bend.js';
 import { bus } from './bus.js';
+import { sea } from './sea.js';
+import { Breach } from './breach.js';
+import { Spouts } from './spout.js';
+import { registerSetting } from './settings.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, sizeMul, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
 
 const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+// ---- the surface: breaches, porpoising and blows (debug group 'Surface'; the defaults are the shipped behaviour) ----
+let breachK = 1, porpoiseK = 1;
+registerSetting({ id: 'surface.breach', group: 'Surface', label: 'Breach rate of humpbacks and orcas (x, 0 = none)', type: 'number', min: 0, max: 10, step: 0.1, value: 1, toggle: true, apply: (v) => { breachK = v; } });
+registerSetting({ id: 'surface.porpoise', group: 'Surface', label: 'Dolphin porpoising rate (x, 0 = none)', type: 'number', min: 0, max: 10, step: 0.1, value: 1, toggle: true, apply: (v) => { porpoiseK = v; } });
+const G = 9.81;
+/** bus 'splash' { x, y (waterline), z, power 0..1, dir: 'in' | 'out', vy }: every water crossing of a body (the effects draw it, the audio plays it) */
+const splashAt = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
+/** the highest y the centre of a body of radius r may have while it stays in the water */
+const capY = (x, z, r) => sea.waterline(x, z) - r - 0.08;
 /**
  * Game-wide stealth state, driven by src/features/equipment.js: `noise` multiplies how far animals notice the sub (quiet propeller 0.8 / 0.6);
  * `lamp` (0..1) is the glare of white lamps in the dark (0 for red light, lamps off, or daylight).
@@ -117,6 +130,7 @@ class Swarm {
       const score = this.type === 'reef' ? field.reefAt(x, z) + field.rockAt(x, z) * 0.5 : 0;
       if (!best || score > best.s) best = { x, z, s: score };
     }
+    for (let k = 1; k <= 8 && field.heightAt(best.x, best.z) > -4; k++) { const a = dir + k * 0.78, d = R(95, 135); best = { x: sub.pos.x + Math.sin(a) * d, z: sub.pos.z + Math.cos(a) * d, s: 0 }; }   // islands: a school never starts in land
     const g = field.heightAt(best.x, best.z);
     const sp = this.sp = pick(this.pool, -g - 1.5, (f) => f.habitat === this.type, (f) => (f.glow ? SQUID_W[this.phase] || 1 : 1));
     if (sp.count) this.n = Math.floor(R(sp.count[0], sp.count[1]));
@@ -178,6 +192,7 @@ class Swarm {
       const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
       this.vc.x = ax * s; this.vc.z = az * s;
       const gA = field.heightAt(this.c.x + ax * 14, this.c.z + az * 14);
+      if (gA > -5) this.yaw += dt * 1.4;   // islands: a school turns away from a shore
       const wantY = this.bandY(Math.max(gA + this.alt + Math.sin(t * 0.07 + sp[2]) * 4, gA + 3), gA);
       this.vc.y += ((wantY - this.c.y) * 0.4 - this.vc.y) * (1 - Math.exp(-dt * 1.5));
       this.c.addScaledVector(this.vc, dt);
@@ -294,8 +309,10 @@ class Shark extends Big {
     this.geos = geos;
   }
   spawn(field, sub) {
-    const a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-2.4, 2.4), d = R(100, 130);
-    const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
+    let a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-2.4, 2.4);
+    const d = R(100, 130);
+    let px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
+    for (let k = 1; k <= 8 && g > -8; k++) { a += 0.78; px = sub.pos.x + Math.sin(a) * d; pz = sub.pos.z + Math.cos(a) * d; g = field.heightAt(px, pz); }   // islands: never in land
     const sp = this.sp = pick(SHARKS, -g - 4);
     this.mesh.geometry = this.geos[sp.id] || this.mesh.geometry;
     this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
@@ -346,12 +363,18 @@ class Whale extends Big {
     this.calfMesh = new THREE.Mesh(geo, makeCreatureMaterial({ amp: 0.08, freq: 2.2, wave: 2.6, axis: [0, 1, 0], from: 0 }));
     this.calfMesh.frustumCulled = false; this.calfMesh.visible = false; this.calfMesh.rotation.order = 'YXZ';
     scene.add(this.calfMesh); this.calfPos = new THREE.Vector3(); this.hasCalf = false;
+    // surface life (see breach.js, spout.js): breaching / leaping are true while the body is out of the water (the photo scorer reads them); bState 0 idle, 1 diving deep for a breach, 2 the scripted arc
+    this.breaching = false; this.leaping = false; this.br = new Breach(); this.bState = 0; this.bPlan = -1; this.bD = 17; this.bClock = 0; this.bT = 0;
+    this.surf = 0; this.blowT = 30; this.blowGap = 0; this.nBlow = 0; this.nWant = 3; this.fx = null;
   }
-  spawn(field, sub) {
-    const a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.6, 1.6), d = 150;
+  /** id: force a species ('humpback' | 'blue'), else a weighted pick */
+  spawn(field, sub, id) {
+    let a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.6, 1.6);
+    const d = 150;
     this.pos.set(sub.pos.x + Math.sin(a) * d, 0, sub.pos.z + Math.cos(a) * d);
-    const g0 = field.heightAt(this.pos.x, this.pos.z);
-    const sp = this.sp = pick(WHALES, -g0 - 12);
+    let g0 = field.heightAt(this.pos.x, this.pos.z);
+    for (let k = 1; k <= 8 && g0 > -14; k++) { a += 0.78; this.pos.set(sub.pos.x + Math.sin(a) * d, 0, sub.pos.z + Math.cos(a) * d); g0 = field.heightAt(this.pos.x, this.pos.z); }   // islands: never in land
+    const sp = this.sp = (id && WHALES.find((w) => w.id === id)) || pick(WHALES, -g0 - 12);
     this.mesh.geometry = this.calfMesh.geometry = this.geos[sp.id] || this.mesh.geometry;
     this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     bodyTint(sp, this.mat.color, 0.1); this.calfMesh.material.color.copy(this.mat.color).multiplyScalar(1.05);
@@ -361,13 +384,17 @@ class Whale extends Big {
     const tx = sub.pos.x + Math.cos(a) * lat, tz = sub.pos.z - Math.sin(a) * lat;
     this.yaw = Math.atan2(tx - this.pos.x, tz - this.pos.z); this.yawRate = 0;
     this.pos.y = this.bandY(sub.pos.y + R(-6, 10), g0, 12);
-    this.pitch = 0; this.active = true; this.mesh.visible = true;
+    this.pitch = 0; this.roll = 0; this.active = true; this.mesh.visible = true;
     this.hasCalf = Math.random() < 0.5;
     if (this.hasCalf) { this.calfMesh.scale.setScalar(this.len * 0.4); this.calfMesh.visible = true; this.calfPos.copy(this.pos); this.calfPos.x -= 8; }
+    this.breaching = this.leaping = false; this.bState = 0; this.surf = 0; this.br.phase = 0; this.bClock = 0;
+    this.bPlan = sp.breach === 'full' && Math.random() < Math.min(1, 0.25 * breachK) ? R(25, 80) : -1; this.bD = R(15, 20);   // rare: about one humpback in four breaches, once
+    this.blowT = R(12, 45); this.nBlow = 0;
     this.place();
   }
   update(dt, field, sub) {
-    this.t += dt; const t = this.t;
+    this.t += dt; const t = this.t; this.bClock += dt;
+    if (this.bState === 2) { this.breachStep(dt, field, sub); return; }
     const away = this.scare(sub, dt, 1.4);
     // a startled whale swings away in a slow, banked arc: the turn rate is eased in (and capped at ~0.2 rad/s), never snapped
     const tw = 0.03 * Math.sin(t * 0.04) + 0.02 * Math.sin(t * 0.11) + clamp(angDiff(this.yaw, away), -1, 1) * 0.2 * this.fear;
@@ -376,33 +403,81 @@ class Whale extends Big {
     this.yaw += this.yawRate * dt;
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
     const gA = this.aheadGround(field, ax, az, [15, 30, 50, 80]);
-    const wantY = this.bandY(Math.max(gA + 14, this.pos.y + Math.sin(t * 0.08) * 2), gA, 12);
-    const dy = clamp((wantY - this.pos.y) * 0.12, -0.8, 1.4);
+    let wantY = this.bandY(Math.max(gA + 14, this.pos.y + Math.sin(t * 0.08) * 2), gA, 12);
     const spd = swim(this, dt, this.speed, this.speed * 1.4, 0.3, 0.2);   // whales cannot outrun the sub, they just lumber away
+    const wl = sea.waterline(this.pos.x, this.pos.z), dSub = Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
+    // a rare breach: a humpback that was picked for one first dives to 15-20 m (if the seabed allows), then rises on the script of breach.js
+    if (this.bState === 0 && this.bPlan > 0 && this.bClock > this.bPlan && dSub > 50 && dSub < 150 && this.surf === 0) {
+      if (wl - Math.max(wl - this.bD, gA + this.len * 0.2 + 2) >= 9) { this.bState = 1; this.bT = 0; } else this.bPlan = -1;
+    }
+    if (this.bState === 1) {
+      this.bT += dt; const tY = Math.max(wl - this.bD, gA + this.len * 0.2 + 2); wantY = tY;
+      if (this.pos.y <= tY + 1.5) { this.br.start(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, Math.max(8, wl - this.pos.y), spd); this.bState = 2; this.yawRate = 0; this.place(); return; }
+      if (this.bT > 60) { this.bState = 0; this.bPlan = -1; }
+    } else if (this.surf) {   // up for air: the back awash, a few blows, then down again
+      wantY = wl - this.len * 0.1;
+      if (this.fear > 0.5) { this.surf = 0; this.blowT = R(25, 50); }
+      else if (Math.abs(this.pos.y - wantY) < Math.max(0.7, this.len * 0.06) && (this.blowGap -= dt) <= 0) {
+        if (this.fx) this.fx.emit(this.pos.x + ax * this.len * 0.27, this.pos.z + az * this.len * 0.27, this.len, ax * spd * 0.3, az * spd * 0.3);
+        this.blowGap = R(1.8, 2.6);
+        if (++this.nBlow >= this.nWant) { this.surf = 0; this.blowT = R(40, 90); }
+      }
+    } else if ((this.blowT -= dt) <= 0 && dSub < 170 && this.bState === 0) { this.surf = 1; this.nBlow = 0; this.blowGap = 0.5; this.nWant = 3 + Math.floor(Math.random() * 3); }
+    const dy = clamp((wantY - this.pos.y) * 0.12, -0.8, 1.4);
     const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.2, 0.35) + Math.sin(t * 0.25) * 0.04 - this.pitch) * (1 - Math.exp(-dt * 0.9));
     this.bendBody(dt, spd, pitch0, [0.6, 0.4]);   // a long, stiff body
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    if (this.surf && Math.abs(wantY - this.pos.y) < 1.5) this.pos.y += (wantY - this.pos.y) * (1 - Math.exp(-dt * 2.5));   // at the surface it rides the swell
     this.groundGuard(field, this.len * 0.18 + 1);
-    this.roll = Math.sin(t * 0.2) * 0.05 - this.yawRate * 0.8;
+    this.roll += (Math.sin(t * 0.2) * 0.05 - this.yawRate * 0.8 - this.roll) * (1 - Math.exp(-dt * 1.5));
     this.fq = easeTo(this.fq ?? 1.4, Math.min(1.6, 0.9 + spd * 0.18), dt, 1);   // flukes beat ~0.25 Hz, only a little faster in a bolt
     this.mat.userData.u.uFreq.value = this.fq; this.calfMesh.material.userData.u.uFreq.value = Math.min(2.4, 1.5 + spd * 0.22);
     this.place();
-    if (this.hasCalf) {
-      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-      const tx = this.pos.x + rx * this.len * 0.28 - ax * this.len * 0.12, ty = this.pos.y - this.len * 0.22, tz = this.pos.z + rz * this.len * 0.28 - az * this.len * 0.12;
-      const k = 1 - Math.exp(-dt * 0.9);
-      this.calfPos.x += this.pos.x - ppx; this.calfPos.y += this.pos.y - ppy; this.calfPos.z += this.pos.z - ppz;   // rides along with the mother, then drifts to its slot
-      this.calfPos.x += (tx - this.calfPos.x) * k; this.calfPos.y += (ty - this.calfPos.y) * k; this.calfPos.z += (tz - this.calfPos.z) * k;
-      const cg = field.heightAt(this.calfPos.x, this.calfPos.z) + this.len * 0.4 * 0.2 + 0.8; if (this.calfPos.y < cg) this.calfPos.y = cg;
-      this.calfMesh.position.copy(this.calfPos); this.calfMesh.rotation.set(-this.pitch, this.yaw, this.roll * 1.5);
-    }
+    this.calfStep(dt, field, ppx, ppy, ppz);
     const d = Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
     if (d > 240 || (d > 170 && this.t > 30 && this.pos.distanceTo(sub.pos) > this.lastD && this.lastD)) this.despawn();
     this.lastD = this.pos.distanceTo(sub.pos);
   }
-  despawn() { super.despawn(); this.calfMesh.visible = false; this.lastD = 0; }
+  /** the scripted breach: the pose comes from breach.js, the calf keeps to the surface below its mother */
+  breachStep(dt, field, sub) {
+    const b = this.br, ppx = this.pos.x, ppy = this.pos.y, ppz = this.pos.z, pitch0 = this.pitch;
+    b.step(dt);
+    this.pos.set(b.x, b.y, b.z); this.pitch = b.pitch; this.roll = b.roll; this.v = Math.max(1, b.vh);
+    this.breaching = b.out; this.bendBody(dt, Math.max(1, b.vh), pitch0, [0.6, 0.4]);
+    this.place(); this.calfStep(dt, field, ppx, ppy, ppz);
+    if (b.phase === 0) { this.bState = 0; this.bPlan = -1; this.breaching = false; this.v = this.speed; this.blowT = R(15, 35); this.surf = 0; this.lastD = this.pos.distanceTo(sub.pos); }
+  }
+  /** the calf rides along with its mother, drifts to its slot beside and below her, never touches the seabed and stays under the waterline */
+  calfStep(dt, field, ppx, ppy, ppz) {
+    if (!this.hasCalf) return;
+    const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const tx = this.pos.x + rx * this.len * 0.28 - ax * this.len * 0.12, ty = this.pos.y - this.len * 0.22, tz = this.pos.z + rz * this.len * 0.28 - az * this.len * 0.12;
+    const k = 1 - Math.exp(-dt * 0.9);
+    this.calfPos.x += this.pos.x - ppx; this.calfPos.y += this.pos.y - ppy; this.calfPos.z += this.pos.z - ppz;   // rides along with the mother, then drifts to its slot
+    this.calfPos.x += (tx - this.calfPos.x) * k; this.calfPos.y += (ty - this.calfPos.y) * k; this.calfPos.z += (tz - this.calfPos.z) * k;
+    const cg = field.heightAt(this.calfPos.x, this.calfPos.z) + this.len * 0.4 * 0.2 + 0.8; if (this.calfPos.y < cg) this.calfPos.y = cg;
+    const cap = capY(this.calfPos.x, this.calfPos.z, this.len * 0.4 * 0.1); if (this.calfPos.y > cap) this.calfPos.y = cap;
+    this.calfMesh.position.copy(this.calfPos); this.calfMesh.rotation.set(-this.pitch, this.yaw, this.roll * 1.5);
+  }
+  /** scripted shots / tests (game.whales.breachNow): a whale `ahead` m in front of the sub and `lat` m to the side at 15-20 m depth, heading across the sub's path, about to breach */
+  forceBreach(field, sub, id = 'humpback', ahead = 55, lat = 22) {
+    this.despawn(); this.spawn(field, sub, id);
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, wl = sea.waterline(x, z), g = field.heightAt(x, z);
+    this.pos.set(x, wl - Math.max(8, Math.min(R(15, 20), -g - this.len * 0.2 - 3)), z);
+    this.yaw = sub.yaw + (lat > 0 ? -1 : 1) * 1.45; this.yawRate = 0; this.fear = 0; this.hasCalf = false; this.calfMesh.visible = false;
+    this.br.start(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, wl - this.pos.y, this.speed); this.bState = 2; this.bPlan = -1; this.t = 31;
+    this.place(); return this;
+  }
+  /** scripted shots / tests: a whale at the surface in front of the sub, about to blow */
+  forceBlow(field, sub, id = 'humpback', ahead = 40, lat = 18) {
+    this.despawn(); this.spawn(field, sub, id);
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat;
+    this.pos.set(x, sea.waterline(x, z) - this.len * 0.1, z); this.yaw = sub.yaw + (lat > 0 ? -1 : 1) * 1.45; this.yawRate = 0; this.fear = 0; this.bPlan = -1;
+    this.surf = 1; this.nBlow = 0; this.blowGap = 0.3; this.nWant = 5; this.t = 31; this.place(); return this;
+  }
+  despawn() { super.despawn(); this.calfMesh.visible = false; this.lastD = 0; this.breaching = false; this.bState = 0; this.surf = 0; this.br.phase = 0; }
 }
 
 /** Single large solitary swimmer (manta, giant squid): wanders inside its depth band, clears hills ahead, never enters the seabed. */
@@ -466,6 +541,10 @@ class Pod {
     }
     this.rider = false; this.rp = 0; this.rdone = false; this.rt = 0; this.rjt = 0; this.rdur = 0; this.rarr = false; this.rcancel = false; this.rside = 1; this.rsub = null;
     this.steadyT = 0; this.calm = 1; this.nAg = 0; this.avx = 0; this.avy = 0; this.avz = 0;
+    // surface life: leaping (a member is in a porpoise arc) / breaching (an orca is in its full breach) are true while a body is out of the water; the photo scorer reads them
+    this.leaping = false; this.breaching = false; this.porp = false; this.fx = null;
+    this.AIR = new Uint8Array(max); this.PS = new Uint8Array(max); this.PVY = new Float32Array(max); this.PT = new Float32Array(max);   // per member: 0 swimming / 1 launched / 2 in the air, 1 = rising for a leap, vertical speed, seconds to the next leap
+    this.br = new Breach(); this.brI = -1; this.bState = 0; this.bPlan = -1; this.bClock = 0; this.bT = 0; this.bD = 16; this.surfRun = 0; this.sT = 30;
   }
   spawn(field, sub) {
     const o = this.o, a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.8, 1.8), d = R(110, 140);
@@ -492,6 +571,10 @@ class Pod {
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cur = 0; this.orb = Math.random() < 0.5 ? 1 : -1; if (this.HD) this.HD.fill(0);
     this.fq = o.beat[0] + this.speed * o.beat[1]; this.mat.userData.u.uFreq.value = this.fq;
     this.rider = !!o.ride && Math.random() < 1 / 3; this.rp = 0; this.rdone = false; this.steadyT = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0);   // a third of the dolphin pods are riders, decided here so it stays rare and special
+    this.AIR.fill(0); this.PS.fill(0); this.PVY.fill(0); this.leaping = this.breaching = false; this.brI = -1; this.bState = 0; this.br.phase = 0; this.bClock = 0; this.surfRun = 0; this.sT = R(10, 40);
+    for (let i = 0; i < this.n; i++) this.PT[i] = R(1, 8);
+    this.porp = sp.breach === 'porpoise' && Math.random() < 0.7;   // most dolphin pods cruise at the surface and porpoise while the sub is shallow
+    this.bPlan = sp.breach === 'full' && Math.random() < Math.min(1, 0.3 * breachK) ? R(30, 90) : -1; this.bD = R(15, 20);   // rare: about one orca pod in three has a breacher
   }
   bandY(y, ground) { return bandY(this.sp, y, ground, this.len * 0.5 + 1.5); }
   update(dt, field, sub) {
@@ -523,7 +606,11 @@ class Pod {
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), L = this.len;
     let gA = field.heightAt(this.pos.x, this.pos.z);
     for (const k of [1, 2, 4, 6]) gA = Math.max(gA, field.heightAt(this.pos.x + ax * L * k, this.pos.z + az * L * k));
-    const wantY = (this.rp === 1 || this.rp === 2) && sub === this.rsub ? this.bandY(Math.max(sub.pos.y - 1.2, gA + L * 0.8), gA) : this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06)), gA + L * 0.8), gA);
+    const wl0 = sea.waterline(this.pos.x, this.pos.z), dSub = Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); this.bClock += dt;
+    let wantY = (this.rp === 1 || this.rp === 2) && sub === this.rsub ? this.bandY(Math.max(sub.pos.y - 1.2, gA + L * 0.8), gA) : this.bandY(Math.max(gA + o.alt[0] + (o.alt[1] - o.alt[0]) * (0.5 + 0.5 * Math.sin(t * 0.06)), gA + L * 0.8), gA);
+    const porping = this.porp && porpoiseK > 0 && this.rp === 0 && sub.pos.y > -16;
+    if (this.sp.breach === 'full' && this.rp === 0) wantY = this.surfaceLife(dt, wantY, wl0, gA, dSub);
+    else if (porping) wantY = this.bandY(-2.2 - 0.6 * (0.5 + 0.5 * Math.sin(t * 0.06)), gA);   // near the surface: the members leap from here
     const dy = clamp((wantY - this.pos.y) * 0.2, -1.2, 2.2);
     const spd = swim(this, dt, cruise, o.burst, o.acc, o.jerk);
     this.fq = easeTo(this.fq, Math.min(o.beat[2], o.beat[0] + spd * o.beat[1]), dt, 1.2);   // tail beat eased: no sudden changes in rhythm
@@ -534,34 +621,59 @@ class Pod {
     this.avx = ax * cp * spd; this.avy = Math.sin(this.pitch) * spd; this.avz = az * cp * spd;
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), k = 1 - Math.exp(-dt * (0.8 + spd * 0.05)), arr = this.mesh.instanceMatrix.array;
     const dlx = this.pos.x - lx, dly = this.pos.y - ly, dlz = this.pos.z - lz;   // members ride along with the leader's motion, then settle softly into their slots (no lag build-up, no jitter)
-    let nAg = 0; const RM = this.RM, guard = this.rp > 0;
+    let nAg = 0, nAir = 0; const RM = this.RM, guard = this.rp > 0;
     for (let i = 0; i < this.n; i++) {
       const j = i * 3;
       let roll = this.yawRate;
-      if (RM && RM[i]) { this.rideMember(i, dt, sub, field); nAg++; roll = this.RYR[i]; }
+      if (i === this.brI) {   // the breacher of an orca pod: its pose is the script of breach.js
+        const b = this.br; b.step(dt);
+        this.P[j] = b.x; this.P[j + 1] = b.y; this.P[j + 2] = b.z; this.YAW[i] = b.yaw; this.PIT[i] = b.pitch; roll = -b.roll / 0.8;
+        this.breaching = b.out;
+        if (b.phase === 0) { this.brI = -1; this.bState = 0; this.bPlan = -1; this.breaching = false; }
+      } else if (RM && RM[i]) { this.rideMember(i, dt, sub, field); nAg++; roll = this.RYR[i]; }
       else {
         const ox = this.OFF[j], oy = this.OFF[j + 1], oz = this.OFF[j + 2];
         const bob = Math.sin(t * o.bob + this.PH[i]) * L * 0.22;
         const tx = this.pos.x + rx * ox + ax * oz, tz = this.pos.z + rz * ox + az * oz;
         let ty = this.pos.y + oy + bob;
-        const px = this.P[j], py = this.P[j + 1], pz = this.P[j + 2];
-        this.P[j] += dlx + (tx - px) * k; this.P[j + 2] += dlz + (tz - pz) * k; this.P[j + 1] += dly + (ty - py) * k;
-        const floor = field.heightAt(this.P[j], this.P[j + 2]) + this.SC[i] * 0.2 + 0.6;   // members never touch the seabed
-        if (this.P[j + 1] < floor) this.P[j + 1] = floor;
-        if (this.P[j + 1] > -1.5) this.P[j + 1] = -1.5;
-        if (guard) this.hullGuard(j, this.SC[i], sub);
+        const px = this.P[j], py = this.P[j + 1], pz = this.P[j + 2], air = this.AIR[i];
+        if (air) {   // a porpoise arc: the slot motion goes on sideways, the height is a ballistic flight (out of the water at the waterline, back in with a splash)
+          this.P[j] += dlx + (tx - px) * k; this.P[j + 2] += dlz + (tz - pz) * k;
+          this.PVY[i] -= G * dt; this.P[j + 1] += this.PVY[i] * dt;
+          const wl = sea.waterline(this.P[j], this.P[j + 2]);
+          if (air === 1 && this.P[j + 1] > wl) { this.AIR[i] = 2; splashAt(this.P[j], wl, this.P[j + 2], clamp(this.PVY[i] / 9, 0.15, 0.5), 'out', this.PVY[i]); }
+          else if (air === 2 && this.P[j + 1] <= wl && this.PVY[i] < 0) { this.AIR[i] = 0; this.P[j + 1] = wl; splashAt(this.P[j], wl, this.P[j + 2], clamp(-this.PVY[i] / 9, 0.15, 0.5), 'in', this.PVY[i]); this.PT[i] = R(5, 12) / porpoiseK; this.PVY[i] *= 0.45; }
+          if (this.AIR[i] === 2) nAir++;
+        } else {
+          const rising = this.PS[i] === 1;
+          if (rising) ty = sea.waterline(this.P[j], this.P[j + 2]) - 0.5;
+          this.P[j] += dlx + (tx - px) * k; this.P[j + 2] += dlz + (tz - pz) * k; this.P[j + 1] += dly + (ty - py) * (rising ? 1 - Math.exp(-dt * 3) : k) + this.PVY[i] * dt;
+          this.PVY[i] *= Math.exp(-dt * 2.5);   // what is left of the dive after a landing
+          const floor = field.heightAt(this.P[j], this.P[j + 2]) + this.SC[i] * 0.2 + 0.6;   // members never touch the seabed
+          if (this.P[j + 1] < floor) this.P[j + 1] = floor;
+          const cap = capY(this.P[j], this.P[j + 2], this.SC[i] * 0.14); if (this.P[j + 1] > cap) this.P[j + 1] = cap;   // a swimmer stays under the waterline
+          if (guard) this.hullGuard(j, this.SC[i], sub);
+          if (porping && spd >= 2.6) {   // every few seconds a member swings up under the surface, then leaves the water in a 0.6-1.2 m arc
+            if (!rising) { if ((this.PT[i] -= dt) <= 0) { this.PS[i] = 1; this.PT[i] = 3.5; } }
+            else if (this.P[j + 1] > cap - 0.5) { this.PVY[i] = Math.sqrt(2 * G * (R(0.6, 1.2) + Math.max(0, sea.waterline(this.P[j], this.P[j + 2]) - this.P[j + 1]))); this.AIR[i] = 1; this.PS[i] = 0; }   // apex 0.6-1.2 m above the waterline
+            else if ((this.PT[i] -= dt) <= 0) { this.PS[i] = 0; this.PT[i] = R(3, 6); }
+          } else if (rising) this.PS[i] = 0;
+          if (this.surfRun > 0 && this.fx && Math.random() < dt * 0.4 && this.P[j + 1] > cap - this.SC[i] * 0.2) this.fx.emit(this.P[j] + Math.sin(this.YAW[i]) * this.SC[i] * 0.25, this.P[j + 2] + Math.cos(this.YAW[i]) * this.SC[i] * 0.25, this.SC[i], 0, 0);   // the blow of an orca at the surface
+        }
         const vx = this.P[j] - px, vy = this.P[j + 1] - py, vz = this.P[j + 2] - pz, h = Math.hypot(vx, vz);
         if (h > 1e-4) {   // heading follows the member's own motion, within 0.5 rad of the leader's and eased
           const wy = this.yaw + clamp(angDiff(this.yaw, Math.atan2(vx, vz)), -0.5, 0.5);
           this.YAW[i] += angDiff(this.YAW[i], wy) * (1 - Math.exp(-dt * 4));
           this.PIT[i] += (clamp(Math.atan2(vy, h), -0.5, 0.5) - this.PIT[i]) * (1 - Math.exp(-dt * 5));
         }
+        if (this.AIR[i]) this.PIT[i] = clamp(Math.atan2(this.PVY[i], Math.max(1, spd)), -1, 1);   // the body follows the arc
       }
       _pq.setFromEuler(_pe.set(-this.PIT[i], this.YAW[i], -roll * 0.8));
       _pm.compose(_pv.set(this.P[j], this.P[j + 1], this.P[j + 2]), _pq, _ps.setScalar(this.SC[i]));
       _pm.toArray(arr, i * 16);
       bendInstance(this.mesh, i, this.P[j], this.P[j + 1], this.P[j + 2], this.YAW[i], this.PIT[i], this.SC[i], o.bend);   // members arc through turns like the leader
     }
+    this.leaping = nAir > 0;
     this.nAg = nAg;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.HD) {   // heads turn toward the sub (not past the shoulder: a sub behind the member leaves the head straight) and ease back when the curiosity fades
@@ -577,7 +689,27 @@ class Pod {
     }
     if (Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 220) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; this.rp = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0); resetBend(this.mesh); if (this.HD) this.HD.fill(0); }
+  /** orcas: now and then the pod comes up to breathe (blows), and a rare pod sends one member on a full breach (breach.js) after diving to 15-20 m. Returns the leader's wanted height. */
+  surfaceLife(dt, wantY, wl, gA, dSub) {
+    const L = this.len;
+    if (this.bState === 0 && this.bPlan > 0 && this.bClock > this.bPlan && dSub > 45 && dSub < 150 && this.surfRun <= 0 && this.n > 1) {
+      if (wl - Math.max(wl - this.bD, gA + L * 0.8 + 1) >= 8) { this.bState = 1; this.bT = 0; } else this.bPlan = -1;
+    }
+    if (this.bState === 1) {
+      this.bT += dt; const tY = Math.max(wl - this.bD, gA + L * 0.8 + 1);
+      if (this.pos.y <= tY + 2) {
+        const i = 1 + Math.floor(Math.random() * (this.n - 1)); this.brI = i;
+        this.br.start(this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2], this.yaw, this.SC[i], Math.max(8, wl - this.P[i * 3 + 1]), this.v ?? this.speed, 0.45, 0.8); this.bState = 2;
+      } else if (this.bT > 60) { this.bState = 0; this.bPlan = -1; }
+      return tY;
+    }
+    if (this.bState === 2) return wantY;
+    if (this.surfRun > 0) { this.surfRun -= dt; if (this.surfRun <= 0) this.sT = R(30, 60); return wl - L * 0.12 - 0.35; }
+    if ((this.sT -= dt) <= 0 && dSub < 170 && this.fear < 0.2) this.surfRun = R(8, 13);
+    return wantY;
+  }
+  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; this.rp = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0); resetBend(this.mesh); if (this.HD) this.HD.fill(0);
+    this.AIR.fill(0); this.PS.fill(0); this.PVY.fill(0); this.leaping = this.breaching = false; this.brI = -1; this.bState = 0; this.br.phase = 0; this.surfRun = 0; }
   /** a steady cruise nearby arms the ride: speed 2.5 to 6 m/s, no boost, slow heading and pitch change, clear of the seabed and the surface; held for 2.5 s with the pod within 60 m */
   rideCheck(dt, field, sub) {
     const d = this.pos.distanceTo(sub.pos);
@@ -679,7 +811,7 @@ class Pod {
     P[j] += Math.sin(this.YAW[i]) * cp * v * dt; P[j + 1] += Math.sin(this.PIT[i]) * v * dt; P[j + 2] += Math.cos(this.YAW[i]) * cp * v * dt;
     const floor = field.heightAt(P[j], P[j + 2]) + sc * 0.2 + 0.6;   // never touches the seabed or breaks the surface
     if (P[j + 1] < floor) P[j + 1] = floor;
-    if (P[j + 1] > -1.5) P[j + 1] = -1.5;
+    { const cap = capY(P[j], P[j + 2], sc * 0.14); if (P[j + 1] > cap) P[j + 1] = cap; }   // a rider never breaks the surface
     const clear = this.hullGuard(j, sc, sub);
     if (m <= 3 && clear < 1.2) this.rcancel = true;   // a rider closer than 1.2 m to the hull spooks the pod
     // state changes
@@ -721,6 +853,14 @@ export class Fauna {
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));
     this.whale = new Whale(scene, { humpback: humpbackGeometry(), blue: blueWhaleGeometry() });
+    this.spouts = new Spouts(scene); this.whale.fx = this.spouts; for (const p of this.pods) p.fx = this.spouts;
+    this.lastSub = null;
+    /** scripted shots / tests, reachable as __game.whales: breachNow(id = 'humpback' | 'orca', ahead, lat), blowNow(id, ahead, lat); `sub` defaults to the sub last flown */
+    this.whales = {
+      whale: this.whale,
+      breachNow: (id = 'humpback', ahead = 55, lat = 22, sub = this.lastSub) => (id === 'orca' ? this.forceOrcaBreach(sub, ahead, lat) : this.whale.forceBreach(this.field, sub, id, ahead, lat)),
+      blowNow: (id = 'humpback', ahead = 40, lat = 18, sub = this.lastSub) => this.whale.forceBlow(this.field, sub, id, ahead, lat),
+    };
     this.threats = [{ x: 0, y: 0, z: 0, r: 8 }];
     /** whales that can sing, for the audio: { n, list: [{ key, id, x, y, z }] }, a pool refilled every update (groups add theirs through `voices(add)`) */
     this.voices = { n: 0, list: [] };
@@ -751,6 +891,7 @@ export class Fauna {
     this.sharks.forEach((s, i) => { s.timer = i === 0 ? 4 : R(25, 90); });
   }
   update(dt, sub, phase = 'day') {
+    this.lastSub = sub;
     this.frame++; this.phase = phase;
     const rate = this._rate; this._ph = phase;
     const th = this.threats; th.length = 0;
@@ -816,14 +957,26 @@ export class Fauna {
     return best;
   }
   forceWhale(sub) { this.whale.spawn(this.field, sub); }
-  /** scripted shots / tests: a dolphin pod (a bow rider unless `rider` is false) `ahead` m in front of the sub and `lat` m to the side, level with it, heading the way the sub does; null if the water is too shallow */
-  forceDolphins(sub, rider = true, ahead = 30, lat = 15) {
+  /** scripted shots / tests: an orca pod `ahead` m in front of the sub and `lat` m to the side at 15-20 m depth, one member about to breach; null if the water is too shallow */
+  forceOrcaBreach(sub, ahead = 55, lat = 22) {
+    const p = this.pods.find((q) => q.o.kind === 'orca'); if (!p) return null;
+    p.despawn(); p.spawn(this.field, sub); if (!p.active) return null;
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, wl = sea.waterline(x, z), g = this.field.heightAt(x, z);
+    const D = Math.max(8, Math.min(R(15, 20), -g - p.len * 0.8 - 2)), y = wl - D, dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
+    p.pos.set(x, y, z); p.yaw = sub.yaw + (lat > 0 ? -1 : 1) * 1.45; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = false; p.bPlan = -1; p.porp = false;
+    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = p.yaw; p.PIT[i] = 0; }
+    const i = Math.min(1, p.n - 1); p.brI = i; p.bState = 2; p.br.start(p.P[i * 3], p.P[i * 3 + 1], p.P[i * 3 + 2], p.yaw, p.SC[i], D, p.speed, 0.45, 0.8);
+    return p;
+  }
+  /** scripted shots / tests: a dolphin pod (a bow rider unless `rider` is false) `ahead` m in front of the sub and `lat` m to the side, level with it, heading the way the sub does; null if the water is too shallow.
+   *  porpoise: a pod that cruises at the surface and leaps (whatever the sub's depth) */
+  forceDolphins(sub, rider = true, ahead = 30, lat = 15, porpoise = false) {
     const p = this.pods.find((q) => q.o.ride); if (!p) return null;
     p.despawn(); p.spawn(this.field, sub); if (!p.active) return null;
-    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, y = Math.max(sub.pos.y, this.field.heightAt(x, z) + 6);
+    const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, y = porpoise ? -2.4 : Math.max(sub.pos.y, this.field.heightAt(x, z) + 6);
     const dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
-    p.pos.set(x, y, z); p.yaw = sub.yaw; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = rider;
-    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = sub.yaw; p.PIT[i] = 0; }
+    p.pos.set(x, y, z); p.yaw = sub.yaw; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = rider && !porpoise; p.porp = porpoise;
+    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = sub.yaw; p.PIT[i] = 0; p.PT[i] = R(0.5, 4); }
     return p;
   }
 }

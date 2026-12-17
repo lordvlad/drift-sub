@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bus } from './bus.js';
 import { registerSetting } from './settings.js';
+import { sea } from './sea.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** Motor overheating. Heat rises when the sub runs above HEAT_FROM of its full-power top speed (boost about doubles that), cools faster the slower it goes. */
@@ -10,6 +11,15 @@ const DBG = { burst: 1.6, heat: true, damage: true };
 registerSetting({ id: 'sub.burst', group: 'Sub', label: 'Burst thrust factor (x, 1.6 = normal)', type: 'number', min: 1, max: 6, step: 0.1, value: 1.6, apply: (v) => { DBG.burst = v; } });
 registerSetting({ id: 'sub.heat', group: 'Sub', label: 'Motor heat', type: 'bool', value: true, apply: (v) => { DBG.heat = v; } });
 registerSetting({ id: 'sub.damage', group: 'Sub', label: 'Hull damage (off = invulnerable)', type: 'bool', value: true, apply: (v) => { DBG.damage = v; } });
+/** Surface physics (see Sub._medium): trimB = buoyancy factor B while floating (surface trim, 1 = neutral), airDrag / gravity = scales, entry drag spike */
+const GRAV = 9.81;
+const SURF = { trimB: 1.35, airDrag: 1, gravity: 1 };
+registerSetting({ id: 'surface.trim', group: 'Surface', label: 'Surface trim buoyancy B (x, 1 = neutral; floats with a quarter of the hull out at 1.35)', type: 'number', min: 1, max: 2.5, step: 0.05, value: 1.35, apply: (v) => { SURF.trimB = v; } });
+registerSetting({ id: 'surface.airdrag', group: 'Surface', label: 'Air drag (x)', type: 'number', min: 0, max: 8, step: 0.1, value: 1, apply: (v) => { SURF.airDrag = v; } });
+registerSetting({ id: 'surface.gravity', group: 'Surface', label: 'Gravity (x, 9.81 m/s² out of the water)', type: 'number', min: 0, max: 3, step: 0.05, value: 1, apply: (v) => { SURF.gravity = v; } });
+let surfacedSeen = false;   // the 'drift-surfaced' key (the first time any sub floats), cached
+try { surfacedSeen = localStorage.getItem('drift-surfaced') === '1'; } catch { /* no storage */ }
+const wrapPi = (a) => a - 6.283185307179586 * Math.round(a / 6.283185307179586);
 
 export class Sub {
   constructor(model) {
@@ -19,7 +29,16 @@ export class Sub {
     this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.pitchRate = 0;
     this.throttle = 0; this.omega = 0; this.speed = 0; this.vf = 0; this.propAngle = 0;
     this.t = 0; this.touchedGround = 0;
-    this.propPos = new THREE.Vector3(); this.ceil = -2.4; this.limit = 0;
+    this.propPos = new THREE.Vector3(); this.limit = 0;
+    /** surface state (see _medium), read by everyone: phi = submerged fraction 0..1 (1 = fully under), water = waterline height under the sub (m), air = hull centre above that (m, negative under),
+     *  airborne = phi < 0.05 and not touching the ground, floating = at the waterline (|air| < 1.2 R, not airborne, surface trim on or phi < 0.95) */
+    this.phi = 1; this.airborne = false; this.floating = false; this.water = 0; this.air = -99;
+    this.phiProp = 1; this.sBow = 1; this.sStern = 1; this.sPort = 1; this.sStar = 1;   // submersion of the bow, stern, port and starboard samples and of the propeller
+    this.trim = 0; this.trimOn = false; this.riseHold = 0;   // surface trim: B eases to SURF.trimB while the rise lever is held near the waterline
+    this.blowB = 1; this.blowT = 0; this.blowDur = 0;   // ballast blow: buoyancy factor and seconds left (see blow())
+    this.grounded = false; this.beachT = 0; this._n = [0, 1, 0];
+    this.B = 1; this.trimK = 0; this._kAir = 0; this._phiPrev = 1;
+    this._in = true; this._airT = 0; this._apex = 0; this._airPrev = -99; this.leaps = 0; this.apexBest = 0;
     this.damage = 0; this.depthCap = 60; this.maxDepth = 60; this.stats = { thrust: 1, turn: 1, fragility: 1, lateral: false };
     this.radius = model.radius ?? 0.9; this.latThrottle = 0; this.hurtFlash = 0; this.scrape = 0; this.hitCool = 0; this.hitCount = 0; this.hitSev = 0;
     /** small handling multipliers earned through the logbook (see features/logbook.js): turn, thrust, bump (hull damage taken), repair (self-repair rate). Each within ±15%. */
@@ -58,23 +77,101 @@ export class Sub {
     const steep = clamp((0.93 - n[1]) / 0.12, 0, 1), rock = Math.max(steep, field.rockAt(this.pos.x, this.pos.z) * 0.55 * clamp((0.985 - n[1]) / 0.05, 0, 1));
     return 0.15 + 0.85 * rock;
   }
+  /** Ballast blow: buoyancy factor `B` for `dur` s (the tanks are emptied at once: an emergency ascent at depth, a surge near the surface). Does nothing in the air. Returns whether it fired. */
+  blow(B, dur) {
+    if (this.airborne) return false;
+    this.blowB = B; this.blowT = this.blowDur = dur;
+    return true;
+  }
+  _splash(dir, vrel) {
+    const power = clamp(Math.abs(vrel) / 9, 0, 1);
+    if (power >= 0.04) bus.emit('splash', { x: this.pos.x, y: this.water, z: this.pos.z, power, dir, vy: this.vel.y });
+  }
+  /**
+   * The medium around the hull, once per step: waterline under the sub (`water`, `air`), the submerged fraction `phi` from bow, stern, port and starboard samples (each a
+   * sphere of the hull radius against sea.waterline), the propeller's own submersion `phiProp`, then the surface trim (buoyancy B eases to SURF.trimB while the rise lever
+   * is held for 0.6 s within 1.5 m of the waterline; diving eases it back), the ballast blow, and the contract events (splash in / out, leap, surfaced).
+   * Fully under: every sample is 1, B = 1 and nothing here changes the old neutral-hull behaviour.
+   */
+  _medium(dt, inRise, forced) {
+    const p = this.pos, f = this.fwd, R = this.radius, st = this.stats, keel = st.keel || 0, hl = 0.6 * R, side = 0.7 * R;
+    const w = this.water = sea.waterline(p.x, p.z), air = this.air = p.y - w, S = sea.state;
+    if (p.y - keel + hl + R < -1.06 * S.amp * (1 + S.gust)) {   // even the highest sample is below the deepest trough: fully under
+      this.phi = 1; this.phiProp = 1; this.sBow = this.sStern = this.sPort = this.sStar = 1;
+    } else {
+      const yb = p.y - keel, inv = 0.5 / R, rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);   // keel: how far the displaced volume sits below the hull centre (the drone floats high)
+      const hx = f.x * hl, hy = f.y * hl, hz = f.z * hl, sx = rx * side, sz = rz * side;
+      this.sBow = clamp(0.5 + (sea.waterline(p.x + hx, p.z + hz) - (yb + hy)) * inv, 0, 1);
+      this.sStern = clamp(0.5 + (sea.waterline(p.x - hx, p.z - hz) - (yb - hy)) * inv, 0, 1);
+      this.sPort = clamp(0.5 + (sea.waterline(p.x - sx, p.z - sz) - yb) * inv, 0, 1);
+      this.sStar = clamp(0.5 + (sea.waterline(p.x + sx, p.z + sz) - yb) * inv, 0, 1);
+      this.phi = (this.sBow + this.sStern + this.sPort + this.sStar) * 0.25;
+      const pp = this.propPos, ph = clamp(R * 0.3, 0.1, 0.35);
+      this.phiProp = clamp(0.5 + (sea.waterline(pp.x, pp.z) - pp.y) * 0.5 / ph, 0, 1);
+    }
+    const phi = this.phi;
+    // crossings of the hull: splash events with a power from the vertical speed relative to the waterline (hysteresis, so bobbing does not chatter)
+    const vrel = this._airPrev > -50 && dt > 1e-4 ? (air - this._airPrev) / dt : 0; this._airPrev = air;
+    if (this._in && phi < 0.4) { this._in = false; this._splash('out', vrel); }
+    else if (!this._in && phi > 0.6) { this._in = true; this._splash('in', vrel); }
+    // airborne arcs: the apex is measured above the waterline, 'leap' fires when the arc ends
+    const was = this.airborne;
+    this.airborne = phi < 0.05 && !this.grounded;
+    if (this.airborne) { this._airT += dt; if (air > this._apex) this._apex = air; }
+    else if (was) {
+      if (this._airT >= 0.25) { this.leaps++; this.apexBest = Math.max(this.apexBest, this._apex); bus.emit('leap', { height: this._apex, t: this._airT }); }
+      this._airT = 0; this._apex = 0;
+    }
+    // surface trim: rise lever held 0.6 s near the waterline -> B eases to trimB; the lever then only holds it there. Lowering the lever (diving) eases B back to 1 with a gurgle.
+    const near = air > -1.5;
+    if (inRise < -0.05 || !near) {
+      if (this.trimOn && near && this.trim > 0.4) bus.emit('gurgle', { x: p.x, y: w, z: p.z });
+      this.trimOn = false; this.riseHold = 0;
+    } else if (inRise > 0.05 && !forced) { this.riseHold += dt; if (this.riseHold >= 0.6) this.trimOn = true; }
+    else if (!this.trimOn) this.riseHold = 0;
+    this.trim += ((this.trimOn ? 1 : 0) - this.trim) * (1 - Math.exp(-dt * (this.trimOn ? 3 : 4)));
+    const tb = Math.min(SURF.trimB, st.buoyMax || 99);
+    this.trimK = tb > 1 ? this.trim * clamp(1 - Math.max(0, -air - 0.5 * R), 0, 1) : 0;   // full strength from the waterline down to the hull top, fading out over the next metre
+    let B = 1 + (tb - 1) * this.trimK;
+    if (this.blowT > 0) {
+      this.blowT = Math.max(0, this.blowT - dt);
+      const el = this.blowDur - this.blowT, env = Math.min(1, el / 0.1) * Math.min(1, this.blowT / 0.15);
+      B = Math.max(B, 1 + (this.blowB - 1) * env);
+    }
+    this.B = B;
+    this.floating = !this.airborne && Math.abs(air) < R * 1.2 && (this.trim > 0.5 || phi < 0.95);
+    if (this.floating && !surfacedSeen) {
+      surfacedSeen = true;
+      try { localStorage.setItem('drift-surfaced', '1'); } catch { /* no storage */ }
+      bus.emit('surfaced', {});
+    }
+  }
   update(dt, input, terrain, field, fauna) {
     this.t += dt;
     const forced = this.forceRise > 0;
     if (forced) this.forceRise = Math.max(0, this.forceRise - dt);
     const inThrust = forced ? Math.min(input.thrust, 0.25) : input.thrust, inRise = forced ? 1 : input.rise;
+    this._medium(dt, inRise, forced);
+    const phi = this.phi;
     const sp = this.vel.length();
     const eff = 0.45 + 0.55 * Math.min(1, sp / 4);
     // angular inertia: key torque + mouse impulses, exponential damping
     const tk = this.stats.turn * this.tweaks.turn, mk = Math.sqrt(tk);   // agile subs: stronger torque and higher rate limits (mouse a little less so)
-    this.yawRate += (-input.turn * 2.4 * eff * tk) * dt - input.takeLookX() * 0.0094 * input.sens * mk;
-    this.pitchRate += -input.takeLookY() * 0.0094 * input.sens * mk;
+    this.yawRate += (-input.turn * 2.4 * eff * tk) * dt * phi - input.takeLookX() * 0.0094 * input.sens * mk * phi;   // rudder and steering need water (phi = submerged fraction)
+    this.pitchRate += -input.takeLookY() * 0.0094 * input.sens * mk * phi;
+    if (phi < 1) {   // at the waterline the bow / stern submersion tilts the hull with the waves; in the air the nose follows the velocity like a dart
+      const vv = this.vel, kAir = clamp((1 - phi - 0.5) * 2, 0, 1);
+      this.pitchRate += 10 * (this.sBow - this.sStern) * dt / (1 + vv.y * vv.y * 0.16);   // (a hull ploughing through the surface at speed is not turned by it)
+      if (kAir > 0 && sp > 0.8) this.pitchRate += wrapPi(Math.atan2(vv.y, Math.hypot(vv.x, vv.z)) - this.pitch) * 10 * kAir * dt;
+      this._kAir = kAir;
+    } else this._kAir = 0;
     const damp = Math.exp(-dt * 2.6);
     this.yawRate = clamp(this.yawRate * damp, -1.5 * tk, 1.5 * tk);
-    this.pitchRate = clamp(this.pitchRate * damp, -1.2 * mk, 1.2 * mk);
+    const pLim = 1.2 * mk * (1 + this._kAir);
+    this.pitchRate = clamp(this.pitchRate * damp, -pLim, pLim);
     this.yaw += this.yawRate * dt;
     this.pitch += this.pitchRate * dt;
-    if (Math.abs(this.pitchRate) < 0.05) this.pitch -= this.pitch * 0.1 * dt;           // gentle self-righting
+    if (Math.abs(this.pitchRate) < 0.05) this.pitch -= this.pitch * 0.1 * dt * phi;           // gentle self-righting
     if (this.pitch > 1.2) { this.pitch = 1.2; this.pitchRate = Math.min(0, this.pitchRate); }
     if (this.pitch < -1.2) { this.pitch = -1.2; this.pitchRate = Math.max(0, this.pitchRate); }
 
@@ -103,13 +200,18 @@ export class Sub {
     const boost = input.boost && !mo.overheated, over = clamp((1 - mo.capK) / (1 - HEAT_CAP), 0, 1);
     this.boosting = !!boost;   // read by the fauna (dolphins riding the bow wave leave when the sub boosts)
     const thrust = this.throttle * tt * (boost ? DBG.burst : 1) * mo.capK;
-    const along = thrust - (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap);
-    const latK = 1.5 + 0.25 * lm;
-    let ax = f.x * along - lx * latK, ay = f.y * along - ly * latK + inRise * 2.4 * (forced ? 3.2 : 1), az = f.z * along - lz * latK;
-    const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust;
+    const along = thrust * this.phiProp - phi * (0.32 * vf + 0.035 * vf * Math.abs(vf)) - over * 2.5 * Math.max(0, vf - vcap) * phi;
+    const latK = (1.5 + 0.25 * lm) * phi;
+    // water entry: a drag spike while the submerged fraction ramps up (the hull slams the surface); in the air only a small quadratic drag
+    const entry = 0.11 * clamp((phi - this._phiPrev) / Math.max(dt, 1e-4) * 0.6, 0, 1), cAir = 0.006 * SURF.airDrag * (1 - phi);
+    this._phiPrev = phi;
+    // gravity -g always, buoyancy +g * phi * B: zero net force while fully under at B = 1 (the old neutral hull)
+    const gnet = GRAV * SURF.gravity * (phi * this.B - 1);
+    let ax = f.x * along - lx * latK - v.x * sp * (entry + cAir), ay = f.y * along - ly * latK + inRise * 2.4 * (forced ? 3.2 : 1) * phi * (1 - this.trimK) + gnet - v.y * sp * (entry + cAir), az = f.z * along - lz * latK - v.z * sp * (entry + cAir);
+    const rx0 = -Math.cos(this.yaw), rz0 = Math.sin(this.yaw), lat = this.latThrottle * 4.2 * this.stats.thrust * this.phiProp;
     ax += rx0 * lat; az += rz0 * lat;
-    ay -= v.y * 0.5 * (inRise !== 0 ? 0 : 0.3);   // a touch of extra vertical damping when hovering
-    if (this.pinned) { ax = -v.x * 4; ay = -v.y * 4; az = -v.z * 4; }   // held in place: brake whatever drift is left
+    ay -= v.y * (0.5 * (inRise !== 0 ? 0 : 0.3) * phi + 10 * phi * (1 - phi) / (1 + v.y * v.y * 0.5));   // a touch of extra vertical damping when hovering; the hull at the waterline damps its slow heave (not a fast climb out)
+    if (this.pinned) { ax = -v.x * 4; ay = -v.y * 4 + gnet; az = -v.z * 4; }   // held in place: brake whatever drift is left (a pinned hull still floats)
 
     // ground cushion + contact (stats.cushion: how far above the seabed the soft push starts; a mini drone gets a short one so it fits narrow gaps)
     const gh = field.heightAt(this.pos.x, this.pos.z), CU = this.stats.cushion ?? 2.5;
@@ -123,13 +225,16 @@ export class Sub {
       if (clear < R && vin < -0.8) this.hit(-vin, this.groundHardness(n, field));
     }
     v.x += ax * dt; v.y += ay * dt; v.z += az * dt;
+    if (st.vyCap && this.air > -2 && v.y > st.vyCap) v.y = st.vyCap;   // the mini drone never climbs fast enough near the surface to leave the water
     this.pos.addScaledVector(v, dt);
+    if (st.vyCap) { const top = sea.waterline(this.pos.x, this.pos.z) + 0.05 + (st.keel || 0) * 0.2; if (this.pos.y > top) { this.pos.y = top; if (v.y > 0) v.y = 0; } }   // the drone rides the waves: it can never get airborne
 
     // hard contact
     const gh2 = field.heightAt(this.pos.x, this.pos.z);
+    this.grounded = false;
     if (this.pos.y < gh2 + R - 0.1) {
       const n = field.normalAt(this.pos.x, this.pos.z, [0, 0, 0]);
-      this.pos.y = gh2 + R - 0.1;
+      this.pos.y = gh2 + R - 0.1; this.grounded = true;
       const vn = v.x * n[0] + v.y * n[1] + v.z * n[2];
       if (vn < 0) {
         v.x -= n[0] * vn * 1.1; v.y -= n[1] * vn * 1.1; v.z -= n[2] * vn * 1.1; this.touchedGround = Math.min(1, -vn / 3);
@@ -137,6 +242,15 @@ export class Sub {
         this.hit(-vn, this.groundHardness(n, field));
       }
     }
+    // beaching: aground with most of the hull out of the water, sand drags the hull; stuck for 2 s, it slides slowly back down the slope into the water
+    if (this.grounded && phi < 0.3) {
+      this.beachT += dt;
+      const k = Math.exp(-dt * 3); v.x *= k; v.z *= k;
+      if (this.beachT > 2) {
+        const n = field.normalAt(this.pos.x, this.pos.z, this._n), hm = Math.hypot(n[0], n[2]);
+        if (hm > 0.005) { v.x += (n[0] / hm) * 1.2 * dt; v.z += (n[2] / hm) * 1.2 * dt; }
+      }
+    } else this.beachT = Math.max(0, this.beachT - dt * 2);
     const bump = terrain.collide(this.pos, v, R);
     if (bump > 0) this.hit(bump, terrain.impactK);
     const whump = fauna ? fauna.collide(this.pos, v, R) : 0;   // whales are big and do not step aside
@@ -153,7 +267,7 @@ export class Sub {
     if (deep > 0) { v.y += deep * 2.2 * dt; if (v.y < 0) v.y *= Math.exp(-dt * deep * 0.8); }
     if (this.pos.y < -this.depthCap) { this.pos.y = -this.depthCap; v.y = Math.max(0, v.y); }
     this.limit = clamp((-this.pos.y - (this.maxDepth - 8)) / 8, 0, 1);
-    if (this.pos.y > this.ceil) { v.y -= (this.pos.y - this.ceil) * 3 * dt; if (this.pos.y > this.ceil + 0.8) { this.pos.y = this.ceil + 0.8; v.y = Math.min(0, v.y); } }
+    // (the old ceiling at the surface is gone: the submersion model above lets the hull float, or leave the water)
 
     this.speed = v.length();
     this.vf = v.dot(f);
@@ -166,7 +280,7 @@ export class Sub {
     // visuals
     const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);   // right vector
     const slip = v.x * rx + v.z * rz;
-    const rollT = clamp(-this.yawRate * 0.5 - slip * 0.05, -0.5, 0.5);
+    const rollT = phi < 1 ? clamp(-this.yawRate * 0.5 - slip * 0.05 - 1.6 * (this.sStar - this.sPort), -0.7, 0.7) : clamp(-this.yawRate * 0.5 - slip * 0.05, -0.5, 0.5);   // at the waterline the waves heel the hull (starboard side deeper = starboard side lifts)
     this.roll += (rollT - this.roll) * (1 - Math.exp(-dt * 3));
     const m = this.model.group;
     const bob = Math.sin(this.t * 0.8) * 0.04;

@@ -1,5 +1,5 @@
 /**
- * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs, open-water areas and the sunken ruins (31 pages).
+ * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs, open-water areas, the sunken ruins and the islands (34 pages).
  * Page content: src/data/terrain-sheets.js (each entry documents its unlock `criterion`); the rules are below and
  * mirror those strings. Everything is read from the photo-shot descriptor (shot.landmarks / biomes / depth / coral / weed)
  * plus, for reef variants and camera height, the field around the sub at the moment of the snapshot.
@@ -86,6 +86,10 @@ export const RULES = {
   ruinstatue: (s) => ruin(s, ['statue', 'colossus'], 70, 0.2),
   ruincolumns: (s) => ruin(s, ['column', 'toppled', 'columns'], 60, 0.2),
   ruincity: (s, b, c) => cityView(s, c),
+  // islands (biomes-islands.js): shot.landmarks holds an island within 800 m of the camera (photo.js), seen from above the waves or from under them
+  islet: (s) => lm(s, 'islet', 400, 0.08),
+  volisland: (s) => lm(s, 'volisland', 850, 0.12),
+  cay: (s) => lm(s, 'cay', 600, 0.08),
 };
 
 /** every terrain page this shot qualifies for: [[id, { x, y, frac }], ...] */

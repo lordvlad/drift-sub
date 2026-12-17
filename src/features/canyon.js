@@ -315,7 +315,7 @@ function update(dt, g) {
   if (S.phase === 'rise') {   // lifted out of the canyon until clear of the rim
     S.rise += dt; sub.forceRise = 0.3;
     project(c, x, z);
-    if (sub.pos.y > rimAtP(c) + sub.radius + CFG.riseClear || sub.pos.y > sub.ceil - 0.6 || S.rise > CFG.riseMax) release();
+    if (sub.pos.y > rimAtP(c) + sub.radius + CFG.riseClear || sub.pos.y > sub.water - 3 || S.rise > CFG.riseMax) release();
     return;
   }
   // phase 'run'

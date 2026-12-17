@@ -44,19 +44,27 @@ const night = (sh) => sh.phase === 'night';
 const hunt = (s, sh, others) => decent(s, sh, 0.15) && others.some((o) => PREY.has(o.cls) && (o.frac || 0) >= 0.03);
 const decent = (s, sh, min = 0.08) => (s.frac || 0) >= min && sharpShot(sh);
 
+/** a seal, sea lion or walrus resting on an island (s.haul, groups/pinnipeds.js) in the evening light */
+const ISLES = ['islet', 'volisland', 'cay'];
+const haulDusk = ({ s, sh }) => !!s.haul && sh.phase === 'evening' && decent(s, sh, 0.05);
+/** ★★★ for any animal in an over-under shot (lens at the waterline, the waterline across the middle of the frame, shot.over) of an island that fills a good part of the frame, over a reef seafloor */
+const OVERUNDER = {
+  test: ({ s, sh }) => typeof sh.over === 'number' && sh.over >= 0.3 && sh.over <= 0.7 && (sh.landmarks || []).some((l) => ISLES.includes(l.type) && (l.frac || 0) >= 0.1) && (sh.biomes?.reef || 0) + (sh.biomes?.bigreef || 0) >= 0.25 && decent(s, sh, 0.01),
+  hint: 'two worlds in one frame',
+};
 /** Species-specific ★★★ rules: id -> { test(ctx), hint } where ctx = { s (spot), sh (shot), sp, cls, others (other spots) } */
 const RULES = {
   blue: { test: ({ s, sh }) => (s.frac || 0) >= 0.05 && (sh.blur ?? 0) <= 0.6, hint: 'a giant among giants' },
   giantsquid: { test: ({ s, sh }) => (s.frac || 0) >= 0.05 && (sh.blur ?? 0) <= 0.6, hint: 'it is rarely seen at all' },
-  humpback: { test: ({ s, sh }) => !!sh.calf && decent(s, sh, 0.05), hint: 'it is not always alone' },
-  orca: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.06), hint: 'a family affair' },
+  humpback: { test: ({ s, sh }) => (!!sh.calf && decent(s, sh, 0.05)) || (!!(s.air || s.leap) && decent(s, sh, 0.05)), hint: 'it is not always alone' },   // or caught in mid-breach
+  orca: { test: ({ s, sh }) => (count(s) >= 3 && decent(s, sh, 0.06)) || (!!(s.air || s.leap) && decent(s, sh, 0.05)), hint: 'a family affair' },
   narwhal: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.06), hint: 'a family affair' },
   beluga: { test: ({ s, sh }) => count(s) >= 4 && decent(s, sh, 0.05), hint: 'it is curious, and rarely alone' },
-  dolphin: { test: ({ s, sh }) => count(s) >= 5 && decent(s, sh, 0.05), hint: 'the more the merrier' },
+  dolphin: { test: ({ s, sh }) => (count(s) >= 5 && decent(s, sh, 0.05)) || (!!(s.air || s.leap) && decent(s, sh, 0.04)), hint: 'the more the merrier' },   // or one in mid-air
   manta: { test: ({ s, sh }) => (hasLM(sh, ['arch', 'bigreef']) || count(s) >= 2) && decent(s, sh, 0.1), hint: 'it loves the big architecture of the sea' },
-  seal: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'it is curious, and rarely alone' },
-  sealion: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.05), hint: 'playtime is better with friends' },
-  walrus: { test: ({ s, sh }) => decent(s, sh, count(s) >= 2 ? 0.07 : 0.22), hint: 'keep very still, and get close' },
+  seal: { test: (c) => (count(c.s) >= 2 && decent(c.s, c.sh, 0.06)) || haulDusk(c), hint: 'it is curious, and rarely alone' },   // or hauled out on an island at dusk
+  sealion: { test: (c) => (count(c.s) >= 3 && decent(c.s, c.sh, 0.05)) || haulDusk(c), hint: 'playtime is better with friends' },
+  walrus: { test: (c) => decent(c.s, c.sh, count(c.s) >= 2 ? 0.07 : 0.22) || haulDusk(c), hint: 'keep very still, and get close' },
   dugong: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'a mother keeps her calf close' },
   cuttlefish: { test: ({ s, sh }) => count(s) >= 2 && decent(s, sh, 0.06), hint: 'two of a kind, in colourful conversation' },
   nautilus: { test: ({ s, sh }) => night(sh) && (sh.depth ?? 99) <= 40 && decent(s, sh, 0.08), hint: 'it rises from the dark when the light is gone' },
@@ -70,6 +78,16 @@ const RULES = {
   spidercrab: { test: ({ s, sh }) => !!s.display && decent(s, sh, 0.15), hint: 'it stands tall for those who stay calm' },
   hermitcrab: { test: ({ s, sh }) => count(s) >= 2 && !!s.out && decent(s, sh, 0.05), hint: 'a quiet street of tiny homes' },
   hardclam: { test: ({ s, sh }) => !!s.open && decent(s, sh, 0.06), hint: 'it only comes out when it feels safe' },
+  // the surface (groups/birds.js, the flying fish of groups/pelagic.js): s.air = an individual above the waves, s.leap = the animal's own breaching / leaping flag, s.plunge = a bird at the moment it enters the water
+  flyingfish: { test: ({ s, sh }) => !!(s.air || s.leap) && decent(s, sh, 0.01), hint: 'it glides far on its fins' },
+  browngull: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.012), hint: 'a gull is never alone' },
+  laughinggull: { test: ({ s, sh }) => count(s) >= 4 && decent(s, sh, 0.012), hint: 'it loves the company of others' },
+  booby: { test: ({ s, sh }) => !!s.plunge && decent(s, sh, 0.02), hint: 'it plunges, and so must you' },
+  pelican: { test: ({ s, sh }) => !!s.plunge && decent(s, sh, 0.02), hint: 'it dives on its prey from high above' },
+  frigatebird: { test: ({ s, sh }) => decent(s, sh, 0.03) && (count(s) >= 2 || hasLM(sh, ['islet', 'volisland', 'cay'])), hint: 'a master of the wind' },
+  albatross: { test: ({ s, sh }) => !!s.air && decent(s, sh, 0.03) && !hasLM(sh, ['islet', 'volisland', 'cay']), hint: 'it rides the wind over the open sea' },
+  puffin: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.02), hint: 'above the waves, this is a rare sight' },
+  greenturtle: { test: ({ s, sh }) => !!s.nest && decent(s, sh, 0.04), hint: 'it comes ashore when the sea is dark' },   // s.nest: ashore, digging, laying or covering a nest (groups/turtles.js)
 };
 const CLASS_RULES = {
   shark: { test: ({ s, sh, others }) => hunt(s, sh, others) || (decent(s, sh, 0.1) && count(s) >= 3), hint: 'dinner is served?' },
@@ -86,7 +104,7 @@ const RULE_LIST = (id, cls) => {
   const l = [];
   if (RULES[id]) l.push(RULES[id]);
   if (CLASS_RULES[cls]) l.push(CLASS_RULES[cls]);
-  l.push(GLOW, SIGNATURE);
+  l.push(GLOW, OVERUNDER, SIGNATURE);
   if (!RULES[id] && !KNOWN.has(cls)) l.push(UNKNOWN);
   return l;
 };

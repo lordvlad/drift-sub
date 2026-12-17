@@ -102,4 +102,13 @@ export const PELAGIC_SHEETS = {
     ],
     fun: 'Its long dorsal banner can be as long as the whole fish, and it waves it gently as it swims.',
   },
+  flyingfish: {
+    sci: 'Cheilopogon melanurus', wiki: 'Atlantic flyingfish',
+    text: [
+      'The Atlantic flying fish is a slim, cylindrical fish about a quarter of a metre long, blue-green on the back and silvery white underneath, with a dark dorsal fin and a dark tail. Its two pectoral fins are very long and broad, like wings, and the smaller pelvic fins behind them work as a second pair, which is why it is called a four-winged flying fish. It lives in warm surface water of the tropical Atlantic, often near the coast, and feeds on tiny plankton.',
+      'The fish does not really fly; it glides. When something fast comes near, it swims up toward the surface at speed, bursts into the air and spreads its stiff fins to catch the air. As it leaves the water, it keeps beating its tail against the surface, a kind of taxiing that gives it a last push and leaves a distinctive pattern on the water. A flight can be a short hop of a few metres or a long glide of tens of metres.',
+      'The reason is escape. Tuna, mahi-mahi, wahoo and other fast hunters chase the flying fish from below, and a speeding boat can trigger the same leap. In the air it is safe from them, but not from the seabirds above: frigatebirds, boobies and terns take flying fish on the wing. Females lay sticky, threaded eggs that cling to floating weed and drifting objects.',
+    ],
+    fun: 'The longest flight of any flying fish on record lasted 45 seconds; it was filmed off Yakushima Island in Japan in 2008.',
+  },
 };

@@ -25,13 +25,15 @@ Get the Android app: tap the download icon on the title screen of the web versio
 
 ## The sea
 
-Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, octopuses, nautiluses, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow. Cruise steadily and now and then a pod of dolphins swims in to ride the wave at your bow. Boost, turn sharply or come too close and they dart away. Within about 250 meters you can hear humpbacks sing, blue whales moan and sperm whales click, louder and clearer the closer they are, and louder still with a hydrophone.
+Animals are shy. Drive slowly and they let you come close. Rush at them and schools scatter and sharks swim away. You will find reef fish and schools, sharks, rays, dolphins, orcas, narwhals, belugas, seals, sea lions, walruses, whales, turtles, octopuses, nautiluses, cuttlefish, jellyfish and squid, and in the dark deep, animals that glow. At the surface there are flying fish, gulls, boobies, pelicans, frigatebirds, albatrosses and puffins. Cruise steadily and now and then a pod of dolphins swims in to ride the wave at your bow. Boost, turn sharply or come too close and they dart away. Within about 250 meters you can hear humpbacks sing, blue whales moan and sperm whales click, louder and clearer the closer they are, and louder still with a hydrophone.
 
 On the seabed, oysters, giant clams and hard clams open and close their shells, and a rare pearl oyster snaps shut if you rush at it, so creep up slowly to photograph it open with its pearl showing.
 
 Crabs go about their business on rock, reef and sand. Sally Lightfoot crabs scuttle sideways in groups and run for a crevice if you rush, a giant spider crab raises its long claws if you stay calm, and a hermit crab pulls into its shell when you come too fast.
 
-The light follows your clock: dawn, day, evening and night. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
+On the islands, seals, sea lions and walruses rest on the rocks and slide into the sea if you come too fast or too close, Sally Lightfoot crabs scuttle over the shore rocks, and green turtles crawl up the sandy beaches at night.
+
+The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
 
 At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
 
@@ -44,7 +46,7 @@ At night and in the dark deep, glowing plankton drifts through the water. It glo
 | Barracuda | 45 m | Costs ◎80,000. |
 | Squid | 95 m | Costs ◎150,000. It dives deepest and its hull is the most fragile. |
 
-Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar ping, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine.
+Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar ping, a ballast blow for a quick burst of buoyancy, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine.
 
 There is no health bar. Hard bumps damage the hull and can break the camera. A repair kit in the submarine menu fixes it.
 

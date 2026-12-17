@@ -10,7 +10,8 @@ import { registerIcons } from './icons.js';
  * wall keeps it inside. Depth limit = the main sub's maximum depth. There is no hull damage model (bumps just stop it).
  */
 export const MINI = { range: 40, weak: 0.85, reach: 2.4 };
-const STATS = { id: 'mini', name: 'Mini', thrust: 0.36, turn: 1.8, fragility: 0, lateral: false, heatGain: 0, coolRate: 1, cushion: 0.7, maxDepth: 60 };   // thrust 0.36 = about 4 m/s at full lever
+/** keel: the displaced volume sits 0.22 m below the hull centre, so the drone floats high (its camera nose just above the waves); buoyMax caps the surface trim B; vyCap: the most upward speed (m/s) within 2 m of the waterline, so it can never leap */
+const STATS = { id: 'mini', name: 'Mini', thrust: 0.36, turn: 1.8, fragility: 0, lateral: false, heatGain: 0, coolRate: 1, cushion: 0.7, maxDepth: 60, keel: 0.22, buoyMax: 1.1, vyCap: 1 };   // thrust 0.36 = about 4 m/s at full lever
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 registerIcons({
@@ -41,7 +42,7 @@ export class MiniSub {
     s.damage = 0; s.maxDepth = main.maxDepth; s.pinned = false; s.bumped = false; s.hitCount = 0; s.hurtFlash = 0; s.scrape = 0;
     s.pos.copy(main.pos).addScaledVector(main.fwd, MINI.reach); s.vel.set(0, 0, 0);
     s.yaw = main.yaw; s.pitch = main.pitch; s.roll = 0; s.yawRate = 0; s.pitchRate = 0; s.throttle = 0; s.latThrottle = 0; s.omega = 0; s.speed = 0; s.vf = 0;
-    s.fwd.copy(main.fwd); s.ceil = main.ceil;
+    s.fwd.copy(main.fwd); s.trim = 0; s.trimOn = false; s.riseHold = 0; s.phi = 1; s._phiPrev = 1; s._airPrev = -99; s._in = true; s.airborne = false; s.floating = false;
     s.model.group.position.copy(s.pos); s.model.group.updateMatrixWorld(true); s.propPos.copy(s.pos);
     this.setSpots(lamps);
     if (!this.model.group.parent) this.scene.add(this.model.group);

@@ -67,6 +67,22 @@ const FLAVOR = {
   scenic: {
     magazine: ['Sunbeams over coral: the cover of our dreams.'],
   },
+  bird: {
+    magazine: ['Gulls and boobies are on every postcard of the sea, and we have no picture.'],
+    station: ['Our seabird survey needs a record from the water line.'],
+  },
+  breach: {
+    station: ['A breach lasts a heartbeat. Nobody on our boats ever has the camera ready.'],
+    magazine: ['A whale in mid-air is our cover, if anyone can catch it.'],
+  },
+  island: {
+    magazine: ['An island in the last light: that is the opening spread.'],
+    station: ['We chart these islands by day. We have never seen one at dusk.'],
+  },
+  porpoise: {
+    aquarium: ['Our visitors ask if dolphins really fly. Show them.'],
+    magazine: ['Dolphins mid-leap, with the whole sea behind them: a happy page.'],
+  },
   lamp: {
     station: ['We would like to see what your headlights reveal in the dark.'],
     magazine: ['Lamplight on the sea is our next photo spread.'],
@@ -108,12 +124,17 @@ const LM_TEXT = {
 /** shallowest sub depth that reaches each landmark kind - only used when the live terrain cannot be asked (conservative) */
 const LM_DEPTH = { arch: 5, bigreef: 5, wreck: 15, cave: 20, vent: 30, magma: 30, volcano: 25, trench: 60, garden: 15, canyon: 25, seamount: 30, dropoff: 30 };
 const HABITAT_SPECIAL = new Set(['vent', 'magma', 'volcano', 'cave', 'trench', 'wreck']);
+const ISLANDS = ['islet', 'volisland', 'cay'];   // landmark kinds of the islands (field.featuresNear types); not every build registers them
+const WHALE_IDS = new Set(['humpback', 'blue', 'orca']);   // species that breach
+const isBird = (s) => !!(s && s.bird);   // seabird species carry `bird: true` (registered by the birds group once it exists)
+const airSpot = (s) => !!(s.air || s.leap);   // the animal is out of the water: its height over the waterline, or its own breaching / leaping flag
 const PRED = new Set(['blacktip', 'greyreef', 'tiger', 'orca', 'giantsquid']);
 const PREY = new Set([...FISH, ...SQUID].map((s) => s.id));
 const spotOk = (s, min = 0.03) => (s.frac || 0) >= min;
 
 /** Short titles of commissions saved before titles existed (by kind), and generic fallbacks. */
-const KIND_TITLE = { portrait: 'Portrait request', duo: 'Two species', school: 'School of fish', rareDeep: 'Rare and deep', landmark: 'A place worth a picture', calf: 'Mother and calf', pod: 'Group portrait', hunt: 'Hunter and hunted', glow: 'Lights in the dark', scenic: 'Reef in the rays' };
+const KIND_TITLE = { portrait: 'Portrait request', duo: 'Two species', school: 'School of fish', rareDeep: 'Rare and deep', landmark: 'A place worth a picture', calf: 'Mother and calf', pod: 'Group portrait', hunt: 'Hunter and hunted', glow: 'Lights in the dark', scenic: 'Reef in the rays',
+  seabird: 'Seabird', breach: 'Breaching whale', islandDusk: 'Island at dusk', porpoise: 'Porpoising dolphins' };
 
 /**
  * Commission texts with parameters are stored as a spec { key (English template = translation key), p (params, species params hold the
@@ -189,6 +210,10 @@ export function matches(rule, sh) {
   if (rule.strobe && !sh.strobe) return false;
   if (rule.zoom && !((sh.zoom || 1) >= rule.zoom - 0.05)) return false;
   if (rule.scenic && ((sh.coral || 0) < rule.scenic.coral || (sh.rays || 0) < rule.scenic.rays)) return false;
+  // above the surface: seabird, breaching whale / orca, island, porpoising dolphins (spot flags `air` and `leap` come from photo.js)
+  if (rule.bird && !spots.some((s) => isBird(BESTIARY.find((b) => b.id === s.id)) && (s.frac || 0) >= rule.bird)) return false;
+  if (rule.breach && !spots.some((s) => airSpot(s) && (WHALE_IDS.has(s.id) || s.kind === 'whale') && (s.frac || 0) >= 0.06)) return false;
+  if (rule.porpoise && !spots.some((s) => airSpot(s) && s.id === 'dolphin' && (s.frac || 0) >= 0.03)) return false;
   return true;
 }
 
@@ -203,6 +228,14 @@ function nearbyLandmarks(game, maxDepth) {
     return out;
   } catch { return null; }
 }
+/** Island kinds with an island within 2.5 km of the player right now (the sub can always get to the surface): array of types, [] when none or the terrain cannot say. */
+function nearbyIslands(game) {
+  try {
+    const p = game.sub.pos, out = new Set();
+    for (const f of game.field.featuresNear(p.x, p.z, 2500) || []) if (ISLANDS.includes(f.type)) out.add(f.type);
+    return [...out];
+  } catch { return []; }
+}
 
 /** Generation context from the live game: the ACTIVE sub's reach and gear, what the player has found, the landmarks around. */
 export function context(game) {
@@ -212,7 +245,10 @@ export function context(game) {
   const found = game.bestiary.found || {}, disc = BESTIARY.filter((s) => found[s.id]).length;
   const g = clamp(0.6 * (disc / Math.max(1, BESTIARY.length)) + 0.4 * ((owned.length - 1) / 3), 0, 1);
   const gear = { lamp: !!st.hasLamp, strobe: !!st.strobe, zoom: Math.max(1, ...(st.zoomLevels || [1])) };
-  return { maxDepth, found, g, owned: owned.length, gear, near: nearbyLandmarks(game, maxDepth) };
+  // surface content: only once the player has surfaced (game.surfaced, absent = false) and only what this build can show (species / landmark kinds / animal flags are looked up, never assumed)
+  const surfaced = !!game.surfaced, fw = game.fauna && game.fauna.whale, pods = (game.fauna && game.fauna.pods) || [];
+  const air = surfaced ? { birds: BESTIARY.filter(isBird), islands: nearbyIslands(game), breach: !!(game.whales || (fw && ('breaching' in fw || 'leaping' in fw))), porpoise: pods.some((p) => 'leaping' in p || 'breaching' in p) } : null;
+  return { maxDepth, found, g, owned: owned.length, gear, near: nearbyLandmarks(game, maxDepth), surfaced, air };
 }
 
 const accessible = (ctx) => BESTIARY.filter((s) => s.min + 2 <= ctx.maxDepth && (!HABITAT_SPECIAL.has(s.habitat) || ctx.found[s.id]));
@@ -228,7 +264,7 @@ const rarity = (sp) => clamp(Math.log10(sp.value || 5) / 2.7, 0, 1) * 0.8 + (sp.
  */
 const pay = (d) => Math.round((0.3 + 1.2 * clamp(d, 0, 1)) * 20) / 20;
 /** typical difficulty per template: requests saved while the reward was an absolute pearl amount carry no difficulty, so they get the bonus of their kind */
-const KIND_D = { portrait: 0.45, closeup: 0.5, duo: 0.3, pair: 0.45, school: 0.45, rareDeep: 0.6, deep: 0.55, landmark: 0.5, calf: 0.6, pod: 0.6, hunt: 0.55, glow: 0.5, scenic: 0.3, lamp: 0.45, strobe: 0.55, zoom: 0.35 };
+const KIND_D = { portrait: 0.45, closeup: 0.5, duo: 0.3, pair: 0.45, school: 0.45, rareDeep: 0.6, deep: 0.55, landmark: 0.5, calf: 0.6, pod: 0.6, hunt: 0.55, glow: 0.5, scenic: 0.3, lamp: 0.45, strobe: 0.55, zoom: 0.35, seabird: 0.4, breach: 0.85, islandDusk: 0.55, porpoise: 0.75 };
 /** a saved commission in the current shape: an absolute `reward` (pearls, e89faa2) becomes a relative `bonus` from the difficulty of its kind */
 export function migrate(c) {
   if (!(c.bonus > 0)) c.bonus = pay(c.kind === 'school' && c.rule && c.rule.school ? c.rule.school / 90 : KIND_D[c.kind] ?? 0.5);
@@ -326,6 +362,22 @@ const TEMPLATES = {
     return { text: 'Glowing animals in the dark: lamps off, in the frame', tspec: { key: 'Lights in the dark', p: {} }, rule: { dark: true, glow: 6, sharp: true }, d: 0.5, clients: ['station', 'magazine'], flav: 'glow', var: 'glow' };
   } },
   scenic: { w: 0.9, make() { return { text: 'Light rays falling over a coral reef', tspec: { key: 'Reef in the rays', p: {} }, rule: { scenic: { coral: 8, rays: 2 } }, d: 0.3, clients: ['magazine'], flav: 'scenic', var: 'scenic' }; } },
+  seabird: { w: 1.1, make(ctx) {
+    if (!ctx.surfaced || !ctx.air || !ctx.air.birds.length) return null;
+    return { text: 'A seabird in the frame, sharp', tspec: { key: 'Seabird', p: {} }, rule: { bird: 0.04, sharp: true }, d: 0.4, clients: ['magazine', 'station'], flav: 'bird', var: 'seabird' };
+  } },
+  breach: { w: 0.7, make(ctx) {
+    if (!ctx.surfaced || !ctx.air || !ctx.air.breach || !BESTIARY.some((s) => WHALE_IDS.has(s.id))) return null;
+    return { text: 'A whale breaching, clear of the water', tspec: { key: 'Breaching whale', p: {} }, rule: { breach: true, sharp: true }, d: 0.85, clients: ['station', 'magazine'], flav: 'breach', var: 'breach' };
+  } },
+  islandDusk: { w: 0.9, make(ctx) {
+    if (!ctx.surfaced || !ctx.air || !ctx.air.islands.length) return null;
+    return { text: 'An island at dusk, in the frame', tspec: { key: 'Island at dusk', p: {} }, rule: { lm: ISLANDS.slice(), phases: ['evening'], sharp: true }, d: 0.55, clients: ['magazine', 'station'], flav: 'island', var: 'islandDusk' };
+  } },
+  porpoise: { w: 0.8, make(ctx) {
+    if (!ctx.surfaced || !ctx.air || !ctx.air.porpoise || !BESTIARY.some((s) => s.id === 'dolphin')) return null;
+    return { text: 'Dolphins leaping clear of the water', tspec: { key: 'Porpoising dolphins', p: {} }, rule: { porpoise: true, sharp: true }, d: 0.75, clients: ['aquarium', 'magazine'], flav: 'porpoise', var: 'porpoise' };
+  } },
   lamp: { w: 1.1, make(ctx) {
     if (!ctx.gear.lamp) return null;
     const night = Math.random() < 0.5, depth = clamp(r5(ctx.maxDepth * 0.4), 20, 40);

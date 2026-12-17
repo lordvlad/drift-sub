@@ -12,6 +12,7 @@ import { mulberry32, hash2 } from './noise.js';
 import { ROCK_RATES, createRockPlaces } from './biomes-rock.js';
 import { pickRare, applyRare } from './wrecks/place.js';
 import { bus } from './bus.js';
+import { createIslandPlaces } from './biomes-islands.js';
 import { registerSetting } from './settings.js';
 
 export const CELL = 256;
@@ -630,14 +631,17 @@ export function createBiomes(seed, base) {
     }
     return false;
   }
+  // Islands (biomes-islands.js): own rng streams per cell, outside RATES. They remove the ordinary places inside their footprint and are appended to the cell's list after everything else.
+  const IS = createIslandPlaces({ CELL, seed, RG, N, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp, mixTint: (...a) => mixTint(...a) });
   function cellFeatures(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
     if (list) return list;
-    const raw = rawFeatures(ix, iz);
+    const raw = rawFeatures(ix, iz), isl = IS.islandsAround(ix, iz);
     list = [];
     let runs = null;
     for (const f of raw) {
+      if (isl.length && IS.swallows(f, isl, isLine)) continue;   // an island stands where this place would be
       if (FLATTENS[f.type]) {
         if (!runs) {
           runs = [];
@@ -664,6 +668,7 @@ export function createBiomes(seed, base) {
       if (f.type === 'meadow' && meadowGivesWay(f, ix, iz)) continue;
       list.push(f);
     }
+    for (const f of IS.cellIslands(ix, iz)) list.push(f);   // islands: they give way to ruin pieces, wrecks and run canyons (biomes-islands.js blocked), never the reverse
     for (const f of ruinCell(ix, iz)) list.push(f);   // ruins: after every other place (ruinClash keeps them off the places above)
     if (cells.size > 1500) cells.clear();
     cells.set(key, list);
@@ -680,12 +685,12 @@ export function createBiomes(seed, base) {
     }
     // wreck pads are applied last so a neighbouring trench / drop-off cannot carve the seabed out from under the hull; the shoal is laid first: every
     // other place shapes the ground on top of it
-    const shape = [], runs = [];
+    const shape = [], runs = [], isles = [];
     for (let i = 0; i < list.length; i++) if (list[i].type === 'meadow') shape.push(list[i]);
-    for (let i = 0; i < list.length; i++) if (list[i].type !== 'wreck' && list[i].type !== 'meadow') shape.push(list[i]);
+    for (let i = 0; i < list.length; i++) if (list[i].isl) isles.push(list[i]); else if (list[i].type !== 'wreck' && list[i].type !== 'meadow') shape.push(list[i]);
     for (let i = 0; i < list.length; i++) if (list[i].type === 'wreck') shape.push(list[i]);
     for (let i = 0; i < list.length; i++) if (list[i].run) runs.push(list[i]);
-    list.shape = shape; list.runs = runs;
+    list.shape = shape; list.runs = runs; list.isles = isles;
     return list;
   }
   function near(x, z) {
@@ -910,7 +915,7 @@ export function createBiomes(seed, base) {
       case 'garden': return 1 - sstep(f.r * 0.7, f.r * 1.2, Math.hypot(x - f.x, z - f.z));
       case 'trench': { if (Math.hypot(x - f.x, z - f.z) >= f.R) return 0; lineDist(f.line, x, z); return 0.7 * taper(LT, 0.2) * (1 - sstep(f.hw * 0.6, f.hw * 1.15, LD)); }
     }
-    return RK.types.has(f.type) ? RK.rockK(f, x, z) : 0;
+    return RK.types.has(f.type) ? RK.rockK(f, x, z) : f.isl ? IS.rockK(f, x, z) : 0;
   }
 
   /** the dominant biome weights contributed by a feature at (x,z): writes into w */
@@ -986,7 +991,7 @@ export function createBiomes(seed, base) {
         break;
       }
     }
-    if (RK.types.has(f.type)) RK.shapeSurface(f, x, z, o);
+    if (RK.types.has(f.type)) RK.shapeSurface(f, x, z, o); else if (f.isl) IS.shapeSurface(f, x, z, o);
   }
 
   // ---------------------------------------------------------------- public pieces
@@ -1007,6 +1012,9 @@ export function createBiomes(seed, base) {
     for (let i = 0; i < S.length; i++) h = shapeH(S[i], x, z, h);
     const R = L.runs;
     for (let i = 0; i < R.length; i++) h = runCarve(R[i], x, z, h);   // run canyons win over pads, seamounts, ... that would fill them
+    if (h > -6) h = -6;   // the seabed never comes closer than 6 m to the waterline ...
+    const I = L.isles;
+    for (let i = 0; i < I.length; i++) h = IS.islandH(I[i], x, z, h);   // ... except inside an island (biomes-islands.js)
     return h;
   }
   function rockL(L, x, z, r) {
@@ -1018,7 +1026,7 @@ export function createBiomes(seed, base) {
   }
   function reefL(L, x, z, r) { for (let i = 0; i < L.length; i++) { const f = L[i]; if (f.type === 'bigreef') { const k = reefW(f, x, z); if (k > r) r = k; } } return r; }
   function weightsL(L, x, z, w) { for (let i = 0; i < L.length; i++) biomeK(L[i], x, z, w); return w; }
-  function surfaceL(L, x, z, o) { o.k = 0; o.glow = 0; for (let i = 0; i < L.length; i++) shapeSurface(L[i], x, z, o); return o; }
+  function surfaceL(L, x, z, o) { o.k = 0; o.glow = 0; o.isl = 0; for (let i = 0; i < L.length; i++) shapeSurface(L[i], x, z, o); return o; }
 
   // featuresNear scans a (2 span + 1)^2 block of cells: the concatenated feature lists of that block are kept per block
   const blocks = new Map();
@@ -1034,8 +1042,8 @@ export function createBiomes(seed, base) {
     return fl;
   }
 
-  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; };
-  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
+  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; IS.reset(); };
+  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
   return {
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
     resetCells,
@@ -1048,7 +1056,9 @@ export function createBiomes(seed, base) {
     reef(x, z, r) { return reefL(near(x, z), x, z, r); },
     weights(x, z, w) { return weightsL(near(x, z), x, z, w); },
     surface(x, z, o) { return surfaceL(near(x, z), x, z, o); },
-    pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity,
+    pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity, islands: IS,
+    /** the island (feature record) whose influence disc contains (x, z), or null: land and shore ground (fauna spawns keep out of it) */
+    islandAt(x, z) { const I = near(x, z).isles; for (let i = 0; i < I.length; i++) if (Math.hypot(x - I[i].x, z - I[i].z) < I[i].R) return I[i]; return null; },
     /** seagrass density 0..1 at (x, z): the ragged meadow outline times its sand clearings; 0 outside every meadow */
     meadowAt(x, z) { const L = near(x, z); let d = 0; for (let i = 0; i < L.length; i++) if (L[i].type === 'meadow') { const k = meadowDensity(L[i], x, z); if (k > d) d = k; } return d; },
     /** big reef footprint at (x,z): o = { w (0..1 inside the reef), u (distance / local radius), lag (lagoon 0..1) } */

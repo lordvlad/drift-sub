@@ -102,6 +102,9 @@ registerStrings('de', {
   'on and around reefs': 'auf und um Riffe',
   'in open areas of the sea': 'in offenen Bereichen des Meeres',
   'on the seabed, among ruins': 'auf dem Meeresboden, zwischen Ruinen',
+  'The seabed rises here and breaks the surface of the sea.': 'Hier steigt der Meeresboden an und durchbricht die Meeresoberfläche.',
+  'Come up to the waterline and look around. Found by: {who}.': 'Komm an die Wasserlinie hoch und sieh dich um. Gefunden mit: {who}.',
+  'Come up to the waterline and look around.': 'Komm an die Wasserlinie hoch und sieh dich um.',
 
   // hint texts: wrecks
   'Lies between {a} and {b} m, on the seabed.': 'Liegt zwischen {a} und {b}\u00a0m Tiefe auf dem Meeresboden.',

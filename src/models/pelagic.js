@@ -624,3 +624,33 @@ export function moonfishGeometry({ rings = 36, sides = 22 } = {}) {
   parts.push(pelR, mirrorX(pelR));
   return merged(parts);
 }
+
+
+// ===================================================== FLYING FISH (school; src/groups/pelagic.js FlyingSchool) =====================================================
+// glide pose: the long pectoral "wings" and the second pair of pelvic fins stand out sideways, the lower lobe of the tail is the longer one (it beats the water to push off)
+const FLYF = [
+  [0.5, 0.004, 0.004, 0.004, 0], [0.485, 0.022, 0.026, 0.024, 0], [0.45, 0.04, 0.045, 0.04, 0], [0.38, 0.052, 0.06, 0.055, 0], [0.25, 0.058, 0.07, 0.066, 0],
+  [0.05, 0.056, 0.068, 0.062, 0], [-0.15, 0.046, 0.054, 0.048, 0], [-0.32, 0.03, 0.034, 0.03, 0], [-0.44, 0.016, 0.018, 0.016, 0], [-0.5, 0.01, 0.01, 0.01, 0, 2.5],
+];
+function buildFlyingfish({ rings = 18, sides = 10 } = {}) {
+  const T = surfaceTools(FLYF), navy = C(0x274c7c), sil = C(0xdce6ec), glass = C(0x8db4d2), dark = C(0x2d4c6d);
+  const body = loft(FLYF, {
+    rings, sides, back: 0x1c3b66, belly: 0xe4ecf0,
+    colorFn: (c, { z, s }) => { c.lerp(navy, 0.4 * smooth(0.2, 0.8, s)); if (s < 0) c.lerp(sil, 0.3 * smooth(0, -0.5, s)); c.multiplyScalar(0.96 + 0.06 * hash(z * 31, s * 7)); },
+  });
+  const parts = [body];
+  eyes(parts, T, 0.4, 0.22, 0.016, 0xc7c9b8);
+  const wing = (col, edge) => (c, { u, v }) => { c.copy(col); tip(c, v, 0.75, 1, edge, 0.7); tip(c, u, 0.85, 1, edge, 0.35); };
+  const pecR = fin(pfin([[0.04, -0.03, 0.26, 0.04, 0.009], [0.14, -0.02, 0.24, 0.0, 0.006], [0.28, -0.01, 0.19, -0.04, 0.0045], [0.42, 0.0, 0.12, -0.09, 0.0035], [0.54, 0.01, 0.05, -0.14, 0.0025]]),
+    { side: [0.1, 1, 0], span: 7, chord: 5, color: 0x8db4d2, colorFn: wing(glass, dark) });
+  parts.push(pecR, mirrorX(pecR));
+  const pelR = fin(pfin([[0.015, -0.04, -0.04, -0.17, 0.006], [0.1, -0.045, -0.06, -0.19, 0.005], [0.2, -0.042, -0.1, -0.22, 0.003], [0.3, -0.038, -0.15, -0.255, 0.0025], [0.36, -0.035, -0.18, -0.27, 0.002]]),
+    { side: [0.1, 1, 0], span: 5, chord: 4, color: 0x8db4d2, colorFn: wing(glass, dark) });
+  parts.push(pelR, mirrorX(pelR));
+  parts.push(fin(vfin([[0.062, -0.1, -0.19, 0.005], [0.095, -0.13, -0.2, 0.003], [0.11, -0.15, -0.21, 0.002]]), { side: [1, 0, 0], span: 4, chord: 3, color: 0x4e78a3 }));
+  parts.push(fin(vfin([[-0.058, -0.17, -0.23, 0.004], [-0.085, -0.19, -0.24, 0.003], [-0.098, -0.2, -0.25, 0.002]]), { side: [1, 0, 0], span: 4, chord: 3, color: 0x9fb8cc }));
+  const caud = [[0.12, -0.46, -0.55], [0.06, -0.468, -0.57], [0.0, -0.474, -0.58], [-0.07, -0.48, -0.62], [-0.14, -0.486, -0.68]].map(([y, le, te], i, a) => ({ le: [0, y, le], te: [0, y, te], t: 0.004 - 0.0008 * i }));
+  parts.push(fin(caud, { side: [1, 0, 0], span: 7, chord: 4, color: 0x7b9bbb, colorFn: (c, { u }) => tip(c, u, 0.7, 1, dark, 0.6) }));
+  return merged(parts);
+}
+export const flyingfishGeometry = school(buildFlyingfish);

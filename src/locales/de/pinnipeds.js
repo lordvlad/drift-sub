@@ -35,4 +35,6 @@ registerStrings('de', {
   'it is curious, and rarely alone': 'es ist neugierig und selten allein',
   'playtime is better with friends': 'mit Freunden spielt es sich besser',
   'keep very still, and get close': 'ganz still halten und nah herankommen',
+  'two worlds in one frame': 'zwei Welten in einem Bild',
+  'it comes ashore when the sea is dark': 'es kommt an Land, wenn das Meer dunkel ist',
 });

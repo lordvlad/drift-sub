@@ -1,4 +1,5 @@
 import './locales/de/index.js';   // German dictionaries: must be registered before any module builds its text
+import { AIR, AIRFOG, setHaze, airSpace, mediumClip } from './fogpatch.js';   // installs the medium-aware fog chunks: before any material is built
 import * as THREE from 'three';
 import { createField } from './world.js';
 import { persistRegions } from './regions-store.js';
@@ -10,15 +11,17 @@ import { MiniSub } from './minisub.js';
 import { createSubModel } from './subs.js';
 import { Fleet, SUBS } from './fleet.js';
 import { Bubbles, Snow, Shafts, Surface } from './effects.js';
+import { Sky } from './sky.js';
 import { Fauna } from './fauna.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Weather } from './weather.js';
 import { sea } from './sea.js';
 import { Daylight } from './daylight.js';
-import { Store, AlbumUI, Wallet, MAX_SHOTS } from './album.js';
+import { Store, AlbumUI, Wallet, MAX_SHOTS, metaLine } from './album.js';
 import { scorePhoto } from './photo.js';
 import { drawCracks } from './cracks.js';
+import { lensSnap, drawLens } from './features/lens.js';   // lens droplets and the meniscus at the waterline, baked into snapshots like the cracks
 import { ib, svg } from './icons.js';
 import { addJpegMeta } from './jpegmeta.js';
 import { Bestiary } from './bestiary.js';
@@ -82,7 +85,7 @@ function resize() {
   renderer.setPixelRatio(pixelRatio); renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   const s = (innerHeight * pixelRatio * 0.5) / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-  bubbles.uScale.value = s; snow.u.uScale.value = s;
+  bubbles.uScale.value = s; snow.u.uScale.value = s; fauna.spouts.uScale.value = s;
 }
 
 // ---------- world ----------
@@ -101,6 +104,7 @@ let fst = fleet.stats(); sub.setStats(fst);   // effective stats of the active s
 const mini = new MiniSub({ scene, say: (m) => notify(m), el: $('miniLever'), knob: $('mlKnob') });
 let act = sub, seenAct = sub;
 const bubbles = new Bubbles(scene), snow = new Snow(scene), shafts = new Shafts(scene), surface = new Surface(scene);
+const sky = new Sky(scene);
 const quality = matchMedia('(pointer: coarse)').matches ? 0.7 : 1;
 const fauna = new Fauna(scene, field, quality);
 const audio = new Audio();
@@ -435,27 +439,31 @@ function captureSnapshot() {
   const g = (mini.on ? mini.model : subModel).group; g.updateMatrixWorld(true);   // the eye's own model (the main sub stays in the picture while the mini is out)
   snapCam.fov = zoomFov(zoom); snapCam.aspect = w / h; snapCam.updateProjectionMatrix(); lastShot = { fov: snapCam.fov, zoom };
   vfPose(snapCam.position, snapCam.quaternion); snapCam.updateMatrixWorld(true);
+  const snapAir = mediumClip(snapCam, snapCam.position.y > sea.waterline(snapCam.position.x, snapCam.position.z));   // above the waves: the sky, the far plane of the air
   // hide the sub's own meshes (lights stay on); point sizes/uniforms are re-aimed at the snapshot camera
   const hidden = []; g.traverse((o) => { if (o.isMesh && o.visible) { o.visible = false; hidden.push(o); } });
-  const ps = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov) / 2), oldB = bubbles.uScale.value, oldS = snow.u.uScale.value;
-  bubbles.uScale.value = ps; snow.u.uScale.value = ps;
+  const ps = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(snapCam.fov) / 2), oldB = bubbles.uScale.value, oldS = snow.u.uScale.value, oldF = fauna.spouts.uScale.value;
+  bubbles.uScale.value = ps; snow.u.uScale.value = ps; fauna.spouts.uScale.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
   const flags = { strobe: false }; bus.emit('capture', { phase: 'before', cam: snapCam, flags, h });
+  sky.setAir(snapAir); airSpace(false);   // the render target is linear: the air haze colour follows
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
+  sky.setAir(game.camAir); airSpace(true);
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;
-  bubbles.uScale.value = oldB; snow.u.uScale.value = oldS;
+  bubbles.uScale.value = oldB; snow.u.uScale.value = oldS; fauna.spouts.uScale.value = oldF;
   const blur = motionBlur(snapCam.fov), damage = act.damage;
   const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(smearPass(rt, w, h, blur), 0, 0, w, h, buf);   // smeared (moving sub) and flipped on the GPU
-  const meta = `${(-act.pos.y).toFixed(0)} m deep · ${daylight.phase} · ${weather.state} seas`;
-  const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active,
+  const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active, airborne: !!act.airborne,
     lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe, sampleLuma: lumaSampler(buf, w, h) });
+  const meta = metaLine({ rel: score.shot.rel, depth: -act.pos.y, phase: daylight.phase, state: weather.state });   // "25 m deep", "at the surface" or "2.4 m above the waves"
   score.shot.eye = [act.pos.x, act.pos.y, act.pos.z];   // where the picture was taken (read by the terrain pages after the shot is stored)
-  return { buf, w, h, meta, score, damage, t: Date.now(), zoom };
+  return { buf, w, h, meta, score, damage, lens: lensSnap(snapCam), t: Date.now(), zoom };
 }
-async function finishSnapshot({ buf, w, h, meta, score, damage, t, zoom: shotZoom }) {
+async function finishSnapshot({ buf, w, h, meta, score, damage, lens, t, zoom: shotZoom }) {
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const cx2 = cv.getContext('2d'); cx2.putImageData(new ImageData(new Uint8ClampedArray(buf.buffer), w, h), 0, 0);   // rows are already top-down
+  if (lens) drawLens(cx2, w, h, lens, cv);   // wet lens: droplets (showing the picture upside down) and the waterline meniscus
   drawCracks(cx2, w, h, damage);   // a damaged sub has a cracked lens
   const tw = 320, th = Math.round(320 * h / w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
   tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
@@ -509,14 +517,18 @@ function angLerp(a, b, k) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
 }
 
 const tmpC = new THREE.Color();
+const SUN_UNDER = new THREE.Vector3(0.3, 1, 0.2).normalize(), _litC = new THREE.Color();
 function updateWater(camY, dt) {
   const W = weather.cur, L = daylight.cur, d = clamp(-camY / 80, 0, 1), k = Math.pow(d, 0.7);
   daylight.update(dt);
-  tmpC.copy(L.shallow).lerp(L.deep, k);
+  tmpC.copy(L.shallow).lerp(L.deep, Math.max(k, 0.28 * (1 - game.camWater)));   // seen from the air the open sea is a deeper colour, darker in bad weather (under the water: as ever)
+  if (game.camWater < 1) tmpC.multiplyScalar(1 - (1 - game.camWater) * 0.7 * (1 - W.dim));
   scene.background.copy(tmpC); scene.fog.color.copy(tmpC);
   scene.fog.density = (0.0125 + 0.003 * k) / DBG.vis;
-  hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k) * DBG.bright; hemi.color.copy(L.sky).lerp(tmpC, 0.2);
+  const air = game.camAir, cw = game.camWater;   // above the water everything is plain daylight: no depth darkening (k is 0 there) and no water tint on the sky light
+  hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k) * DBG.bright; hemi.color.copy(L.sky).lerp(tmpC, 0.2 * cw);
   sun.intensity = L.sunI * W.dim * (1 - 0.8 * k) * DBG.bright; sun.color.copy(L.sun);
+  sun.position.copy(SUN_UNDER).lerp(daylight.sky.lightDir, 1 - cw).normalize();   // under the water the light always comes from above; above it comes from the sun (or the moon)
   const lampTarget = !fst.hasLamp ? 0 : lampMode === 'on' || lampMode === 'red' ? 1 : lampMode === 'off' ? 0 : clamp(k * 1.5 - 0.1 + daylight.darkness * 1.3, 0, 1);
   lampLevel += (lampTarget - lampLevel) * (1 - Math.exp(-dt * 3)); subModel.setLamps(lampLevel);
   surface.u.uFog.value.copy(tmpC); surface.u.uDensity.value = scene.fog.density;
@@ -526,6 +538,10 @@ function updateWater(camY, dt) {
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
   snow.u.uBright.value = 1 - 0.6 * k;
   shafts.mesh.visible = shafts.u.uInt.value > 0.003;
+  sky.update(daylight, W, tmpC); sky.setAir(air);
+  setHaze(sky.u.uHorizon.value, 0.0006 * AIR.haze * (1 + 2 * (1 - W.dim)));   // thin haze in the colour of the horizon; density grows a little with bad weather
+  su.uHazeCol.value.copy(sky.u.uHorizon.value); su.uHazeD.value = AIRFOG[3];
+  su.uLit.value.copy(L.sun).multiplyScalar(L.sunI * W.dim * 0.35).add(_litC.copy(L.sky).multiplyScalar(L.hemiI * W.dim * 0.45));
 }
 
 // ---------- ruler geometry (speed ruler left, depth gauge right) ----------
@@ -554,8 +570,9 @@ function buildGauge(maxD) {
 function updateGauge() {
   const d = clamp(-act.pos.y, 0, gaugeMax);
   const yb = rulerY(1 - d / gaugeMax); gMark.style.bottom = yb + 'px'; gMark.style.right = (rulerEdge(yb, false) + 6) + 'px';
-  const txt = d.toFixed(1), red = act.limit > 0.01;
-  if (txt !== gShown) { gShown = txt; $('gVal').textContent = '-' + nf1.format(d) + 'm' }
+  const fl = !!act.floating, ab = !fl && !!act.airborne;   // at the waterline: "0 m · surfaced"; in a leap: "+N.N m" above the waves
+  const txt = fl ? 'f' : ab ? 'a' + Math.max(0, act.air).toFixed(1) : d.toFixed(1), red = act.limit > 0.01;
+  if (txt !== gShown) { gShown = txt; $('gVal').textContent = fl ? tr('0 m · surfaced') : ab ? tr('+{h} m', { h: nf1.format(Math.max(0, act.air)) }) : '-' + nf1.format(d) + 'm' }
   gauge.classList.toggle('red', red);
   // dim the gauge with the surroundings: bright in sunlit water, quiet in the dark depths (full strength when the limit warning is red)
   const bg = scene.background, lum = bg ? 0.2126 * bg.r + 0.7152 * bg.g + 0.0722 * bg.b : 0.3;
@@ -652,7 +669,7 @@ function frame(now) {
   // the main sub idles (pinned, engines off) while the mini is out; the player's sub (`act`) drives fauna, terrain, bubbles and audio
   sub.update(dt, mini.on ? idleInput : inp, terrain, field, fauna);
   if (mini.on) {
-    mini.sub.ceil = sub.ceil; miniInput.thr = mini.guide(sub, started ? mini.thrustOf(input) : 0);
+    miniInput.thr = mini.guide(sub, started ? mini.thrustOf(input) : 0);
     mini.sub.update(dt, miniInput, terrain, field, fauna); mini.wall(sub);
   }
   act = mini.on ? mini.sub : sub;
@@ -674,9 +691,7 @@ function frame(now) {
   cam.pos.lerp(camDesired, 1 - Math.exp(-dt * 5));
   const gh = field.heightAt(cam.pos.x, cam.pos.z) + 1.0;
   if (cam.pos.y < gh) cam.pos.y = gh;
-  const crest = weather.cur.amp * (1 + weather.cur.gust);
-  sub.ceil = -2.4 - crest;
-  if (cam.pos.y > -1.2 - crest) cam.pos.y = -1.2 - crest;
+  // no ceiling any more: the chase camera follows the sub through the waterline (the medium is decided each frame below)
   camera.position.copy(cam.pos);
   _tmp.copy(sub.pos).addScaledVector(sub.fwd, 3.2); _tmp.y += 0.2;
   cam.look.lerp(_tmp, 1 - Math.exp(-dt * 8));
@@ -706,11 +721,13 @@ function frame(now) {
   }
 
   weather.update(dt); sea.update(shared.uTime.value, weather.cur);
+  { const p = camera.position, hgt = p.y - sea.waterline(p.x, p.z), x = clamp(0.5 - hgt / 0.5, 0, 1);   // the medium of the lens: smooth within +-0.25 m of the local waterline
+    game.camAir = hgt > 0; game.camWater = x * x * (3 - 2 * x); mediumClip(camera, game.camAir); }
   updateWater(camera.position.y, dt);
   if (mini.on) mini.tick(t, fst.hasLamp ? lampLevel : 0, lampMode === 'red' && fst.redLight, input);
   surface.follow(camera.position);
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position);
-  audio.update(dt, act, camera, fauna.voices);
+  audio.update(dt, act, camera, fauna.voices, game);
   if (wantSnap) {
     { wantSnap = false;
     if (started && vf && vfBlend > 0.95 && !snapBusy && snapPending < 3 && !album.isOpen) {
@@ -734,7 +751,7 @@ function frame(now) {
     if (fst.zoomLevels !== zgLv) { zgLv = fst.zoomLevels; layoutZoomGauge(); }
     const ky = q05(ZG_PAD + zoomFrac(zoom) * (ZG_H - 2 * ZG_PAD)); if (ky !== zgKnobY) { zgKnobY = ky; zgKnob.style.bottom = ky + 'px'; }
     const zs = zoomText(zoom) + '×'; if (zs !== zgValS) { zgValS = zs; $('zgVal').textContent = zs; }
-    if (hudTick) { const ds = tr('{d} m · {phase}', { d: (-act.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); if (ds !== vfDepthS) { vfDepthS = ds; $('vfDepth').textContent = ds; } }
+    if (hudTick) { const ds = tr('{d} m · {phase}', { d: Math.max(0, -act.pos.y).toFixed(0), phase: tr(daylight.phase) }) + (Math.abs(zoom - 1) > 0.05 ? ` · ${zoomText(zoom)}×` : ''); if (ds !== vfDepthS) { vfDepthS = ds; $('vfDepth').textContent = ds; } }
   }
   { // speed ruler hugging the throttle lever / joystick; a speaker shows when loud, a thermometer when the motor is hot
     const sp = sub.speed, radius = (3 + Math.pow(sp, 1.4) * 3.2) * (game.noiseFactor ?? 1), noise = clamp((radius - 3) / 24, 0, 1);
@@ -764,11 +781,13 @@ function frame(now) {
 const idleInput = { thrust: 0, turn: 0, rise: 0, boost: false, sens: 0, takeLookX: () => 0, takeLookY: () => 0 };
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
-const game = { sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
+const game = { camAir: false, camWater: 1, sky, sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */
-  get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini };
+  get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini,
+  /** true once any sub has floated at the waterline (localStorage 'drift-surfaced', set by sub.js); surface content (commissions, logbook rows) waits for it */
+  get surfaced() { try { return localStorage.getItem('drift-surfaced') === '1'; } catch { return false; } } };
 window.__game = game;
 for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });

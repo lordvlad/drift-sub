@@ -9,6 +9,7 @@ import { registerSheets } from '../bestiary-data.js';
 import { PELAGIC_SHEETS } from '../data/pelagic-sheets.js';
 import * as M from '../models/pelagic.js';
 import { registerModel } from '../models/registry.js';
+import { FlyingSchool } from './flyingfish.js';
 
 /**
  * Open-ocean animals (barracuda's places) and cave / arch / wreck / reef-labyrinth animals (manta's places).
@@ -67,10 +68,14 @@ export const PELAGIC = [
     aff: { reef: 0.8, bigreef: 1, wreck: 0.6, cave: 0.9, rock: 0.3 }, thresh: 0.3, near: ['cave', 'arch', 'garden', 'bigreef', 'wreck'], nearChance: 0.5,
     mode: 'mill', cruise: [0.3, 0.7], burst: 3, acc: 4, shy: 0.8, depth: [1.2, 4], shape: [1, 0.7, 1], r0: 1.2, rk: 1.1, rmax: 5,
     mat: { amp: 0.06, freq: 9, wave: 7 }, act: { night: 0.3, dawn: 0.9, morning: 1.3, day: 1.4, evening: 0.9 } },
+  // flying fish: schools at the surface of the open sea that burst out of the water near a moving sub and glide above the waves (flyingfish.js). zone: what the encyclopedia shows instead of a depth band; late: its page is registered last (birds.js), so no earlier page number moves
+  { id: 'flyingfish', name: 'Atlantic flying fish', hab: 'open', cls: 'flyingfish', late: true, zone: 'At the surface', where: 'at the surface of the open sea', look: 'over open water, where a moving sub startles a school',
+    min: 0, max: 2, value: 40, weight: 2, len: [0.22, 0.3], count: [4, 20], aff: { open: 1 }, thresh: 0.4, spawnD: [35, 85], gain: 1.1,
+    mat: { amp: 0.1, freq: 18, wave: 6 }, act: { night: 0.3, dawn: 1, morning: 1.3, day: 1.4, evening: 1.1 } },
 ];
 // the vertex colours are authored for the model preview; the sea is darker, so each species gets a small brightness gain
-const GAIN = { yellowfin: 1.2, mahi: 1.3, gbarracuda: 1.35, hammerhead: 1.2, bannerfish: 1.1, sailfish: 1.2, moray: 1.3, goliath: 1.4, hawksbill: 1.2, moonfish: 1.7 };
-registerSpecies(PELAGIC);
+const GAIN = { yellowfin: 1.2, mahi: 1.3, gbarracuda: 1.35, hammerhead: 1.2, bannerfish: 1.1, sailfish: 1.2, moray: 1.3, goliath: 1.4, hawksbill: 1.2, moonfish: 1.7, flyingfish: 1.1 };
+registerSpecies(PELAGIC.filter((sp) => !sp.late));   // the late ones are registered by birds.js, after every other group (their pages come last)
 registerSheets(PELAGIC_SHEETS);
 
 // spawn-rate multiplier by active submarine: the barracuda's places are open water, the manta's are caves / wrecks / reef mazes
@@ -855,9 +860,9 @@ function rockHit(c, rs, pos, vel, r) {
 }
 
 // ───────────────────────────── the group ─────────────────────────────
-const CLASSES = { moonfish: Moonfish, sailfish: Sailfish, goliath: Grouper, hawksbill: Hawksbill, moray: Moray, octopus: Octopus };
+const CLASSES = { moonfish: Moonfish, sailfish: Sailfish, goliath: Grouper, hawksbill: Hawksbill, moray: Moray, octopus: Octopus, flyingfish: FlyingSchool };
 const GEOS = { yellowfin: () => M.tunaGeometry(), mahi: () => M.mahiGeometry(), gbarracuda: () => M.barracudaGeometry(), hammerhead: () => M.hammerheadGeometry(), bannerfish: () => M.bannerfishGeometry(),
-  sailfish: () => M.sailfishGeometry(), moray: () => M.morayGeometry(), goliath: () => M.grouperGeometry(), hawksbill: () => M.hawksbillGeometry(), moonfish: () => M.moonfishGeometry(), octopus: () => M.octopusGeometry() };
+  sailfish: () => M.sailfishGeometry(), moray: () => M.morayGeometry(), goliath: () => M.grouperGeometry(), hawksbill: () => M.hawksbillGeometry(), moonfish: () => M.moonfishGeometry(), octopus: () => M.octopusGeometry(), flyingfish: () => M.flyingfishGeometry() };
 
 class PelagicGroup {
   constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.frame = 0; this.extras = []; }
@@ -883,10 +888,11 @@ class PelagicGroup {
     this.frame++; dt = Math.min(dt, 0.1); this.ink.update(dt);
     for (const a of this.slots) {
       if (a.active) { a instanceof School ? a.update(dt, ctx.frame, sub, ctx) : a.update(dt, sub, ctx); continue; }
+      if (a.sp.cls === 'flyingfish' && sub.pos.y < -14) continue;   // surface animals are only spawned while the sub is near the surface: no work when deep
       a.timer -= dt * this.rate(a, ctx);
       if (a.timer > 0) continue;
-      const spot = findSpot(ctx.field, sub, a.sp);
-      if (spot) { a.spawn(spot, sub, ctx); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); } else a.timer = R(3, 9);   // (first update writes the instance matrices)
+      const spot = findSpot(ctx.field, sub, a.sp, ...(a.sp.spawnD || [92, 150]));
+      if (spot) { a.spawn(spot, sub, ctx); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); else if (a instanceof FlyingSchool) a.update(1e-4, sub, ctx); } else a.timer = R(3, 9);   // (first update writes the instance matrices)
     }
   }
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }
@@ -902,14 +908,14 @@ class PelagicGroup {
     if (a.active) a.despawn();
     for (let k = 0; k < 40; k++) {
       const ang = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(ang) * d, z = sub.pos.z + Math.cos(ang) * d, g = f.heightAt(x, z);
-      if (-g >= sp.min + 1.5 && -g <= sp.max) { a.spawn({ x, z, g }, sub, { field: f }); return a; }
+      if (-g >= sp.min + 1.5 && (-g <= sp.max || sp.cls === 'flyingfish')) { a.spawn({ x, z, g }, sub, { field: f }); if (a instanceof FlyingSchool) a.update(1e-4, sub, { field: f }); return a; }   // (surface schools live over any deep water)
     }
     return null;
   }
 }
 
 // Encyclopedia 3D view: the same models, tinted with the in-sea brightness gain
-for (const sp of PELAGIC) registerModel(sp.id, { geometry: GEOS[sp.id], tint: sp.id === 'octopus' ? new THREE.Color(0xe6e0d1) : new THREE.Color().setScalar(GAIN[sp.id] ?? 1), kind: sp.cls === 'school' ? 'school-member' : 'single' });
+for (const sp of PELAGIC) registerModel(sp.id, { geometry: GEOS[sp.id], tint: sp.id === 'octopus' ? new THREE.Color(0xe6e0d1) : new THREE.Color().setScalar(GAIN[sp.id] ?? 1), kind: sp.cls === 'school' || sp.cls === 'flyingfish' ? 'school-member' : 'single' });
 
 export const pelagic = new PelagicGroup();
 export { findSpot };

@@ -3,13 +3,13 @@ import { t } from './i18n.js';
 export const STATES = ['still', 'calm', 'windy', 'gusty', 'stormy'];
 
 // amp: max wave height (m) · freq: wave-number scale · speed: phase speed · gust: gust modulation 0..1
-// dim: light multiplier · sway: seaweed/current multiplier
+// dim: light multiplier · sway: seaweed/current multiplier · cloud: sky cloud cover 0..1 (the dome in src/sky.js)
 export const PRESETS = {
-  still:  { amp: 0.03, freq: 0.8, speed: 0.5, gust: 0,    dim: 1,    sway: 0.35 },
-  calm:   { amp: 0.28, freq: 0.9, speed: 0.8, gust: 0.1,  dim: 1,    sway: 0.8 },
-  windy:  { amp: 0.8,  freq: 1.0, speed: 1.2, gust: 0.15, dim: 0.92, sway: 1.5 },
-  gusty:  { amp: 1.1,  freq: 1.1, speed: 1.5, gust: 0.7,  dim: 0.85, sway: 2.0 },
-  stormy: { amp: 2.2,  freq: 1.2, speed: 2.0, gust: 0.4,  dim: 0.62, sway: 3.0 },
+  still:  { amp: 0.03, freq: 0.8, speed: 0.5, gust: 0,    dim: 1,    sway: 0.35, cloud: 0.12 },
+  calm:   { amp: 0.28, freq: 0.9, speed: 0.8, gust: 0.1,  dim: 1,    sway: 0.8, cloud: 0.3 },
+  windy:  { amp: 0.8,  freq: 1.0, speed: 1.2, gust: 0.15, dim: 0.92, sway: 1.5, cloud: 0.5 },
+  gusty:  { amp: 1.1,  freq: 1.1, speed: 1.5, gust: 0.7,  dim: 0.85, sway: 2.0, cloud: 0.7 },
+  stormy: { amp: 2.2,  freq: 1.2, speed: 2.0, gust: 0.4,  dim: 0.62, sway: 3.0, cloud: 0.97 },
 };
 
 export function classify(wind, gust) { // km/h at 10 m

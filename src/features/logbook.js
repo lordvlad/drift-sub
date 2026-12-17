@@ -26,9 +26,11 @@ const SLOT_TEXT = {
   prop: ['{item} propeller blades can be bought in the Skins tab', '{item} propeller blades unlocked'],
 };
 
-const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1 });
+const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1, leaps: 0, maxLeap: 0, isl: [] });   // leaps: water exits that ended in a splash, maxLeap: highest apex over the waves (m), isl: islands seen
 let data = {};
-try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j === 'object') for (const s of Object.keys(SUBS)) if (j[s]) data[s] = { ...blank(), ...j[s] }; } catch {}
+try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j === 'object') for (const s of Object.keys(SUBS)) if (j[s]) { data[s] = { ...blank(), ...j[s] }; if (!Array.isArray(data[s].isl)) data[s].isl = []; } } catch {}
+/** island place types (field.featuresNear) that count as "islands seen": one entry per island in a sub's `isl` list (feature id, else type:x:z) once the sub has been within ISLAND_SEEN m of it */
+const ISLAND_TYPES = new Set(['islet', 'volisland', 'cay']), ISLAND_SEEN = 150, ISLAND_MAX = 500;
 const rec = (sub) => data[sub] ||= blank();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
 
@@ -83,6 +85,18 @@ function checkLevel(announce = true) {
   }
 }
 
+/** islands within ISLAND_SEEN m of the sub join the sub's `isl` list (field.featuresNear is cached per block: one call a second is cheap; builds without islands return none) */
+function seeIslands(s, p, g) {
+  if (!g.field || !g.field.featuresNear || s.isl.length >= ISLAND_MAX) return;
+  let added = false;
+  for (const f of g.field.featuresNear(p.x, p.z, ISLAND_SEEN) || []) {
+    if (!ISLAND_TYPES.has(f.type)) continue;
+    const k = f.id ?? `${f.type}:${Math.round(f.x)}:${Math.round(f.z)}`;
+    if (!s.isl.includes(k)) { s.isl.push(k); added = true; }
+  }
+  if (added) save();
+}
+
 /** advance the logbook (called every frame by the game loop; exported for tests) */
 function track(dt, g = game) {
   const sub = g.sub, id = g.fleet.active;
@@ -100,7 +114,7 @@ function track(dt, g = game) {
   for (const m of [30, 60, 90]) if (depth >= m && !ex['d' + m]) { ex['d' + m] = true; s['d' + m]++; }
   if (depth < 8 && ex.counted) ex = newExcursion();
   checkT += dt; saveT += dt;
-  if (checkT > 1) { checkT = 0; checkLevel(); }
+  if (checkT > 1) { checkT = 0; checkLevel(); seeIslands(s, p, g); }
   if (saveT > 5) { saveT = 0; save(); }
 }
 
@@ -112,6 +126,7 @@ export default {
     game = g; g.logbook = logbook; window.__logbook = logbook;
     lastSub = g.fleet.active; ex = newExcursion();
     g.bus.on('snapshot', () => { rec(g.fleet.active).shots++; });
+    g.bus.on('leap', (e) => { const s = rec(g.fleet.active); s.leaps++; s.maxLeap = Math.max(s.maxLeap, +(e && e.height) || 0); save(); });   // an airborne arc ended (sub.js): height = apex above the waterline
     g.bus.on('swap', () => { applyTweaks(); });
     checkLevel(false); applyTweaks();
     addEventListener('pagehide', save); addEventListener('visibilitychange', () => { if (document.hidden) save(); });

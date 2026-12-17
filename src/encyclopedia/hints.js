@@ -74,6 +74,13 @@ function faunaTexts(s) {
   const time = activeTime(s) ? t(activeTime(s))
     : s.glow ? t('It glows, so it is easiest to see after dusk.') : s.min >= 30 ? t('It is dark where it lives: switch your lamps on.') : t('Daylight helps you see it.');
   const near = s.habitat === 'reef' ? t('near big reefs') : s.habitat === 'open' ? t('in open water over the shelf') : t(c.near);
+  if (s.zone) {   // surface species (birds, flying fish): no depth band, a zone instead
+    return [
+      t('Found {where}.', { where: t(s.where || c.where) }),
+      sentence(rarity, group, time, c.how ? t(c.how) : ''),
+      t('Look {near}.', { near: t(s.look || c.near) }),
+    ];
+  }
   return [
     t('Lives between {a} and {b} m, {where}.', { a: s.min, b: s.max, where }),
     sentence(rarity, group, time, c.how ? t(c.how) : ''),
@@ -102,6 +109,13 @@ function terrainTexts(e, p) {
   const [a, b] = e.depth, [lo, hi] = midBand(a, b);
   const find = (label) => localFact(e, p, label);
   const rarity = fact(e, 'Rarity'), hazard = fact(e, 'Hazard'), who = find('Found by');
+  if (e.group === 'Islands') {   // islands have no depth band to speak of: they stand out of the water
+    return [
+      t('The seabed rises here and breaks the surface of the sea.'),
+      sentence(rarity === 'Super rare' ? t('Super rare.') : rarity === 'Rare' ? t('Rare.') : t('Not rare.'), hazard && hazard !== 'none' ? t('Watch out for: {hazard}.', { hazard: find('Hazard') }) : ''),
+      who ? t('Come up to the waterline and look around. Found by: {who}.', { who }) : t('Come up to the waterline and look around.'),
+    ];
+  }
   return [
     t('Lies between {a} and {b} m, {where}.', { a, b, where: t(TERRAIN_PLACE[e.group] || 'on the seabed') }),
     sentence(rarity === 'Super rare' ? t('Super rare.') : rarity === 'Rare' ? t('Rare.') : t('Not rare.'), hazard && hazard !== 'none' ? t('Watch out for: {hazard}.', { hazard: find('Hazard') }) : ''),

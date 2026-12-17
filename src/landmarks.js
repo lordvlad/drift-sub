@@ -14,6 +14,7 @@ import { rareAssembly, rareExtras } from './landmarks-wrecks.js';
 import { FK, coralKind, weedKind, variant } from './templates.js';
 import { rockDecor, warmRock } from './landmarks-rock.js';
 import { ruinDecor, warmRuins, RUIN_STEPS } from './landmarks-ruins.js';
+import { islandDecor, warmIslands } from './landmarks-islands.js';
 
 let LTcache = null;
 const LT = () => LTcache || (LTcache = buildLandmarkTemplates(777));
@@ -29,7 +30,7 @@ const rectDist = (c, x, z) => Math.hypot(Math.max(c.x0 - x, 0, x - (c.x0 + c.CS)
 
 /** one slice of start-up work per call (templates, then each assembly builder once to warm it up): avoids a hitch the first time a chunk needs them */
 export function warmLandmarks(step) {
-  if (step === 0) LT();
+  if (step === 0) { LT(); warmIslands(); }
   else if (step === 1) buildCave(1, { length: 30, radius: 4 });
   else if (step === 2) buildWreck(2, { length: 32, beam: 9 });
   else if (step === 3) buildArch(3, { span: 18, height: 11, thick: 4 });
@@ -43,7 +44,9 @@ export function decorLandmarks(c) {
   for (const f of list) {
     const fn = DECOR[f.type];
     if (!fn || rectDist(c, f.x, f.z) >= f.R) continue;
+    if (f.type === 'bigreef') c.out.maxY = -0.6;   // a cay stands on a reef: reef growth stays under the waterline
     fn(f, c, mulberry32(hash2(c.cx, c.cz, f.id)));
+    c.out.maxY = Infinity;
   }
 }
 
@@ -450,4 +453,4 @@ function meadow(f, c) {
   }
 }
 
-const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, meadow, ...rockDecor(LT), ...ruinDecor(LT) };
+const DECOR = { bigreef, vent, magma, volcano, cave: structure, arch: structure, wreck: structure, garden, canyon, meadow, ...rockDecor(LT), ...ruinDecor(LT), ...islandDecor(LT) };

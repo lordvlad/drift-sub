@@ -17,3 +17,6 @@ import './shellfish.js';
 import './crabs.js';
 import './clades.js';   // animal groups of the Fauna tab and the hint shop of locked pages
 import './cephalopods.js';
+import './surface-economy.js';   // surface photos, surface commissions, leap / island logbook counters
+import './birds.js';
+import './turtles.js';

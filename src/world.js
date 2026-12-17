@@ -63,7 +63,7 @@ export function createField(seed) {
     return h;
   }
   const B = createBiomes(seed, { height: heightBase, rock: rockBase, reef: reefBase, n: { n1, n2, n3, n4, n5 }, regions: R });
-  const heightAt = (x, z) => Math.min(B.height(x, z, heightBase(x, z)), -6);
+  const heightAt = (x, z) => B.height(x, z, heightBase(x, z));   // biomes.js caps the seabed at -6 m except inside an island
   const rockAt = (x, z) => B.rock(x, z, rockBase(x, z));
   const reefAt = (x, z) => B.reef(x, z, reefBase(x, z));
   function normalAt(x, z, out) {
@@ -82,7 +82,7 @@ export function createField(seed) {
     w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0; w.meadow = 0;
     const L = B.near(x, z);   // one lookup for weights, height, reef and rock
     B.weightsL(L, x, z, w);
-    const h = Math.min(B.heightL(L, x, z, heightBase(x, z)), -6);
+    const h = B.heightL(L, x, z, heightBase(x, z));
     w.reef = B.reefL(L, x, z, reefBase(x, z));
     w.deep = smoothstep(52, 95, -h);
     w.open = Math.max(0, 1 - Math.max(w.reef * 0.9, w.bigreef, w.vent, w.magma, w.cave, w.trench, w.wreck, B.rockL(L, x, z, rockBase(x, z)) * 0.6));

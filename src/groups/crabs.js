@@ -7,11 +7,14 @@ import { registerSheets } from '../bestiary-data.js';
 import { CRAB_SHEETS } from '../data/crab-sheets.js';
 import { SPECS, baseGeometry, staticGeometry } from '../models/crabs.js';
 import { registerModel } from '../models/registry.js';
+import { islandsNear, shoreSpots, loaded as chunksLoaded } from '../shore.js';
+import { mulberry32, hash2 } from '../noise.js';
 
 /**
  * Crabs of the shallows (the "crabs" fauna group; the dark sea has its own in groups/deep.js): Sally Lightfoot crab, giant spider crab, common hermit crab.
  *   lightfoot   common, groups of 3-10 on rock and reef, 2-25 m; grazes in short, very fast sideways scuttles; a slowly approaching sub makes them stop, face it and raise their claws,
- *               a sub that rushes sends them running (sideways) for the nearest boulder, where they sink into the crevice and wait
+ *               a sub that rushes sends them running (sideways) for the nearest boulder, where they sink into the crevice and wait. Also ashore (SHORE): patches of 3-10 on the rocks and ledges of islets and volcanic islands,
+ *               ground 0.2 m under to 1.5 m over the waterline (the splash zone), climbing rock up to slope 1.6; same behaviour, but with no boulder near a frightened crab crouches flat instead of sinking in
  *   spidercrab  RARE, alone or a pair on rocky ground and sand, 10-60 m; 2 m of legs, a slow, steady walker. It stands its ground: claws up and wide as you approach, and only a real rush makes
  *               it back off (to a boulder if one is near, else it crouches flat)
  *   hermitcrab  common, tiny groups of 1-4 on sand, 2-30 m; drags its spiral shell along, claws raised at a slow approach, and when you come on too fast the legs and claws are pulled into the shell
@@ -19,7 +22,7 @@ import { registerModel } from '../models/registry.js';
  * claws raised, hide, gait phase; the model's aK / aP mark leg, claw, soft parts and pivots, see src/models/crabs.js); the CPU only integrates the crabs that are moving or have the sub in reach, and only while
  * the patch is within `act` metres of the sub. A crab walks on a cache of the terrain mesh's own heights and ground suitability made at spawn (groundAt on the 1.6 m grid, `ok` per vertex): no terrain probe
  * afterwards. A patch is recycled when the sub is 170 m away.
- * Photo hook: sightings() reports every crab that is out; `info` { display (claws up), out (not pulled in) } feeds the stars (src/stars.js).
+ * Photo hook: sightings() reports every crab that is out; `info` { display (claws up), out (not pulled in) } feeds the stars (src/stars.js); a shore crab adds `shore: true`.
  */
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -29,7 +32,7 @@ const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if
 
 // ───────────────────────────── species ─────────────────────────────
 export const CRABS = [
-  { id: 'lightfoot', name: 'Sally Lightfoot crab', cls: 'crab', clade: 'crustaceans', min: 2, max: 25, value: 26, weight: 3 },
+  { id: 'lightfoot', name: 'Sally Lightfoot crab', cls: 'crab', clade: 'crustaceans', min: 0, max: 25, value: 26, weight: 3, zone: 'On wet rocks and in the shallows', where: 'on wet rocks by the water and in the shallows', look: 'on wet rocks by the water, or on rocky reefs close to the surface' },
   { id: 'spidercrab', name: 'Giant spider crab', cls: 'crab', clade: 'crustaceans', min: 10, max: 60, value: 150, weight: 0.8, rare: true },
   { id: 'hermitcrab', name: 'Hermit crab', cls: 'crab', clade: 'crustaceans', min: 2, max: 30, value: 14, weight: 3 },
 ];
@@ -50,6 +53,14 @@ const CFG = {
 let shyK = 1, speedK = 1;
 registerSetting({ id: 'crabs.shy', group: 'Misc', label: 'Crabs: how far they notice the sub (x)', type: 'number', min: 0.2, max: 4, step: 0.1, value: 1, apply: (v) => { shyK = v; } });
 registerSetting({ id: 'crabs.speed', group: 'Misc', label: 'Crabs: walking and running speed (x)', type: 'number', min: 0.2, max: 4, step: 0.1, value: 1, apply: (v) => { speedK = v; } });
+// Sally Lightfoot crabs also live ashore (spec "Break the surface" 5): on the rocks and ledges of islets and volcanic islands, in the splash zone. SEA_MIN: the shallowest water of the underwater patches (the species' own min is 0: it lives at the waterline too).
+const SEA_MIN = { lightfoot: 2, spidercrab: 10, hermitcrab: 2 };
+// lo / hi: window of the ground height (m over the mean waterline) a shore crab may stand on; slope: steepest rock it climbs; patches: pooled meshes; target: shore patches alive at once; range: sub distance (m) up to which a patch is made; first / next: spawn delay (s);
+// home / size / hideFlat: as CFG (a shore patch is tighter, the crabs are bigger, and a crab with no boulder near crouches flat instead of sinking into the rock); host: share of the islets and volcanic islands that have crabs
+const SHORE = { patches: 3, target: 2, lo: -0.2, hi: 1.5, slope: 1.6, range: 140, first: [2, 12], next: [10, 30], host: 0.7, home: 5, size: [2.8, 3.8], hideFlat: 0.5, types: ['islet', 'volisland'] };
+let shoreHost = SHORE.host;
+registerSetting({ id: 'crabs.shore', group: 'Misc', label: 'Sally Lightfoot crabs on islands: share of islets with crabs (0 = none)', type: 'number', min: 0, max: 1, step: 0.05, value: SHORE.host, toggle: true, apply: (v) => { shoreHost = v; } });
+const SHORE_CFG = { ...CFG.lightfoot, home: SHORE.home, size: SHORE.size, hideFlat: SHORE.hideFlat };
 
 // ───────────────────────────── material ─────────────────────────────
 const VERT_DECL = /* glsl */`
@@ -115,10 +126,16 @@ const SUIT = {
   hermitcrab(f, x, z) { const s = 1 - Math.max(f.rockAt(x, z) * 1.4, f.reefAt(x, z) * 0.35) + 0.3 * (f.meadowAt ? f.meadowAt(x, z) : 0); return s > 0.4 ? s : 0; },
 };
 const SLOPE = { lightfoot: 1.0, spidercrab: 0.8, hermitcrab: 0.5 };
+/** ashore: rock of an islet or a volcanic island (the sand of a beach is not a crab's ground), 0 = not at all */
+function shoreSuit(f, x, z) {
+  const r = f.rockAt(x, z); if (r <= 0.12) return 0;
+  const isl = f.places && f.places.islandAt ? f.places.islandAt(x, z) : null;
+  return isl && SHORE.types.includes(isl.type) ? 0.25 + 0.75 * r : 0;
+}
 /** a site for a kind: depth window, suitable ground, outside landmark pads and hot spots (the centre of a patch) */
 function siteOk(f, id, x, z) {
   const sp = SP[id], d = -f.heightAt(x, z);
-  if (d < sp.min + 0.3 || d > sp.max) return false;
+  if (d < SEA_MIN[id] + 0.3 || d > sp.max) return false;
   if (f.clearAt && f.clearAt(x, z)) return false;
   if (f.biomeAt) { const b = f.biomeAt(x, z, _b); if ((b.vent || 0) > 0.1 || (b.magma || 0) > 0.1 || (b.trench || 0) > 0.1) return false; }
   if (f.featuresNear) for (const ft of f.featuresNear(x, z, 4)) if (UNSAFE.has(ft.type)) return false;
@@ -139,8 +156,8 @@ const IDLE = 0, WALK = 1, ALERT = 2, FLEE = 3, HIDE = 4;
 
 // ───────────────────────────── a patch ─────────────────────────────
 class Patch {
-  constructor(group, id) {
-    this.group = group; this.id = id; this.cfg = CFG[id]; this.P = SPECS[id]; this.sp = SP[id];
+  constructor(group, id, shore = false) {
+    this.group = group; this.id = id; this.shore = shore; this.cfg = shore ? SHORE_CFG : CFG[id]; this.P = SPECS[id]; this.sp = SP[id];
     const base = baseGeometry(id), cap = this.cfg.cap, g = new THREE.BufferGeometry();
     g.setIndex(base.index); for (const k of ['position', 'normal', 'color', 'aK', 'aP']) g.setAttribute(k, base.getAttribute(k));   // one set of vertex buffers for every patch of a species
     this.attr = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.attr.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aI', this.attr);
@@ -164,14 +181,22 @@ class Patch {
     const l = Math.hypot(dx, STEP, dz); this.gn[0] = -dx / l; this.gn[1] = STEP / l; this.gn[2] = -dz / l;
     return h;
   }
-  /** may a crab stand at (x, z)? (the nearest grid vertex was suitable and free at spawn) */
+  /** may a crab stand at (x, z)? (the nearest grid vertex was suitable and free at spawn; a shore crab also needs the ground under it inside the land window, whatever the slope does between the vertices) */
   okAt(x, z) {
     const n = this.gw, i = Math.round(x / STEP - this.i0), j = Math.round(z / STEP - this.j0);
-    return i >= 0 && j >= 0 && i < n && j < n && this.ok[j * n + i] === 1;
+    if (!(i >= 0 && j >= 0 && i < n && j < n && this.ok[j * n + i] === 1)) return false;
+    if (this.shore) { const h = this.groundAt(x, z); return h >= SHORE.lo && h <= SHORE.hi; }
+    return true;
   }
-  /** build the cache for a patch centred at (x, z): heights, suitability (depth window, ground kind, slope, boulders) and the boulders themselves */
+  /** shore: is the ground along the straight line to (tx, tz) inside the land window? (a crab never runs through the water or over a crest to a boulder) */
+  landLine(x, z, tx, tz) {
+    const steps = Math.ceil(Math.hypot(tx - x, tz - z) / 0.4);
+    for (let q = 1; q <= steps; q++) { const h = this.groundAt(x + ((tx - x) * q) / steps, z + ((tz - z) * q) / steps); if (h < SHORE.lo || h > SHORE.hi + 0.5) return false; }
+    return true;
+  }
+  /** build the cache for a patch centred at (x, z): heights, suitability (depth window or, ashore, the land window; ground kind, slope, boulders) and the boulders themselves */
   buildGround(f, x, z) {
-    const id = this.id, c = this.cfg, sp = this.sp, H = c.home + 2.2 * STEP, n = Math.ceil((2 * H) / STEP) + 2;
+    const id = this.id, c = this.cfg, sp = this.sp, shore = this.shore, H = c.home + 2.2 * STEP, n = Math.ceil((2 * H) / STEP) + 2;
     this.i0 = Math.floor((x - H) / STEP); this.j0 = Math.floor((z - H) / STEP); this.gw = n; this.gn = [0, 1, 0];
     this.hs = new Float32Array(n * n); this.ok = new Uint8Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) this.hs[j * n + i] = f.heightAt((this.i0 + i) * STEP, (this.j0 + j) * STEP);
@@ -182,18 +207,19 @@ class Patch {
       const k = ch.colliders;
       for (let i = 0; i < k.length; i += 5) { if ((k[i] - x) ** 2 + (k[i + 2] - z) ** 2 > reach * reach) continue; cc.push(k[i], k[i + 2], k[i + 3]); if (k[i + 4] === 1) rocks.push({ x: k[i], z: k[i + 2], r: k[i + 3] }); }
     }
-    const lim = (c.home + 0.8) ** 2, slopeMax = SLOPE[id];
+    const lim = (c.home + 0.8) ** 2, slopeMax = shore ? SHORE.slope : SLOPE[id];
     for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
       const wx = (this.i0 + i) * STEP, wz = (this.j0 + j) * STEP, k = j * n + i;
       if ((wx - x) ** 2 + (wz - z) ** 2 > lim) continue;
       const h = this.hs[k], d = -h;
-      if (d < sp.min + 0.3 || d > sp.max) continue;
+      if (shore) { if (h < SHORE.lo || h > SHORE.hi) continue; } else if (d < SEA_MIN[id] + 0.3 || d > sp.max) continue;
       if (Math.hypot(this.hs[k + 1] - this.hs[k - 1], this.hs[k + n] - this.hs[k - n]) / (2 * STEP) > slopeMax) continue;
       if (f.clearAt && f.clearAt(wx, wz)) continue;
-      if (SUIT[id](f, wx, wz) <= 0) continue;
+      if ((shore ? shoreSuit(f, wx, wz) : SUIT[id](f, wx, wz)) <= 0) continue;
       let free = true; for (let q = 0; q < cc.length; q += 3) { const r = cc[q + 2] * 1.25 + 0.5; if ((cc[q] - wx) ** 2 + (cc[q + 1] - wz) ** 2 < r * r) { free = false; break; } }
       if (free) this.ok[k] = 1;
     }
+    if (shore) this.rocks = this.rocks.filter((r) => { const h = this.groundAt(r.x, r.z); return h >= SHORE.lo && h <= SHORE.hi; });   // only boulders on dry ground: a crab hides in one on the island, never in the sea
   }
 
   // ---- placing ----
@@ -223,7 +249,7 @@ class Patch {
       this.mesh.setColorAt(k, TINT[this.id]());
       this.put(k); this.setI(k); k++;
     }
-    if (k < Math.min(n, this.id === 'lightfoot' ? 2 : 1)) return false;
+    if (k < Math.min(n, this.shore ? 3 : this.id === 'lightfoot' ? 2 : 1)) return false;
     this.n = k; this.mesh.count = k; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true; this.attr.needsUpdate = true;
     let sy = 0; for (let i = 0; i < k; i++) sy += this.g[i];
     this.cx = x; this.cz = z; this.cy = sy / k;
@@ -257,7 +283,7 @@ class Patch {
     let best = null, bd = c.runMax;
     for (const r of this.rocks) {
       const dx = r.x - x, dz = r.z - z, d = Math.hypot(dx, dz) - r.r * 0.5;
-      if (d > bd || (dx * ax + dz * az) < -0.25 * Math.hypot(dx, dz) * al) continue;
+      if (d > bd || (dx * ax + dz * az) < -0.25 * Math.hypot(dx, dz) * al || (this.shore && !this.landLine(x, z, r.x, r.z))) continue;
       bd = d; best = r;
     }
     if (best) {   // inside the boulder's mass: it is gone from view; the first strides are the crab's own
@@ -308,7 +334,7 @@ class Patch {
         const dx = this.tx[i] - this.x[i], dz = this.tz[i] - this.z[i], d = Math.hypot(dx, dz);
         if (d < 0.03 + 0.05 * this.size[i]) {   // arrived
           this.vt[i] = 0; this.leaving[i] = 0;
-          if (st === FLEE) { this.st[i] = HIDE; this.hideT[i] = c.hideMax; this.tm[i] = R(c.rest[0], c.rest[1]); if (this.toRock[i]) this.inRock[i] = 1; } else { this.st[i] = IDLE; this.tm[i] = R(c.wait[0], c.wait[1]); }
+          if (st === FLEE) { this.st[i] = HIDE; this.hideT[i] = this.toRock[i] ? c.hideMax : c.hideFlat ?? c.hideMax; this.tm[i] = R(c.rest[0], c.rest[1]); if (this.toRock[i]) this.inRock[i] = 1; } else { this.st[i] = IDLE; this.tm[i] = R(c.wait[0], c.wait[1]); }
         } else {
           const hd = Math.atan2(dx, dz);
           if (sideways) {   // the model's +x or -x leads, whichever takes the smaller turn
@@ -369,6 +395,28 @@ class Patch {
 
 // ───────────────────────────── the group ─────────────────────────────
 const COUNT = (id) => { const c = CFG[id].count; return c[0] + Math.floor(Math.random() * (c[1] - c[0] + 1)); };
+const SITES = new Map();
+/** the crab sites of an island, a pure function of the island (cached): { s: [x, z ...] flat rock spots of shore.js plus a ring of samples on the first dry ground from the sea, u: 0..1, the island hosts crabs when u < the share } */
+function shoreSites(f, isl) {
+  let hit = SITES.get(isl.id); if (hit) return hit;
+  const s = [];
+  const near = (x, z) => { for (let q = 0; q < s.length; q += 2) if ((s[q] - x) ** 2 + (s[q + 1] - z) ** 2 < 25) return true; return false; };
+  for (const sp of shoreSpots(f, isl, 'rock')) if (sp.y >= SHORE.lo && sp.y <= SHORE.hi && !near(sp.x, sp.z)) s.push(sp.x, sp.z);
+  const rng = mulberry32(hash2(isl.id | 0, 31, (isl.seed | 0) + 0x5a12)), rays = 40;
+  for (let a = 0; a < rays; a++) {
+    const th = ((a + rng()) / rays) * TAU, c = Math.cos(th), sn = Math.sin(th);
+    for (let d = isl.R; d > 1; d -= 0.8) {
+      const x = isl.x + c * d, z = isl.z + sn * d, h = f.heightAt(x, z);
+      if (h < 0.5) continue;   // the first dry ground from the sea
+      if (h <= SHORE.hi - 0.2 && shoreSuit(f, x, z) > 0 && slopeAt(f, x, z) <= SHORE.slope && !near(x, z)) s.push(x, z);
+      break;
+    }
+  }
+  hit = { s, u: mulberry32(hash2(isl.id | 0, 29, (isl.seed | 0) + 0x5a11))() };
+  if (SITES.size > 80) SITES.clear();
+  SITES.set(isl.id, hit);
+  return hit;
+}
 class CrabsGroup {
   constructor() { this.id = 'crabs'; this.patches = []; this.mats = {}; this.timers = {}; this.acc = 0; this.now = 0; this.field = null; this.game = null; this.scene = null; }
   init(game) {
@@ -379,9 +427,11 @@ class CrabsGroup {
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(new Patch(this, id));
       this.timers[id] = R(CFG[id].first[0], CFG[id].first[1]);
     }
+    for (let i = 0; i < SHORE.patches; i++) this.patches.push(new Patch(this, 'lightfoot', true));
+    this.timers.shore = R(SHORE.first[0], SHORE.first[1]);
     game.fauna.addGroup(this);
   }
-  live(id) { let k = 0; for (const p of this.patches) if (p.active && p.id === id) k++; return k; }
+  live(id, shore = false) { let k = 0; for (const p of this.patches) if (p.active && p.id === id && p.shore === shore) k++; return k; }
   update(dt, sub) {
     dt = Math.min(dt, 0.1); this.now += dt;
     const now = this.now, rb = 3 + Math.pow(sub.speed, 1.4) * 3.2, nz = stealth.noise;
@@ -403,6 +453,13 @@ class CrabsGroup {
       const spot = this.findSpot(id, sub);
       if (spot && this.spawn(id, spot.x, spot.z)) this.timers[id] = R(c.next[0], c.next[1]); else this.timers[id] = R(1, 3);
     }
+    if (shoreHost > 0 && this.live('lightfoot', true) < SHORE.target && spawnMul(SP.lightfoot, 'crabs') !== 0) {   // the crabs of the islands
+      this.timers.shore -= step * spawnMul(SP.lightfoot, 'crabs');
+      if (this.timers.shore <= 0) {
+        const spot = this.findShore(sub);
+        if (spot && this.spawn('lightfoot', spot.x, spot.z, COUNT('lightfoot'), true)) this.timers.shore = R(SHORE.next[0], SHORE.next[1]); else this.timers.shore = R(2, 5);
+      }
+    }
   }
   /** a suitable place in the kind's ring around the sub (ahead of the sub at least 60 m out) */
   findSpot(id, sub) {
@@ -414,16 +471,34 @@ class CrabsGroup {
     return null;
   }
   crowded(x, z, r) { for (const p of this.patches) if (p.active && Math.hypot(p.cx - x, p.cz - z) < r) return true; return false; }
+  /** does this islet / volcanic island have Sally Lightfoot crabs? (a hash of the island's seed against the share of the debug setting) */
+  hosts(isl) { return shoreSites(this.field, isl).u < shoreHost; }
+  /** a site on an island that hosts crabs, within SHORE.range of the sub, on built ground and clear of the other patches (a random one of them); null when there is none */
+  findShore(sub) {
+    const f = this.field, sx = sub.pos.x, sz = sub.pos.z;
+    let bx = 0, bz = 0, k = 0;
+    for (const isl of islandsNear(f, sx, sz, SHORE.range + 150, SHORE.types)) {
+      if (!this.hosts(isl)) continue;
+      const sites = shoreSites(f, isl);
+      const s = sites.s;
+      for (let q = 0; q < s.length; q += 2) {
+        const x = s[q], z = s[q + 1], d = Math.hypot(x - sx, z - sz);
+        if (d > SHORE.range || d < 8 || this.crowded(x, z, 14) || !chunksLoaded(this.game, x, z, 12)) continue;
+        if (Math.random() * ++k < 1) { bx = x; bz = z; }
+      }
+    }
+    return k ? { x: bx, z: bz } : null;
+  }
   /** the terrain under (x, z) and around the patch is built (a crab on unbuilt ground would float in the void once it is) */
   loaded(x, z) { const t = this.game.terrain; for (const [dx, dz] of [[0, 0], [12, 0], [-12, 0], [0, 12], [0, -12]]) if (!t.chunks.has(t.key(Math.floor((x + dx) / 64), Math.floor((z + dz) / 64)))) return false; return true; }
-  spawn(id, x, z, n = COUNT(id)) {
+  spawn(id, x, z, n = COUNT(id), shore = false) {
     const sp = this.game.sub.pos, far = (q) => Math.hypot(q.cx - sp.x, q.cz - sp.z);   // a free patch, else recycle the farthest one of the kind
-    let p = null; for (const q of this.patches) if (q.id === id && (!p || (!q.active && p.active) || (q.active === p.active && far(q) > far(p)))) p = q;
+    let p = null; for (const q of this.patches) if (q.id === id && q.shore === shore && (!p || (!q.active && p.active) || (q.active === p.active && far(q) > far(p)))) p = q;
     if (p.active) p.deactivate();
     return p.spawn(this.field, x, z, n, this.now) ? p : null;
   }
   /**
-   * Every crab that is out and in view, with `info` { display: claws up, out: not pulled in } for the stars. Only the photo scorer (which provides emit.cam) sees them: crabs are too small for the sonar.
+   * Every crab that is out and in view, with `info` { display: claws up, out: not pulled in } (+ shore: true on an island) for the stars. Only the photo scorer (which provides emit.cam) sees them: crabs are too small for the sonar.
    */
   sightings(emit) {
     const cam = emit.cam; if (!cam) return;
@@ -433,7 +508,7 @@ class CrabsGroup {
       if (Math.hypot(p.cx - cam.x, p.cy - cam.y, p.cz - cam.z) - p.rad > c.maxDist || emit.occluded(p.cx, p.cy + 0.3, p.cz)) continue;
       for (let i = 0; i < p.n; i++) {
         if (p.hide[i] > 0.5) continue;
-        emit(sp, 'big', p.len[i], p.px[i], p.py[i], p.pz[i], { maxDist: c.maxDist, minFrac: c.minFrac, checked: true, info: { display: p.disp[i] > 0.6, out: p.hide[i] < 0.2 } });
+        emit(sp, 'big', p.len[i], p.px[i], p.py[i], p.pz[i], { maxDist: c.maxDist, minFrac: c.minFrac, checked: true, info: p.shore ? { display: p.disp[i] > 0.6, out: p.hide[i] < 0.2, shore: true } : { display: p.disp[i] > 0.6, out: p.hide[i] < 0.2 } });
       }
     }
   }
@@ -446,8 +521,19 @@ class CrabsGroup {
     const f = this.field, sp = SP[id], count = n || COUNT(id), head = Math.atan2(sub.fwd.x, sub.fwd.z), min = (sub.radius ?? 0.9) + 1.5;
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = Math.max(min, dist) + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, depth = -f.heightAt(x, z);
-      if (depth >= sp.min + 0.3 && depth <= sp.max && this.loaded(x, z)) { const p = this.spawn(id, x, z, count); if (p) return p; }
+      if (depth >= SEA_MIN[id] + 0.3 && depth <= sp.max && this.loaded(x, z)) { const p = this.spawn(id, x, z, count); if (p) return p; }
     }
+    return null;
+  }
+  /**
+   * Test / debug helper (window.__game.crabs.spawnShore): put a shore patch of Sally Lightfoot crabs (n crabs, default as in the game) on the nearest crab site of the nearest islet or volcanic island that is built,
+   * whether or not the island hosts crabs in the game. `skip` takes the nth-nearest site. Returns the patch or null.
+   */
+  spawnShore(n, skip = 0, sub = this.game.sub) {
+    const f = this.field, sx = sub.pos.x, sz = sub.pos.z, c = [];
+    for (const isl of islandsNear(f, sx, sz, 400, SHORE.types)) { const s = shoreSites(f, isl).s; for (let q = 0; q < s.length; q += 2) c.push([Math.hypot(s[q] - sx, s[q + 1] - sz), s[q], s[q + 1]]); }
+    c.sort((a, b) => a[0] - b[0]);
+    for (let k = skip; k < c.length; k++) if (chunksLoaded(this.game, c[k][1], c[k][2], 12)) { const p = this.spawn('lightfoot', c[k][1], c[k][2], n || COUNT('lightfoot'), true); if (p) return p; }
     return null;
   }
 }

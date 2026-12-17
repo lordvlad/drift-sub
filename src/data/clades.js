@@ -23,13 +23,14 @@ export const CLADES = [
   { id: 'crustaceans', name: 'Crustaceans', sci: 'shrimp, crabs, isopods', where: 'on the seabed', near: 'on the seabed, among rocks and reefs' },
   { id: 'molluscs', name: 'Bivalves and other molluscs', sci: 'clams, oysters, snails', where: 'on the seabed', near: 'on hard, rocky seabed', how: 'It sits still and closes up when something moves close.' },
   { id: 'jellies', name: 'Jellyfish and comb jellies', sci: 'Cnidaria, Ctenophora', where: 'drifting in open water', near: 'in open water, where the current drifts', how: 'It drifts with the water rather than swimming against it.' },
+  { id: 'seabirds', name: 'Seabirds', sci: 'gulls, boobies, albatrosses, pelicans, puffins', where: 'at the surface and in the air', near: 'near the surface, over open water or near islands' },
   { id: 'other', name: 'Other', sci: '', where: 'in the sea', near: 'in open water or near reefs' },
 ];
 const ORDER = new Map(CLADES.map((c, i) => [c.id, i]));
 export const cladeById = (id) => CLADES[ORDER.get(id) ?? ORDER.get('other')];
 
 const BY_ID = {
-  bony: 'anthias tang chromis damsel wrasse snapper basslet sardine trevally mackerel fusilier ghost prism lantern angler gulper oarfish yellowfin mahi gbarracuda sailfish moray goliath moonfish bannerfish sunfish',
+  bony: 'anthias tang chromis damsel wrasse snapper basslet sardine trevally mackerel fusilier ghost prism lantern angler gulper oarfish yellowfin mahi gbarracuda sailfish moray goliath moonfish bannerfish sunfish flyingfish',
   sharks: 'blacktip greyreef tiger manta hammerhead whaleshark',
   cetaceans: 'dolphin orca narwhal beluga humpback blue spermwhale',
   pinnipeds: 'seal sealion walrus',
@@ -39,6 +40,7 @@ const BY_ID = {
   crustaceans: 'isopod yeti shrimp',
   molluscs: 'oyster giantclam hardclam pearloyster',
   jellies: 'atolla moonjelly compassjelly',
+  seabirds: 'browngull laughinggull booby frigatebird albatross puffin pelican',
 };
 const ID = new Map();
 for (const c in BY_ID) for (const id of BY_ID[c].split(' ')) ID.set(id, c);

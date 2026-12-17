@@ -26,6 +26,8 @@ export function LogbookView({ sub }) {
     [t('Distance travelled'), fmtDist(s.dist)], [t('Time submerged'), fmtTime(s.time)], [t('Deepest dive'), s.maxDepth.toFixed(0) + nbsp + 'm'], [t('Dives'), s.dives],
     [t('Dives below 30 m'), s.d30], [t('Dives below 60 m'), s.d60], [t('Dives below 90 m'), s.d90], [t('Snapshots taken'), s.shots],
   ];
+  // leaps and islands appear once the sea has a top for this player (surfaced, or a leap / island already logged)
+  if (s.leaps > 0 || s.isl.length > 0 || localStorage.getItem('drift-surfaced') === '1') cells.push([t('Leaps'), s.leaps], [t('Highest leap'), s.maxLeap.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'm'], [t('Islands seen'), s.isl.length]);
   const levels = []; for (let l = 2; l <= MAX_LEVEL; l++) levels.push(l);
   return (
     <>

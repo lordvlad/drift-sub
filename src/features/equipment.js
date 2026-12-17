@@ -7,13 +7,15 @@
  *   wide-angle lens  -> 0.6x zoom step (fleet.stats().zoomLevels; main.js steps through them)
  *   strobe light     -> viewfinder toggle; the shutter fires a flash (bus 'capture' from main.js), cooldown 2 s
  *   album expansion  -> setMaxShots(fleet.albumSlots())
- * Bus events: 'equipment' { kind: 'hydrophone'|'strobe'|'sonar', on? }.
+ *   ballast blow     -> dock button / key G: buoyancy surge for 0.9 s with a bubble plume (ballast.js, Sub.blow); tiers I and II
+ * Bus events: 'equipment' { kind: 'hydrophone'|'strobe'|'sonar'|'ballast', on? }.
  */
 import { stealth, alarm } from '../fauna.js';
 import { setMaxShots } from '../album.js';
 import { addStyle, addTool, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
 import { HydrophoneHud, Sonar } from './equipment-hud.js';
+import { Ballast } from './ballast.js';
 
 const LAMP_BODY = 'M7 3h10l-2 6H9z M9 9v11a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V9 M12 13v2';
 const BOLT = 'M13 2L4 14h7l-1 8 9-12h-7z';
@@ -29,7 +31,7 @@ const STROBE_COOLDOWN = 2;
 const $ = (id) => document.getElementById(id);
 
 let G, hydro, sonar, st, strobeOn = false, strobeCool = 0, flashT = 0;
-let hydroBtn, sonarBtn, strobeBtn, strobeAmb, strobePt, strobeFog = 0, fired = false;
+let hydroBtn, sonarBtn, ballastBtn, ballast, strobeBtn, strobeAmb, strobePt, strobeFog = 0, fired = false;
 const rigs = new WeakMap();
 
 /** Make everything that depends on the owned items match the active sub (called on init and on every fleet change). */
@@ -38,6 +40,7 @@ function apply() {
   stealth.noise = st.noise; G.noiseFactor = st.noise; G.sub.noise = st.noise; G.audio.noise = st.noise; G.audio.hydro = !!st.hydro;
   setMaxShots(G.fleet.albumSlots());
   hydroBtn.hidden = !st.hydro; sonarBtn.hidden = !st.sonar; strobeBtn.hidden = !st.strobe;
+  ballast.set(st.ballast);
   if (!st.hydro && hydro.on) hydro.set(false);
   if (!st.strobe) strobeOn = false;
   iconHydro(); iconStrobe();
@@ -122,11 +125,17 @@ export const equipment = {
 body.vf #hydroHud,body.vf #sonarView{display:none}
 #tools button.cool,#vfBar button.cool{opacity:.4}
 #flash.go.strobe{animation:strobeFlash 1s ease-out}
-@keyframes strobeFlash{0%{opacity:1}35%{opacity:.7}100%{opacity:0}}`);
+@keyframes strobeFlash{0%{opacity:1}35%{opacity:.7}100%{opacity:0}}
+#dock #ballastBtn::before{content:'';position:absolute;inset:-5px;border-radius:50%;pointer-events:none;background:conic-gradient(#9fe3ffcc calc(var(--c,1) * 360deg),#9fe3ff26 0);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px))}
+#dock #ballastBtn.ready::before{background:#ffd21fdd}
+#dock #ballastBtn.cool{opacity:.75}`);
     hydro = new HydrophoneHud(game); sonar = new Sonar(game);
     hydroBtn = addTool('hydroBtn', 'hydroOff', 'Hydrophone (H)', toggleHydro);
     sonarBtn = document.createElement('button'); sonarBtn.id = 'sonarBtn'; sonarBtn.className = 'ib'; ib(sonarBtn, 'sonar', 'Sonar ping (T)');   // bottom row next to the lamps and the camera
     sonarBtn.addEventListener('click', (e) => { pingSonar(); e.currentTarget.blur(); }); document.getElementById('dock').querySelector('.dl').appendChild(sonarBtn);
+    ballastBtn = document.createElement('button'); ballastBtn.id = 'ballastBtn'; ballastBtn.className = 'ib'; ballastBtn.dataset.key = 'G'; ib(ballastBtn, 'ballast', 'Ballast blow (G)'); ballastBtn.hidden = true;   // round button with a charge ring, next to the sonar
+    ballastBtn.addEventListener('click', (e) => { ballast.fire(); e.currentTarget.blur(); }); document.getElementById('dock').querySelector('.dl').appendChild(ballastBtn);
+    ballast = new Ballast(game, ballastBtn);
     strobeBtn = document.createElement('button'); strobeBtn.id = 'vfStrobe'; ib(strobeBtn, 'strobeOff', 'Strobe: off (R)');
     strobeBtn.addEventListener('click', (e) => { toggleStrobe(); e.currentTarget.blur(); });
     $('vfBar').querySelector('.vfR').appendChild(strobeBtn);   // right of the shutter, after the lamp button
@@ -134,11 +143,12 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     addEventListener('keydown', (e) => {
       if (e.repeat || panelOpen()) return;
       if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyT') pingSonar(); else if (e.code === 'KeyR' && game.viewfinder && !game.detached) toggleStrobe();   // while the mini sub is out R is rise
+      else if (e.code === 'KeyG' && !game.viewfinder && !e.ctrlKey && !e.metaKey && !e.altKey) ballast.fire();   // in the camera view G is the mini sub
     });
     game.bus.on('capture', onCapture);
     game.fleet.onChange(apply);
     apply();
-    game.equipment = { hydro, sonar, get strobeOn() { return strobeOn; }, get strobeCool() { return strobeCool; }, stealth, alarm };   // debug / test hooks
+    game.equipment = { hydro, sonar, ballast, get strobeOn() { return strobeOn; }, get strobeCool() { return strobeCool; }, stealth, alarm };   // debug / test hooks
   },
   update(dt, game) {
     const mode = game.lampMode, level = game.lampLevel, red = mode === 'red' && st.redLight;
@@ -147,5 +157,7 @@ body.vf #hydroHud,body.vf #sonarView{display:none}
     if (strobeCool > 0) { strobeCool = Math.max(0, strobeCool - dt); if (strobeCool === 0) iconStrobe(); }
     sonar.update(dt); hydro.update(dt);
     sonarBtn.classList.toggle('cool', !sonar.ready);
+    ballast.update(dt);
+    const bh = !st.ballast || game.detached; if (bh !== ballastBtn.hidden) ballastBtn.hidden = bh;
   },
 };
