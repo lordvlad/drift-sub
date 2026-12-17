@@ -534,7 +534,10 @@ function updateWater(camY, dt) {
   const lampTarget = !fst.hasLamp ? 0 : lampMode === 'on' || lampMode === 'red' ? 1 : lampMode === 'off' ? 0 : clamp(k * 1.5 - 0.1 + daylight.darkness * 1.3, 0, 1);
   lampLevel += (lampTarget - lampLevel) * (1 - Math.exp(-dt * 3)); subModel.setLamps(lampLevel);
   surface.u.uFog.value.copy(tmpC); surface.u.uDensity.value = scene.fog.density;
-  shafts.u.uInt.value = L.shaft * (1 - 0.75 * k) * (W.dim < 0.7 ? 0.5 : 1) * (1 + W.gust * 0.3);
+  // light rays follow the weather above: none at dawn, dusk and night (only between about 7 and 17 o'clock), full in clear or lightly clouded sky, fading out as the cover thickens, none under a full overcast or a hazy, dimmed day
+  const sstep = (e0, e1, x) => { const q = clamp((x - e0) / (e1 - e0), 0, 1); return q * q * (3 - 2 * q); };
+  const hr = daylight.hour, sunny = sstep(6.8, 8, hr) * (1 - sstep(16.3, 17.8, hr)) * (1 - sstep(0.4, 0.7, W.cloud ?? 0.3)) * sstep(0.65, 0.92, W.dim);
+  shafts.u.uInt.value = L.shaft * sunny * (1 - 0.75 * k) * (1 + W.gust * 0.3);
   const su = surface.u; su.uAmp.value = W.amp; su.uFreq.value = W.freq; su.uSpeed.value = W.speed; su.uGust.value = W.gust;
   shared.uSwayK.value = W.sway; shared.uGust.value = W.gust; shared.uSwell.value = W.speed; su.uLight.value.copy(L.surf).multiplyScalar(W.dim);
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
