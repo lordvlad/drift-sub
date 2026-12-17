@@ -29,9 +29,12 @@ if (!version) {
 }
 if (await run(`git tag --list ${version}`)) die(`tag ${version} exists`);
 
+// Pages names a deployment by its commit SHA and ignores a second deployment of the same SHA, so the tag must sit on a commit that was never
+// deployed: an empty release commit, pushed together with the tag (atomically, so the main run already sees the tag and prints the bare version).
+await $`git commit -q --allow-empty -m ${"Release " + version}`.quiet();
 await $`git tag -a ${version} -m ${notes}`.quiet();
-await $`git push -q origin ${version}`.quiet();
-console.log(`tagged ${version} on ${head.slice(0, 7)}`);
+await $`git push -q --atomic origin main ${version}`.quiet();
+console.log(`tagged ${version} on ${(await run("git rev-parse HEAD")).slice(0, 7)}`);
 if (flag("no-watch")) process.exit(0);
 
 const latestRun = async (wf: string) => {
