@@ -104,7 +104,7 @@ let fst = fleet.stats(); sub.setStats(fst);   // effective stats of the active s
 const mini = new MiniSub({ scene, say: (m) => notify(m), el: $('miniLever'), knob: $('mlKnob') });
 let act = sub, seenAct = sub;
 const bubbles = new Bubbles(scene), snow = new Snow(scene), shafts = new Shafts(scene), surface = new Surface(scene);
-const sky = new Sky(scene);
+const sky = new Sky(scene, surface.u);
 const quality = matchMedia('(pointer: coarse)').matches ? 0.7 : 1;
 const fauna = new Fauna(scene, field, quality);
 const audio = new Audio();
@@ -446,9 +446,9 @@ function captureSnapshot() {
   bubbles.uScale.value = ps; snow.u.uScale.value = ps; fauna.spouts.uScale.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
   const flags = { strobe: false }; bus.emit('capture', { phase: 'before', cam: snapCam, flags, h });
-  sky.setAir(snapAir); airSpace(false);   // the render target is linear: the air haze colour follows
+  sky.setAir(snapAir, sea.waterline(snapCam.position.x, snapCam.position.z) - snapCam.position.y); airSpace(false);   // the render target is linear: the air haze colour follows
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
-  sky.setAir(game.camAir); airSpace(true);
+  sky.setAir(game.camAir, sea.waterline(camera.position.x, camera.position.z) - camera.position.y); airSpace(true);
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;
   bubbles.uScale.value = oldB; snow.u.uScale.value = oldS; fauna.spouts.uScale.value = oldF;
@@ -538,7 +538,7 @@ function updateWater(camY, dt) {
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
   snow.u.uBright.value = 1 - 0.6 * k;
   shafts.mesh.visible = shafts.u.uInt.value > 0.003;
-  sky.update(daylight, W, tmpC); sky.setAir(air);
+  sky.update(daylight, W, tmpC); sky.setAir(air, sea.waterline(camera.position.x, camera.position.z) - camera.position.y);
   setHaze(sky.u.uHorizon.value, 0.0006 * AIR.haze * (1 + 2 * (1 - W.dim)));   // thin haze in the colour of the horizon; density grows a little with bad weather
   su.uHazeCol.value.copy(sky.u.uHorizon.value); su.uHazeD.value = AIRFOG[3];
   su.uLit.value.copy(L.sun).multiplyScalar(L.sunI * W.dim * 0.35).add(_litC.copy(L.sky).multiplyScalar(L.hemiI * W.dim * 0.45));

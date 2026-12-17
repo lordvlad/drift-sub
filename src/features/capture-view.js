@@ -24,9 +24,9 @@ export function captureView(game) {
   const pk = game.plankton.u.uScale, oldP = pk.value;
   bubbles.uScale.value = ps; snow.u.uScale.value = ps; pk.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
-  sky.setAir(air); airSpace(false);
+  sky.setAir(air, sea.waterline(snapCam.position.x, snapCam.position.z) - snapCam.position.y); airSpace(false);
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
-  sky.setAir(game.camAir); airSpace(true);
+  sky.setAir(game.camAir, sea.waterline(camera.position.x, camera.position.z) - camera.position.y); airSpace(true);
   for (const o of hidden) o.visible = true;
   bubbles.uScale.value = oldB; snow.u.uScale.value = oldS; pk.value = oldP;
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);

@@ -146,8 +146,10 @@ export class Shafts {
 /**
  * The sea surface. Plane (700 m, 220 cells) and horizon ring (a square frame from the plane's edge out past the far plane) follow the camera, snapped to the
  * grid so vertices don't swim; the waves fade to flat between 250 and 340 m (one function of the distance to the camera, so plane and ring meet without a seam).
- * Seen from below (back face): the ceiling with Snell window glint, exactly as it always was. Seen from above (front face): Fresnel reflection of the
- * analytic sky (src/sky.js), sun and moon glitter, foam on crests by gust and amp, and it is blended over what is behind it, so the sea floor (already
+ * Seen from below (uAir = 0; not the back face): the ceiling (teal light, glint, the water path's fog) is the MIRROR; with `surface.snell` its alpha is the unpolarised Fresnel
+ * reflectance of water to air, so inside Snell's window (about 97 degrees around straight up) the surface is transparent and shows what was drawn behind it (the sky dome's
+ * window, src/sky.js, and the objects above the water, already tinted by the fog patch) and beyond the critical angle it is a total-reflection mirror; without it, the opaque ceiling as it always was.
+ * Seen from above (uAir = 1): Fresnel reflection of the analytic sky (src/sky.js), sun and moon glitter, foam on crests by gust and amp, and it is blended over what is behind it, so the sea floor (already
  * fogged by its own water path, src/fogpatch.js) shows through the shallows and the open sea shows the colour of the dome under the horizon.
  */
 const SURF_SIZE = 700, SURF_SEG = 220;
@@ -184,7 +186,7 @@ export class Surface {
         ${RIPPLE_GLSL}
         ${SKY_GLSL}
         ${SKY_NOISE}
-        uniform vec3 uFog, uLight, uHazeCol, uLit; uniform float uDensity, uHazeD; varying vec3 vW;
+        uniform vec3 uFog, uLight, uHazeCol, uLit; uniform float uDensity, uHazeD, uSnell; varying vec3 vW;
         void main(){
           float d=length(vW-cameraPosition);
           if (uAir < .5) {   // from below (the camera is under the waterline; not gl_FrontFacing: far wave facets tilt toward a deep camera and would flip): the ceiling
@@ -195,7 +197,15 @@ export class Surface {
             vec3 c=uLight*(.8+.04*w+g.x*.25-g.y*.15)+glint*vec3(.5,.7,.7);
             c*=exp(-max(-cameraPosition.y,0.)*.018);
             float f=1.-exp(-pow(d*uDensity,2.)); c=mix(c,uFog,f);
-            gl_FragColor=vec4(c,1.);
+            float a=1.;
+            if (uSnell > .5) {   // Snell's window: the unpolarised Fresnel reflectance of water (1.33) to air; beyond the critical angle (sin t >= 1) the ceiling above is a mirror
+              float ci=clamp(-dot(vd,n),0.,1.), st=1.33*sqrt(1.-ci*ci);   // cos of the angle of incidence (the ray rises to the surface), sin of the angle of the transmitted ray
+              if (st < 1.) {
+                float ct=sqrt(1.-st*st), rs=(1.33*ci-ct)/(1.33*ci+ct), rp=(1.33*ct-ci)/(1.33*ct+ci);
+                a=mix(.5*(rs*rs+rp*rp),1.,smoothstep(.93,1.,st));   // the edge of the window is softened a little: no crawling line of aliased pixels
+              }
+            }
+            gl_FragColor=vec4(c,a);   // a < 1: what was drawn behind (the dome's window: src/sky.js, and the objects above the water, fogged by the fog patch) shows through
           } else {                  // from above
             vec2 g=vec2(0.); float h=0.;
             if (d<1100.) { h=waves(vW.xz,6,g); g*=1.-smoothstep(120.,1100.,d); }   // the far sea is calm and cheap

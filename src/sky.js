@@ -4,10 +4,17 @@
  * else covered. Everything is analytic: zenith / horizon gradient and a sun halo from `daylight.sky`, a sun disc, a moon disc with the real
  * phase, stars at night and cloud bands (cheap value noise) driven by the weather (`weather.cur.cloud`, `dim`). Below the horizon it shows the
  * water colour, so the transparent surface (effects.js Surface) lets the open sea show through where no sea floor is drawn.
+ * Under the water (`surface.snell`) the same dome is drawn only inside Snell's window: the view ray is refracted through the wave facet it meets
+ * on its way up (the sea sampled once, at the calm-level crossing), the sky for that direction is tinted by the water path like everything else
+ * seen through the surface (red first, then the fog colour) and fades into the water colour as the window is fogged away (`surface.snellDepth`).
+ * Every other pixel is left to the clear colour (discard), so views outside the window are the ones the game always had; the surface mirrors there.
  * `SKY_GLSL` (the gradient and the uniforms) is shared with the surface shader, which reflects it.
  */
 import * as THREE from 'three';
 import { shared } from './materials.js';
+import { WAVES_GLSL } from './sea.js';
+import { RIPPLE_GLSL, rippleU } from './ripples.js';
+import { registerSetting } from './settings.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 /** 256 x 256 lattice of random values (seeded, so every run and device sees the same sky): the cloud noise samples it instead of hashing in the shader,
@@ -27,7 +34,12 @@ export const skyU = {
   uSkyT: shared.uTime,
   uNoise: { value: makeNoise() },
   uAir: { value: 0 },   // 1 while the camera is above the water (the surface shades its top side, the dome is drawn), else 0
+  uDepth: { value: 0 }, uSnell: { value: 1 }, uSnellD: { value: 60 }, uRefr: { value: 1 },   // camera depth under the waterline (m); surface.snell, .snellDepth, .snellRefract: Snell's window seen from below
 };
+let snell = 1, snellD = 60;
+registerSetting({ id: 'surface.snell', group: 'Surface', label: 'Snell window: from below the surface is transparent in a circle of the sky and a mirror outside it (1 = on, 0 = the opaque ceiling)', type: 'number', min: 0, max: 1, step: 1, value: 1, apply: (v) => { snell = v; skyU.uSnell.value = v; } });
+registerSetting({ id: 'surface.snellDepth', group: 'Surface', label: 'Snell window: depth where the sky is fogged away and no longer drawn (m)', type: 'number', min: 5, max: 300, step: 5, value: 60, apply: (v) => { snellD = v; skyU.uSnellD.value = v; } });
+registerSetting({ id: 'surface.snellRefract', group: 'Surface', label: 'Snell window: refract the sky through the waves (0 = the plain sky behind the surface)', type: 'number', min: 0, max: 1, step: 1, value: 1, apply: (v) => { skyU.uRefr.value = v; } });
 
 export const SKY_GLSL = /* glsl */`
 uniform vec3 uZenith, uHorizon, uSunDisc, uWaterCol, uSunDir, uMoonDir, uMoonCol, uMoonR, uMoonU, uSky2;
@@ -66,21 +78,18 @@ void main(){
   gl_Position.z = gl_Position.w;   // the far plane: behind everything that was drawn, no radius needed
 }`;
 
-const FRAG = /* glsl */`
-${SKY_GLSL}
-${SKY_NOISE}
-varying vec3 vDir;
-void main(){
-  vec3 d = normalize(vDir);
+/** the sky colour for a unit direction (gradient, clouds with `q1` octaves (shading `q2`), stars, sun disc, moon disc), without the sea colour under the horizon */
+const DOME = /* glsl */`
+vec3 skyDome(vec3 d, int q1, int q2){
   vec3 col = skyGrad(normalize(vec3(d.x, max(d.y, 0.), d.z)));
   float cd = 0.;
   if (d.y > 0.) {
     float e = d.y;
     // clouds: noise on a plane projected from the dome, lit from the sun's side, darker and denser in a storm
     vec2 cuv = d.xz / (e + .14) * .55 + vec2(uSkyT * .006, uSkyT * .0023);
-    float n = fbm(cuv, 4), t0 = mix(.69, .26, uSky.z), dens = smoothstep(t0, t0 + .22, n);
+    float n = fbm(cuv, q1), t0 = mix(.69, .26, uSky.z), dens = smoothstep(t0, t0 + .22, n);
     if (dens > .002) {
-      float sh = clamp((n - fbm(cuv + uSunDir.xz * .12 / max(uSunDir.y, .25), 3)) * 3.2 + .5, 0., 1.);
+      float sh = clamp((n - fbm(cuv + uSunDir.xz * .12 / max(uSunDir.y, .25), q2)) * 3.2 + .5, 0., 1.);
       vec3 lit = uHorizon * 1.15 + uSunDisc * uSky.x * .35 + uZenith * .15 + uMoonCol * uSky.y * uSky2.z * .045 + .004;
       vec3 ccol = mix(uZenith * .5 + uHorizon * .2, lit, sh) * (1. - .5 * uSky.w);
       ccol = mix(uHorizon, ccol, smoothstep(0., .3, e));
@@ -105,24 +114,71 @@ void main(){
       }
     }
   }
-  // under the horizon: the colour of the sea; the surface plane blends over it
-  col = mix(col, uWaterCol, smoothstep(0., .02, -d.y));
+  return col;
+}`;
+
+const FRAG = /* glsl */`
+${WAVES_GLSL}
+${RIPPLE_GLSL}
+${SKY_GLSL}
+${SKY_NOISE}
+${DOME}
+uniform float uDepth, uSnellD, uRefr, uDensity;
+varying vec3 vDir;
+void main(){
+  vec3 d = normalize(vDir);
+  vec3 col;
+  if (uAir < .5) {
+    // under the water (surface.snell): only the window of the surface is the sky. Outside it (and below the horizon) the pixel is left to the clear colour, exactly as it was
+    // without the dome; the surface (effects.js) mirrors there. The window's rim is where sin(air angle) = 1.33 sin(water angle) reaches 1; the 1.15 leaves room for tilted waves.
+    if (d.y <= 0. || 1.33 * sqrt(max(1. - d.y * d.y, 0.)) > 1.15) discard;
+    float L = max(uDepth, .05) / d.y;   // the way through the water to the calm waterline
+    vec3 t = d;
+    if (uRefr > .5) {   // refract the view ray through the wave facet it meets (the sea is sampled once, at the calm-level crossing): the window shows the compressed, rippling sky
+      vec2 hp = cameraPosition.xz + d.xz * L, g; waves(hp, 6, g); g += rippleG(hp, L);
+      t = refract(d, -normalize(vec3(-g.x, 1., -g.y)), 1.33);
+      if (dot(t, t) < .5) t = normalize(vec3(d.x, .02, d.z));   // total reflection on this facet: the horizon
+    }
+    col = skyDome(t, 3, 2);
+    // the water path tints it like everything else seen through the surface (fog patch): red goes first, then the fog colour takes over
+    float f = 1. - exp(-pow(L * uDensity, 2.));
+    col = mix(uWaterCol, mix(col * exp(-L * vec3(.030, .0065, .0018)), uWaterCol, f), 1. - smoothstep(.55 * uSnellD, uSnellD, uDepth));
+  } else {
+    col = skyDome(d, 4, 3);
+    // under the horizon: the colour of the sea; the surface plane blends over it
+    col = mix(col, uWaterCol, smoothstep(0., .02, -d.y));
+  }
   gl_FragColor = vec4(col, 1.);
   #include <colorspace_fragment>
 }`;
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+const _v = new THREE.Vector3();
+/** is any of the sky the underwater dome shades (above 30 degrees of elevation, see FRAG) in the view of `cam`, with a margin? the zenith on screen, or a corner / edge midpoint of the frustum above 26.7 degrees */
+function windowInView(cam) {
+  const tv = Math.tan(cam.fov * Math.PI / 360), th = tv * cam.aspect, e = cam.matrixWorldInverse.elements;
+  if (e[6] < 0 && Math.abs(e[4]) < -e[6] * th && Math.abs(e[5]) < -e[6] * tv) return true;
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if ((i || j) && _v.set(i * th, j * tv, -1).transformDirection(cam.matrixWorld).y > 0.45) return true;
+  return false;
+}
 const _g = new THREE.Color(), _up = new THREE.Vector3(0, 1, 0), _R = skyU.uMoonR.value, _U = skyU.uMoonU.value;
 
 export class Sky {
-  constructor(scene) {
+  /** `seaU`: the Surface's uniforms (waves, density): the window of the surface shades the sky through the same sea */
+  constructor(scene, seaU) {
     this.u = skyU;
-    this.mat = new THREE.ShaderMaterial({ uniforms: skyU, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, depthWrite: false, depthTest: true, fog: false });
+    const u = { ...skyU, ...rippleU, uTime: shared.uTime, uAmp: seaU.uAmp, uFreq: seaU.uFreq, uSpeed: seaU.uSpeed, uGust: seaU.uGust, uDensity: seaU.uDensity };
+    this.mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide, depthWrite: false, depthTest: true, fog: false });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), this.mat);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 10000; this.mesh.visible = false; scene.add(this.mesh);
+    this.under = false;
+    scene.onBeforeRender = (renderer, scn, cam) => { if (this.under) this.mesh.visible = windowInView(cam); };   // under the water the dome is only drawn when the window can be on screen (every frame, every camera: the snapshots too)
   }
-  /** the medium of the camera that renders next: the dome is drawn and the surface shades its top side only in the air */
-  setAir(air) { this.mesh.visible = air; skyU.uAir.value = air ? 1 : 0; }
+  /** the medium of the camera that renders next: the dome is drawn and the surface shades its top side only in the air. `depth`: metres under the local waterline of a camera that is
+   *  under the water; the dome is drawn there too (the window of the surface, `surface.snell`) until the window is fogged away (`surface.snellDepth`). */
+  setAir(air, depth = 0) {
+    this.under = !air && snell > 0 && depth < snellD; this.mesh.visible = air || this.under; skyU.uAir.value = air ? 1 : 0; skyU.uDepth.value = depth;
+  }
   /** once per frame: daylight (`daylight.sky`, `daylight.cur`), weather (`cloud`, `dim`) and the sea colour at the camera (what is under the horizon) */
   update(daylight, W, water) {
     const S = daylight.sky, u = skyU, cover = clamp(W.cloud ?? 0.3, 0, 1), storm = clamp((1 - W.dim) / 0.4, 0, 1);
