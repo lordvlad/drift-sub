@@ -67,7 +67,17 @@ function measureInsets() {
 }
 measureInsets();
 for (const ev of ['resize', 'orientationchange', 'fullscreenchange', 'webkitfullscreenchange']) addEventListener(ev, () => setTimeout(measureInsets, 50));
-const seed = params.has('seed') ? Number(params.get('seed')) | 0 : (Math.random() * 1e9) | 0;
+// The sea is the same every visit: the seed is made once and kept in localStorage 'drift-seed' (the discovered map, regions and buoys are stored per seed). ?seed=N plays another world without touching the kept one;
+// the debug menu's 'New world' drops the kept seed. Without working storage the world is new on every load and nothing per-seed is stored (`worldKept` false).
+let worldKept = true;
+const seed = (() => {
+  if (params.has('seed')) return Number(params.get('seed')) | 0;
+  try {
+    const kept = Number(localStorage.getItem('drift-seed'));
+    if (localStorage.getItem('drift-seed') !== null && Number.isFinite(kept)) return kept | 0;
+    const s = (Math.random() * 1e9) | 0; localStorage.setItem('drift-seed', String(s)); return s;
+  } catch { worldKept = false; return (Math.random() * 1e9) | 0; }
+})();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const nf1 = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });   // decimal comma in German
 localizeDom(); document.title = tr('Drift — a quiet submarine');   // static text of index.html
@@ -91,11 +101,11 @@ function resize() {
 
 // ---------- world ----------
 const field = createField(seed);
-initNav(seed, params.has('seed'));   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
+initNav(seed, worldKept);   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());
 const fleet = new Fleet();
-if (params.has('seed')) persistRegions(field, seed);   // a fixed seed is a world that can be visited again: its regions keep the profile that made them (regions.js; a random seed is a new world every load, nothing to keep)
+if (worldKept) persistRegions(field, seed);   // the world can be visited again: its regions keep the profile that made them (regions.js)
 field.setProfile(fleet.active);   // ground nobody has seen yet is shaped for the active submarine kind (see biomes.js; swaps handled in features/places.js)
 const models = {};   // one 3D model per sub, built on first use; only the active one is in the scene
 const modelOf = (id) => models[id] ||= createSubModel(id);
@@ -787,7 +797,7 @@ function frame(now) {
 const idleInput = { thrust: 0, turn: 0, rise: 0, boost: false, sens: 0, takeLookX: () => 0, takeLookY: () => 0 };
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
-const game = { camAir: false, camWater: 1, sky, sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
+const game = { worldKept, camAir: false, camWater: 1, sky, sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */

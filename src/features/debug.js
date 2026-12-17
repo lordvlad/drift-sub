@@ -106,7 +106,7 @@ export default {
     const reload = (seed) => { const u = new URL(location.href); if (seed == null) u.searchParams.delete('seed'); else u.searchParams.set('seed', String(seed)); location.href = u.href; };
     registerSetting({ id: 'misc.seed', group: 'Misc', label: 'World seed (the one in use is shown when the menu opens)', type: 'number', transient: true, min: -2147483648, max: 2147483647, step: 1, value: 0, sync: () => window.__sim && window.__sim.seed });
     registerSetting({ id: 'misc.loadSeed', group: 'Misc', label: 'Reload with the seed above (?seed=)', type: 'action', button: 'Load seed', run: () => reload(getSetting('misc.seed')) });
-    registerSetting({ id: 'misc.randomSeed', group: 'Misc', label: 'Reload into a new random world (no ?seed=)', type: 'action', button: 'New world', run: () => reload(null) });
+    registerSetting({ id: 'misc.randomSeed', group: 'Misc', label: 'Reload into a new random world (drops the kept seed and the ?seed= parameter; the old world and its map stay stored under their seed)', type: 'action', button: 'New world', run: () => { try { localStorage.removeItem('drift-seed'); } catch {} reload(null); } });
 
     // ---- frame time overlay ----
     let fpsEl = null, acc = 0, frames = 0, worst = 0;

@@ -32,7 +32,7 @@ registerStrings('de', {
   'Buoys out': 'Bojen draußen',
   'Head out: the map fills in as you explore.': 'Fahre los, die Karte füllt sich beim Erkunden.',
   'Only ground within a short reach of the sub is mapped.': 'Es wird nur der Meeresgrund in der Nähe deines Subs eingetragen.',
-  'This sea is random and is not kept, so there is no map to fill. Start a world with a fixed seed (?seed=N) and the map is saved between visits.': 'Dieses Meer ist zufällig und wird nicht gespeichert, deshalb gibt es keine Karte zu füllen. Starte eine Welt mit festem Seed (?seed=N), dann bleibt die Karte zwischen den Besuchen erhalten.',
+  'This browser cannot store the map, so there is nothing to fill. Allow site storage and it is saved between visits.': 'Dieser Browser kann die Karte nicht speichern, deshalb gibt es nichts zu füllen. Erlaube Website-Speicher, dann bleibt sie zwischen den Besuchen erhalten.',
   // landmark labels
   'Wreck': 'Wrack', 'Volcano': 'Vulkan', 'Vent': 'Schlot', 'Magma rift': 'Magmaspalte', 'Reef': 'Riff', 'Rock garden': 'Felsgarten', 'Seagrass meadow': 'Seegraswiese',
   'Cave': 'Höhle', 'Arch': 'Bogen', 'Rock bridge': 'Felsbrücke', 'Blue hole': 'Blaues Loch', 'Canyon': 'Canyon', 'Trench': 'Graben', 'Drop-off': 'Steilkante',

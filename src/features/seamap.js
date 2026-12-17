@@ -3,7 +3,7 @@
  * The values are sampled once, when a cell comes within REVEAL metres of the sub (the mini sub counts while it is detached), and then frozen: later
  * changes to the world generator never touch a stored cell. The map view (features/map-view.jsx) reads it through `game.seamap.readRect` / `bounds`.
  *
- * Only fixed-seed worlds (`?seed=N`) are stored, like the region table (regions-store.js): a random seed is a new world on every load.
+ * The world is kept per seed (main.js keeps the seed in localStorage 'drift-seed'; `?seed=N` plays another one), like the region table (regions-store.js). Only when storage is unavailable (`game.worldKept` false) nothing is stored.
  * Cost: a 1 Hz scan that checks ~100 cells against a bit mask and samples at most MAX_SAMPLES new ones; the landmark query runs when the sub has moved
  * LM_STEP metres. Tiles are loaded on demand (cells are skipped until their tile is in memory), written in batches every FLUSH_MS and on pagehide.
  * Reading for a view: an index of the stored tile keys (one keys-only query, kept up to date while exploring) tells which tiles exist; readRect decodes
@@ -202,7 +202,7 @@ export default {
   name: 'seamap',
   async init(g) {
     game = g; seed = g.field.seed;
-    enabled = g.params.has('seed');
+    enabled = g.worldKept;
     g.seamap = {
       tiles, scan, flush: () => flush(), get stopped() { return stopped; }, get enabled() { return enabled && !!db; }, CFG,
       /** { tiles, bytes, deflated } stored for this seed */

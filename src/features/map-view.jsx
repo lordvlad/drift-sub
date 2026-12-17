@@ -274,7 +274,7 @@ export function MapPanel({ game }) {
         <Legend />
         {empty && (
           <div class="mp-empty">
-            {enabled ? t('Head out: the map fills in as you explore.') : t('This sea is random and is not kept, so there is no map to fill. Start a world with a fixed seed (?seed=N) and the map is saved between visits.')}
+            {enabled ? t('Head out: the map fills in as you explore.') : t('This browser cannot store the map, so there is nothing to fill. Allow site storage and it is saved between visits.')}
             {enabled && <small>{t('Only ground within a short reach of the sub is mapped.')}</small>}
           </div>
         )}
