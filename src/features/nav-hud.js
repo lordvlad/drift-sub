@@ -4,8 +4,8 @@
  *   - compass ribbon, bottom edge of the screen (no frame: only ticks, letters and markers): heading from the active sub's forward vector, ticks every 5 deg, diamonds for the target (gold)
  *     and the beacons (cyan) that slide along it, pinned to the edge when off the ribbon.
  *   - round minimap, top left under the button: discovered cells of game.seamap (colour by kind and depth), landmarks, beacons, target, the track of the last
- *     ten minutes (nav.js trackAt), a sub arrow. The canvas is redrawn at 4 Hz north-up and only turned by CSS in heading-up mode (smooth, no redraw). Tap opens
- *     the map panel (game.openMap, Full map owned), the small corner control or a long press switches north-up / heading-up. Location chip under it (lat / lon).
+ *     ten minutes (nav.js trackAt), a sub arrow. The canvas is redrawn at 4 Hz north-up and only turned by CSS in heading-up mode (smooth, no redraw). A tap switches north-up / heading-up
+ *     (the canvas and the arrow turn smoothly, 0.45 s; the map panel has its own button and key 8). Location chip under it (lat / lon).
  *   - target chip above the dock: arrow to the relative bearing, name, position, bearing, distance and depth difference, (x) clears. Fades after 6 s unless the
  *     target is within 150 m or was just set.
  *   - in-world marker: a DOM diamond with name and distance projected from the camera, fades in below 800 m (beacons below 400 m).
@@ -28,18 +28,17 @@ const ROSE = 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z';
 registerIcons({
   compass: ROSE, compassOff: ROSE + ' M3 3l18 18',   // compass rose; crossed out while the overlays are off
   beacon: 'M12 3l8 9-8 9-8-9z M12 11.5h.01',
-  mapNorth: 'M8 18V6l8 12V6', mapHeading: 'M12 3l6 17-6-4-6 4z',
 });
 
 const $ = (id) => document.getElementById(id);
 const PANEL = '.fpanel:not([hidden]), #donate:not([hidden])';
 const TAU = Math.PI * 2, PICK_RANGE = 60, CHIP_SHOW = 6, CHIP_NEAR = 150, MAP_HZ = 0.25, TRACK_MS = 6e5, MAX_WP = MAX + 1;
-const RIB_H = 40, RIB_SPAN = 110, GOLD = '#ffd21f', CYAN = '#7fdcff';
+const MODE_S = 0.45, RIB_H = 40, RIB_SPAN = 110, GOLD = '#ffd21f', CYAN = '#7fdcff';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
-let G, own = false, mapOwn = false, vis = false, started = false, panelUp = false, dpr = 1, slowT = 0;
-let root, btn, bcn, ribWrap, ribCv, rc, ribW = 360, mapBox, mapBtn, mapCv, mc, mapS = 140, arrow, modeBtn, posEl, chip, chipArr, chipName, chipPos, chipLine, world, markers = [];
-let headingUp = true, hd = 0, lastRibHd = -999, ribT = 0, mapT = 0, uiT = 0, lastRot = -999, chipT = 0, lastChipRot = -999;
+let G, own = false, vis = false, started = false, panelUp = false, dpr = 1, slowT = 0;
+let root, btn, bcn, ribWrap, ribCv, rc, ribW = 360, mapBox, mapBtn, mapCv, mc, mapS = 140, arrow, posEl, chip, chipArr, chipName, chipPos, chipLine, world, markers = [];
+let headingUp = true, hd = 0, lastRibHd = -999, ribT = 0, mapT = 0, uiT = 0, lastRot = -999, modeP = 1, chipT = 0, lastChipRot = -999;
 let posX = 1e9, posZ = 1e9, fontFam = 'sans-serif', lms = [], lmT = 0;
 try { headingUp = localStorage.getItem('drift-nav-up') !== '0'; } catch {}
 
@@ -160,9 +159,11 @@ function sizeCanvases() {
   mapS = mapBox.clientWidth || mapS; mapCv.width = mapCv.height = Math.round(mapS * dpr);
   lastRibHd = -999; mapT = 1;
 }
-function setMode(up) {
+/** north up / heading up; `snap` skips the turn animation (the first call). The canvas turns by -heading * mix and the arrow by +heading * (1 - mix), mix easing 0 <-> 1 over MODE_S seconds */
+function setMode(up, snap) {
   headingUp = up; try { localStorage.setItem('drift-nav-up', up ? '1' : '0'); } catch {}
-  ib(modeBtn, up ? 'mapHeading' : 'mapNorth', up ? 'Minimap: heading up (tap to switch)' : 'Minimap: north up (tap to switch)');
+  if (snap) modeP = up ? 1 : 0;
+  if (mapBtn) mapBtn.title = t(up ? 'Minimap: heading up (tap to switch)' : 'Minimap: north up (tap to switch)');
   lastRot = -999; mapT = 1;
 }
 
@@ -186,9 +187,8 @@ const panelOpen = () => G.album.isOpen || G.encyclopedia.isOpen || !!document.qu
 
 /** slow checks (5 Hz): ownership, panels, title screen */
 function slow() {
-  const o = G.fleet.has('nav'), m = G.fleet.has('map');
+  const o = G.fleet.has('nav');
   if (o !== own) { own = o; btn.hidden = bcn.hidden = !own; if (own) { btnIcon(); rebuild(); } }
-  if (m !== mapOwn) { mapOwn = m; mapBtn.tabIndex = m ? 0 : -1; mapBtn.classList.toggle('open', m); }
   started = $('intro').classList.contains('gone'); panelUp = panelOpen();
   const v = own && overlayOn() && started && !panelUp;
   if (v !== vis) { vis = v; root.hidden = !v; document.body.classList.toggle('navrib', v); if (v) { sizeCanvases(); mapT = 1; lastRibHd = -999; chipT = CHIP_SHOW; } }
@@ -245,10 +245,8 @@ body.vf #navBtn,body.vf #navHud{display:none!important}
 body.navrib #dock{bottom:calc(max(24px,env(safe-area-inset-bottom)) + 14px)}
 #navMapBox{position:absolute;left:calc(12px + var(--sal,0px));top:calc(62px + var(--sat,0px));width:var(--nm);height:var(--nm)}
 #navMap{position:absolute;inset:0;width:100%;height:100%;padding:0;border-radius:50%;overflow:hidden;border:1.5px solid #9fe3ff55;background:radial-gradient(circle,#0c3447cc,#04141fe6);pointer-events:auto;cursor:default;display:block;-webkit-tap-highlight-color:transparent}
-#navMap.open{cursor:pointer}#navMap canvas{display:block;width:100%;height:100%;will-change:transform}
+#navMap{cursor:pointer}#navMap canvas{display:block;width:100%;height:100%;will-change:transform}
 #navArrow{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;pointer-events:none;fill:#fff;stroke:#04141f;stroke-width:1.4;stroke-linejoin:round}
-#navMapMode{position:absolute;right:-4px;bottom:-4px;width:30px!important;height:30px!important;pointer-events:auto;color:#dff6ff;background:#0b2f44cc;border:1px solid #9fe3ff55;cursor:pointer;font:inherit}
-#navMapMode::before{content:'';position:absolute;inset:-8px}#navMapMode svg{width:16px;height:16px}
 #navPos{position:absolute;left:calc(12px + var(--sal,0px));top:calc(62px + var(--nm) + 8px + var(--sat,0px));width:var(--nm);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:4px 8px;border-radius:14px;background:#0b2f4455;border:1px solid #9fe3ff2a;font-size:12px;line-height:1.35;letter-spacing:.02em;text-shadow:0 1px 4px #0008;white-space:nowrap}
 #navChip{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 102px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:999px;background:#0b2f44aa;border:1px solid #9fe3ff44;backdrop-filter:blur(6px);max-width:min(400px,calc(100vw - 24px));box-sizing:border-box;opacity:0;transition:opacity .9s ease;pointer-events:none;text-shadow:0 1px 4px #0008}
 #navChip.on{opacity:1;pointer-events:auto;transition-duration:.3s}
@@ -282,24 +280,19 @@ const feature = {
       bcn.addEventListener('click', (e) => { e.currentTarget.blur(); if (held) { held = false; return; } drop(); }); }
     root = document.createElement('div'); root.id = 'navHud'; root.hidden = true;
     root.innerHTML = '<div id="navRibWrap"><canvas id="navRibbon"></canvas></div>'
-      + '<div id="navMapBox"><button id="navMap" type="button" tabindex="-1"><canvas></canvas></button><svg id="navArrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-8L6 7 0 4-6 7z"/></svg><button id="navMapMode" class="ib" type="button"></button></div>'
+      + '<div id="navMapBox"><button id="navMap" type="button"><canvas></canvas></button><svg id="navArrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-8L6 7 0 4-6 7z"/></svg></div>'
       + '<div id="navPos"><span></span><span></span></div>'
       + '<div id="navChip"><svg id="navChipArr" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-10L8 9 0 5-8 9z"/></svg><div class="nm"><div class="l1"><b></b><i></i></div><div class="l2"></div></div><button id="navChipX" class="ib" type="button"></button></div>'
       + '<div id="navWorld"></div>';
     document.body.appendChild(root);
     ribWrap = $('navRibWrap'); ribCv = $('navRibbon'); rc = ribCv.getContext('2d');
-    mapBox = $('navMapBox'); mapBtn = $('navMap'); mapCv = mapBtn.firstChild; mc = mapCv.getContext('2d'); arrow = $('navArrow'); modeBtn = $('navMapMode');
+    mapBox = $('navMapBox'); mapBtn = $('navMap'); mapCv = mapBtn.firstChild; mc = mapCv.getContext('2d'); arrow = $('navArrow');
     posEl = $('navPos'); chip = $('navChip'); chipArr = $('navChipArr'); chipName = chip.querySelector('b'); chipPos = chip.querySelector('i'); chipLine = chip.querySelector('.l2'); world = $('navWorld');
     for (let i = 0; i < MAX_WP; i++) { const el = document.createElement('div'); el.className = 'nw'; el._a = 0; el.appendChild(document.createElement('span')); world.appendChild(el); markers.push(el); }
     ib($('navChipX'), 'close', 'Clear target'); $('navChipX').addEventListener('click', (e) => { clearTarget(); e.currentTarget.blur(); });
-    mapBtn.setAttribute('aria-label', t('Minimap')); mapBtn.title = t('Open the map (8)');
-    setMode(headingUp);
-    { let timer = 0, long = false;
-      modeBtn.addEventListener('click', (e) => { setMode(!headingUp); e.currentTarget.blur(); });
-      mapBtn.addEventListener('pointerdown', () => { long = false; clearTimeout(timer); timer = setTimeout(() => { long = true; setMode(!headingUp); }, 550); });
-      for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) mapBtn.addEventListener(ev, () => clearTimeout(timer));
-      mapBtn.addEventListener('contextmenu', (e) => e.preventDefault());
-      mapBtn.addEventListener('click', (e) => { e.currentTarget.blur(); if (long) { long = false; return; } if (mapOwn && G.openMap) G.openMap(); }); }
+    mapBtn.setAttribute('aria-label', t('Minimap'));
+    setMode(headingUp, true);
+    mapBtn.addEventListener('click', (e) => { e.currentTarget.blur(); setMode(!headingUp); });
     addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !own || !started || typing() || panelOpen()) return;
       if (e.code === 'KeyN') toggle(); else if (e.code === 'KeyB') drop();
@@ -329,8 +322,13 @@ const feature = {
     if (Math.abs(angleDiff(lastRibHd, hd)) > 0.08 || ribT > 0.25) { ribT = 0; lastRibHd = hd; drawRibbon(); }
     mapT += dt;
     if (mapT >= MAP_HZ) { mapT = 0; drawMap(px, pz); }
-    const rot = Math.round(hd);
-    if (rot !== lastRot) { lastRot = rot; mapCv.style.transform = headingUp ? 'rotate(' + -rot + 'deg)' : ''; arrow.style.transform = headingUp ? '' : 'rotate(' + rot + 'deg)'; }
+    const goal = headingUp ? 1 : 0, rot = Math.round(hd);
+    if (modeP !== goal) { modeP += Math.sign(goal - modeP) * Math.min(Math.abs(goal - modeP), dt / MODE_S); lastRot = -999; }
+    if (rot !== lastRot) {
+      lastRot = rot;
+      const e = modeP * modeP * (3 - 2 * modeP), a = e === 1 || e === 0 ? rot : angleDiff(0, hd);   // while turning take the short way round (-180..180); at rest plain heading
+      mapCv.style.transform = e ? 'rotate(' + -(a * e).toFixed(2) + 'deg)' : ''; arrow.style.transform = e < 1 ? 'rotate(' + (a * (1 - e)).toFixed(2) + 'deg)' : '';
+    }
     placeMarkers(py);
   },
 };

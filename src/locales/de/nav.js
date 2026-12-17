@@ -27,7 +27,6 @@ registerStrings('de', {
   'Bearing': 'Peilung',
   'Clear target': 'Ziel löschen',
   'Minimap': 'Minikarte',
-  'Open the map (8)': 'Karte öffnen (8)',
   'Minimap: heading up (tap to switch)': 'Minikarte: Fahrtrichtung oben (Tippen zum Wechseln)',
   'Minimap: north up (tap to switch)': 'Minikarte: Norden oben (Tippen zum Wechseln)',
   'NE': 'NO', 'E': 'O', 'SE': 'SO',
