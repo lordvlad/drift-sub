@@ -3,6 +3,7 @@ import { shared } from './materials.js';
 import { WAVES_GLSL, sea } from './sea.js';
 import { registerSetting } from './settings.js';
 import { skyU, SKY_GLSL, SKY_NOISE } from './sky.js';
+import { rippleU, RIPPLE_GLSL, TAB, ripples } from './ripples.js';
 
 let bubbleK = 1;
 registerSetting({ id: 'world.bubbles', group: 'World', label: 'Propeller bubbles (x of the default rate; 1 = default)', type: 'number', min: 0, max: 4, step: 0.1, value: 1, apply: (v) => { bubbleK = v; } });
@@ -151,6 +152,8 @@ export class Shafts {
  */
 const SURF_SIZE = 700, SURF_SEG = 220;
 export const SURF_CELL = SURF_SIZE / SURF_SEG;
+const PATCH_CUT = 12;   // each coarse cell of the fine patch is cut 12 ways (0.27 m)
+const PATCH_CELLS = TAB - 1;   // the fine patch is 8 coarse cells square (TAB lattice points a side)
 export class Surface {
   constructor(scene) {
     const g = new THREE.PlaneGeometry(SURF_SIZE, SURF_SIZE, SURF_SEG, SURF_SEG); g.rotateX(-Math.PI / 2);
@@ -161,20 +164,31 @@ export class Surface {
       uTime: shared.uTime, uFog: { value: new THREE.Color() }, uDensity: { value: 0.013 }, uLight: { value: new THREE.Color(0.35, 0.8, 0.95) },
       uAmp: { value: 0.3 }, uFreq: { value: 1 }, uSpeed: { value: 1 }, uGust: { value: 0 },
       uHazeCol: { value: new THREE.Color() }, uHazeD: { value: 0.0006 }, uLit: { value: new THREE.Color(1, 1, 1) },   // air haze (colour, density) and the light on the foam
-      ...skyU,
+      ...skyU, ...rippleU,   // rippleU (src/ripples.js): the ring list, the bow bulge and the fine patch's window
     };
+    this.u.uCell.value = SURF_CELL;
     const WAVES = WAVES_GLSL;   // src/sea.js: the same octave table the CPU waterline uses
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: this.u, side: THREE.DoubleSide, transparent: true,
+    /** `patch`: the fine mesh around the sub (heights = the coarse plane's triangles + ripples + bow bulge); otherwise the coarse plane / horizon ring (unchanged, minus the hole under the patch) */
+    const make = (patch) => new THREE.ShaderMaterial({
+      uniforms: this.u, side: THREE.DoubleSide, transparent: true, defines: patch ? { PATCH: '' } : {},
       vertexShader: `${WAVES}
-        varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.); vec2 gr; w.y+=waves(w.xz,4,gr)*(1.-clamp(cameraPosition.y+1.,0.,1.)*smoothstep(250.,340.,length(w.xz-cameraPosition.xz)));   /* flat toward the plane's edge, but only where the ring is in view (camera above water) */ vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
+        ${RIPPLE_GLSL}
+        varying vec3 vW; void main(){ vec4 w=modelMatrix*vec4(position,1.);
+          #ifdef PATCH
+          w.y=surfaceY(w.xz);
+          #else
+          vec2 gr; w.y+=waves(w.xz,4,gr)*(1.-clamp(cameraPosition.y+1.,0.,1.)*smoothstep(250.,340.,length(w.xz-cameraPosition.xz)));   /* flat toward the plane's edge, but only where the ring is in view (camera above water) */
+          #endif
+          vW=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`,
       fragmentShader: `${WAVES}
+        ${RIPPLE_GLSL}
         ${SKY_GLSL}
         ${SKY_NOISE}
         uniform vec3 uFog, uLight, uHazeCol, uLit; uniform float uDensity, uHazeD; varying vec3 vW;
-        void main(){ float d=length(vW-cameraPosition);
+        void main(){
+          float d=length(vW-cameraPosition);
           if (uAir < .5) {   // from below (the camera is under the waterline; not gl_FrontFacing: far wave facets tilt toward a deep camera and would flip): the ceiling
-            vec2 g; waves(vW.xz,6,g);
+            vec2 g; waves(vW.xz,6,g); g+=rippleG(vW.xz,d);
             vec3 n=normalize(vec3(-g.x,1.,-g.y)); vec3 vd=normalize(cameraPosition-vW);
             float sl=length(g); float glint=smoothstep(.25,.9,sl)*.55+pow(max(dot(reflect(-vd,n),normalize(vec3(.3,-1.,.2))),0.),24.)*.4;
             vec2 p=vW.xz*.1; float w=sin(p.x*3.+uTime*.8)+sin(p.y*2.3-uTime*.6)+sin((p.x+p.y)*4.1+uTime*1.1);
@@ -185,6 +199,7 @@ export class Surface {
           } else {                  // from above
             vec2 g=vec2(0.); float h=0.;
             if (d<1100.) { h=waves(vW.xz,6,g); g*=1.-smoothstep(120.,1100.,d); }   // the far sea is calm and cheap
+            vec2 rg=rippleG(vW.xz,d); g+=rg; float rr=smoothstep(.14,.55,length(rg));   // ripples (src/ripples.js): rings around hulls and splashes
             vec3 n=normalize(vec3(-g.x,1.,-g.y)); vec3 vd=(cameraPosition-vW)/d;
             float F=.02+.98*pow(1.-clamp(dot(n,vd),0.,1.),5.);
             vec3 r=reflect(-vd,n); r.y=abs(r.y);
@@ -195,8 +210,8 @@ export class Surface {
             float hn=h/max(amp*1.1,.02), nz=fbm(vW.xz*.7+vec2(uTime*.25,-uTime*.18),3);
             float foam=smoothstep(.78-wind*.22,1.05,hn+(nz-.5)*.6)*wind*(1.-smoothstep(150.,900.,d));
             float ba=(.1+.3*wind)*(1.-F); vec3 body=uWaterCol*clamp(.5+.5*dot(uLit,vec3(.33)),0.,1.);   // a little body colour, more in a churned sea
-            vec3 col=sky*F+spec+foam*uLit*.9+body*ba;
-            float a=clamp(F+max(spec.r,max(spec.g,spec.b))+foam*.85+ba,0.,1.);
+            vec3 col=sky*F+spec+foam*uLit*.9+body*ba+uLit*rr*.1*(.35+.65*dot(uLit,vec3(.33)));
+            float a=clamp(F+max(spec.r,max(spec.g,spec.b))+foam*.85+ba+rr*.1,0.,1.);
             col/=max(a,.001);
             float hz=1.-exp(-pow(d*uHazeD,2.)); col=mix(col,uHazeCol,hz); a=mix(a,1.,hz);
             gl_FragColor=vec4(col,a);
@@ -204,11 +219,49 @@ export class Surface {
           #include <colorspace_fragment>
         }`,
     });
+    this.mat = make(false);
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = -10; scene.add(this.mesh);   // first among the transparent objects
     this.ring = new THREE.Mesh(ring, this.mat); this.ring.frustumCulled = false; this.ring.renderOrder = -10; scene.add(this.ring);
+    // the fine patch: PATCH_CELLS coarse cells square, each cut PATCH_CUT ways (96 x 96 segments), snapped to the coarse lattice (so it meets the plane without a seam); only drawn while ripples or a bow bulge are live
+    const half = PATCH_CELLS * SURF_CELL * 0.5, pg = new THREE.PlaneGeometry(2 * half + 0.1, 2 * half + 0.1, PATCH_CELLS * PATCH_CUT, PATCH_CELLS * PATCH_CUT); pg.rotateX(-Math.PI / 2);   // 5 cm larger than the hole it fills, so the two overlap and no hairline shows between them
+    this.patchMat = make(true); this.patch = new THREE.Mesh(pg, this.patchMat); this.patch.frustumCulled = false; this.patch.renderOrder = -10; this.patch.visible = false; scene.add(this.patch);
+    this.half = half; this.hole = rippleU.uHole.value; this.holeAt = -1; this.index = g.index;   // holeAt: the plane's cell (row * SURF_SEG + column) of the hole's corner, -1 = none
+  }
+  /** cut (or fill again) the square the fine patch draws out of the plane's index buffer: the cells' triangles become degenerate, so nothing is shaded twice. The patch is aligned to the coarse lattice, so it is whole cells. */
+  _cut() {
+    const h = this.hole, n = PATCH_CELLS, ox = Math.round(this.mesh.position.x / SURF_CELL), oz = Math.round(this.mesh.position.z / SURF_CELL);
+    let at = -1;
+    if (h.w > 0.5) {
+      const ix = Math.round(h.x / SURF_CELL) - (n >> 1) - ox + SURF_SEG / 2, iy = Math.round(h.y / SURF_CELL) - (n >> 1) - oz + SURF_SEG / 2;   // (h.x, h.y) = the patch centre (x, z)
+      if (ix >= 0 && iy >= 0 && ix + n <= SURF_SEG && iy + n <= SURF_SEG) at = iy * SURF_SEG + ix;
+    }
+    if (at === this.holeAt) return;
+    const idx = this.index, a = idx.array, G1 = SURF_SEG + 1;
+    const fill = (corner, hide) => {
+      const ix0 = corner % SURF_SEG, iy0 = (corner - ix0) / SURF_SEG;
+      for (let iy = iy0; iy < iy0 + n; iy++) {
+        const k0 = (iy * SURF_SEG + ix0) * 6;
+        for (let ix = ix0; ix < ix0 + n; ix++) {
+          const k = (iy * SURF_SEG + ix) * 6, A = ix + G1 * iy, B = A + G1, C = B + 1, D = A + 1;
+          if (hide) { a[k] = a[k + 1] = a[k + 2] = a[k + 3] = a[k + 4] = a[k + 5] = 0; } else { a[k] = A; a[k + 1] = B; a[k + 2] = D; a[k + 3] = B; a[k + 4] = C; a[k + 5] = D; }
+        }
+        idx.addUpdateRange(k0, n * 6);
+      }
+    };
+    if (this.holeAt >= 0) fill(this.holeAt, false);
+    if (at >= 0) fill(at, true);
+    this.holeAt = at; idx.needsUpdate = true;
+  }
+  /** the fine patch around (x, z), or hidden when `on` is false (nothing to show: the plane is drawn whole) */
+  place(x, z, on, cam) {
+    const h = this.hole;
+    if (!on) { if (h.w) { h.w = 0; this.patch.visible = false; rippleU.uTabO.value.w = 0; this._cut(); } return; }
+    const px = Math.round(x / SURF_CELL) * SURF_CELL, pz = Math.round(z / SURF_CELL) * SURF_CELL;
+    ripples.fillTable(px, pz, SURF_CELL, cam);
+    this.patch.position.set(px, 0, pz); this.patch.visible = true; h.set(px, pz, this.half, 1); this._cut();
   }
   follow(cam) {
     const x = Math.round(cam.x / SURF_CELL) * SURF_CELL, z = Math.round(cam.z / SURF_CELL) * SURF_CELL;
-    this.mesh.position.set(x, 0, z); this.ring.position.set(x, 0, z);
+    this.mesh.position.set(x, 0, z); this.ring.position.set(x, 0, z); if (this.holeAt >= 0 || this.hole.w) this._cut();
   }
 }

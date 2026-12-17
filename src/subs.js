@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildMini } from './models/sub-mini.js';
 import { installDecals } from './decals.js';
+import { makeWetU, wetPatchAll } from './wet.js';
 import { buildSquid } from './models/sub-squid.js';
 import { buildManta } from './models/sub-manta.js';
 import { buildBarracuda } from './models/sub-barracuda.js';
@@ -96,7 +97,8 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts =
     else { const c = new THREE.Color(lamp), mx = Math.max(c.r, c.g, c.b, 1e-3); tint = { spot: c, bulb: [c.r / mx, c.g / mx, c.b / mx], beam: [c.r / mx * 0.11, c.g / mx * 0.11, c.b / mx * 0.11] }; }
     setLamps(lampLevel);
   };
-  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius };
+  const wetU = makeWetU(); wetPatchAll(g, wetU);   // wet hull (src/wet.js): uWet / uWetY are driven by features/wake.js
+  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius, wetU };
   installDecals(model, mounts, decalRoot);   // model.mounts (ids) + model.setDecals(cfg)
   return model;
 }

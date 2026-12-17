@@ -147,7 +147,7 @@ function update(dt, game) {
 }
 
 function onSplash(e) {   // spray from a splash close to a camera that is out of the water
-  if (!G || KD <= 0 || camWater(G) > 0.5) return;
+  if (!G || KD <= 0 || e.slap || camWater(G) > 0.5) return;   // (e.slap: a wave slapping the hull, audio only)
   const c = G.camera.position, d = Math.hypot(c.x - e.x, c.y - (e.y ?? 0), c.z - e.z), v = clamp((e.power || 0) * (1 - d / 18) * 1.4, 0, 1);
   if (v > wet) { wet = dose = v; }
 }

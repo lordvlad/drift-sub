@@ -7,6 +7,7 @@
  * work after the spawn; the ring follows the same waves as the Surface plane), a plume of bubbles under the water for 'in' (Bubbles.burst), and a small
  * camera shake for the big ones. A bubble that reaches the waterline pops with a tiny ring (Bubbles.onPop).
  * Everything is pooled and allocation free per frame. Debug: `__game.splash.emit(x, z, power, dir)`.
+ * `game.splash.hull(x, y, z, dx, dz, power, n)`: spray off a hull plus a small foam wash (features/wake.js: waves washing over and slapping the hull); a 'splash' event with `slap: true` is audio only.
  *
  * The same update gates marine snow and the sun shafts by the camera medium (`game.camWater`, see src/medium.js): both are gone above the water.
  * The droplets that splashes leave on the lens are src/features/lens.js.
@@ -144,8 +145,18 @@ function spray(x, y, z, P, vy) {
     spawn(x + Math.cos(a) * r0, y + 0.03, z + Math.sin(a) * r0, Math.cos(a) * sh, up0 * (0.4 + 0.8 * rnd()), Math.sin(a) * sh, 0.022 + rnd() * rnd() * (0.035 + 0.045 * P), 3);
   }
 }
-function onSplash(e) {
+/** spray thrown off a hull (features/wake.js): `n` droplets from (x, y, z), flung along the horizontal unit direction (dx, dz) with strength P 0..1, plus a short foam wash on the water there */
+function hullSpray(x, y, z, dx, dz, P, n) {
   if (K <= 0 || !G) return;
+  const m = Math.round(n * K);
+  for (let k = 0; k < m; k++) {
+    const sd = (rnd() - 0.5) * (0.8 + 2.2 * P), f = (0.2 + rnd()) * (0.7 + 3 * P), up = (1.4 + 5 * P) * (0.35 + 0.8 * rnd());
+    spawn(x + (rnd() - 0.5) * 0.4, y, z + (rnd() - 0.5) * 0.4, dx * f - dz * sd, up, dz * f + dx * sd, 0.026 + rnd() * rnd() * (0.04 + 0.045 * P), 1.6 + rnd() * 0.9);
+  }
+  pops.add(x, z, 0.45 + 0.9 * P, 1.1, 0.35 + 0.35 * P);
+}
+function onSplash(e) {
+  if (K <= 0 || !G || e.slap) return;   // e.slap: a wave slapping the hull (features/wake.js draws its own spray; only the audio listens)
   const P = clamp(+e.power || 0, 0, 1), x = e.x, z = e.z, y = e.y ?? sea.waterline(x, z), out = e.dir === 'out';
   if (out) { spray(x, y, z, P, e.vy || 0); rings.add(x, z, (0.9 + 2.2 * P) * K ** 0.5, 1.7, 0.7); }
   else {
@@ -189,7 +200,7 @@ export default {
     game.splash = {
       /** debug: a splash at (x, z) on the waterline; power 0..1; dir 'in' | 'out' */
       emit(x, z, power = 0.6, dir = 'in', vy = dir === 'out' ? power * 8 : -power * 8) { bus.emit('splash', { x, y: sea.waterline(x, z), z, power, dir, vy }); },
-      update: (dt) => update(dt, G), drops, rings, pops, get shake() { return shakeAmp; },
+      hull: hullSpray, update: (dt) => update(dt, G), drops, rings, pops, get shake() { return shakeAmp; },
     };
   },
   update,

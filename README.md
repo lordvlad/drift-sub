@@ -33,7 +33,7 @@ Crabs go about their business on rock, reef and sand. Sally Lightfoot crabs scut
 
 On the islands, seals, sea lions and walruses rest on the rocks and slide into the sea if you come too fast or too close, Sally Lightfoot crabs scuttle over the shore rocks, and green turtles crawl up the sandy beaches at night.
 
-The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm.
+The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm. At the surface the water ripples around your hull, a cruising sub pushes a bow wave and leaves a foamy wake, and waves that wash over the hull throw spray and leave it wet.
 
 At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
 

@@ -28,6 +28,7 @@ import dance from './features/dance.js';
 import canyon from './features/canyon.js';
 import plankton from './features/plankton.js';
 import splash from './features/splash.js';   // splash particles, foam rings, camera shake; gates marine snow and shafts by the camera medium
+import wake from './features/wake.js';   // ripples, bow wave and wake ribbons, hull spray, wet hull (needs the splash feature's `game.splash.hull`)
 import lens from './features/lens.js';   // lens droplets after surfacing and the meniscus at the waterline (also baked into snapshots)
 import whales from './features/whales.js';   // game.whales (breachNow / blowNow) and the whale blow puffs, see fauna.js, breach.js, spout.js
 import flora from './encyclopedia/flora.js';   // registers the Encyclopedia Flora tab at import time
@@ -38,4 +39,4 @@ import seamap from './features/seamap.js';   // discovered-map storage (IndexedD
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
 import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, debug];
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, debug];
