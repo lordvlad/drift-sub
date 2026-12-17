@@ -10,6 +10,14 @@ import * as THREE from 'three';
 import { shared } from './materials.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+/** 256 x 256 lattice of random values (seeded, so every run and device sees the same sky): the cloud noise samples it instead of hashing in the shader,
+ *  because the arithmetic hash breaks into straight-edged shards on some phone GPUs */
+function makeNoise() {
+  const d = new Uint8Array(256 * 256 * 4); let a = 0x9e3779b9;
+  for (let i = 0; i < d.length; i++) { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; d[i] = ((t ^ (t >>> 14)) >>> 0) & 255; }
+  const tx = new THREE.DataTexture(d, 256, 256, THREE.RGBAFormat); tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.magFilter = tx.minFilter = THREE.LinearFilter; tx.generateMipmaps = false; tx.needsUpdate = true;
+  return tx;
+}
 /** uniforms of the dome, shared by the Sky material and the Surface material (the same objects) */
 export const skyU = {
   uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uSunDisc: { value: new THREE.Color() }, uWaterCol: { value: new THREE.Color() },
@@ -17,6 +25,7 @@ export const skyU = {
   uSky: { value: new THREE.Vector4(1, 0, 0.3, 0) },   // sunUp, moonUp, cloud cover, storm darkness
   uSky2: { value: V3(0, 0, 0) },                       // stars, moon phase angle (rad), lit fraction of the moon
   uSkyT: shared.uTime,
+  uNoise: { value: makeNoise() },
   uAir: { value: 0 },   // 1 while the camera is above the water (the surface shades its top side, the dome is drawn), else 0
 };
 
@@ -37,9 +46,8 @@ vec3 skyGrad(vec3 d){
 }`;
 
 export const SKY_NOISE = /* glsl */`
-float h12(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-  return mix(mix(h12(i), h12(i + vec2(1., 0.)), f.x), mix(h12(i + vec2(0., 1.)), h12(i + vec2(1., 1.)), f.x), f.y); }
+uniform sampler2D uNoise;
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return texture2D(uNoise, (mod(i, 256.) + f + .5) / 256.).r; }
 float fbm(vec2 p, int n){ float a = .5, s = 0.; for (int i = 0; i < 4; i++) { if (i >= n) break; s += a * vn(p); p = p * 2.03 + 17.1; a *= .5; } return s; }
 float h13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 vec3 stars(vec3 d){
