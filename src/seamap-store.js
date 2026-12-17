@@ -87,6 +87,13 @@ const done = (q) => new Promise((res, rej) => { q.oncomplete = () => res(); q.on
 const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export async function getRecord(db, key) { return req(db.transaction(ST).objectStore(ST).get(key)); }
+/** the primary keys of every stored tile of one seed (keys only, no values are read) */
+export async function listKeys(db, seed) { return req(db.transaction(ST).objectStore(ST).index('seed').getAllKeys(IDBKeyRange.only(seed))); }
+/** several records in one transaction (undefined for a key that is not stored) */
+export async function getRecords(db, keys) {
+  const s = db.transaction(ST).objectStore(ST);
+  return Promise.all(keys.map((k) => req(s.get(k))));
+}
 /** one transaction for the whole batch; rejects with the IndexedDB error (QuotaExceededError ...) */
 export async function putRecords(db, recs) {
   const q = db.transaction(ST, 'readwrite'), s = q.objectStore(ST);

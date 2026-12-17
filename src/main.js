@@ -27,6 +27,7 @@ import { addJpegMeta } from './jpegmeta.js';
 import { Bestiary } from './bestiary.js';
 import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
+import { initNav } from './nav.js';
 import { bridge, siteUrl } from './platform.js';
 import { addStyle, localizeDom } from './ui.js';
 import { t as tr, nameOf, locale } from './i18n.js';
@@ -90,6 +91,7 @@ function resize() {
 
 // ---------- world ----------
 const field = createField(seed);
+initNav(seed, params.has('seed'));   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());
 const fleet = new Fleet();
@@ -235,7 +237,7 @@ const panelRoot = () => album.isOpen ? album.root : encyclopedia.isOpen ? encycl
 const panelOpen = () => !!panelRoot();
 input.blockLock = panelOpen; input.keepLock = () => vf;
 /** keys 1..7 open the first seven panel / toggle buttons of the top bar (controls mode, hydrophone, sonar and fullscreen have their own) */
-const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn', 'debugBtn'].includes(b.id)).slice(0, 7);
+const numbered = () => [...document.querySelectorAll('#tools button')].filter((b) => !b.hidden && !['modeBtn', 'hydroBtn', 'sonarBtn', 'fsBtn', 'debugBtn', 'mapBtn'].includes(b.id)).slice(0, 7);   // mapBtn has its own key 8 (features/map.js)
 let hadPanel = false;
 const submarineOpen = () => !!document.querySelector('#submarinePanel:not([hidden])');   // the Submarine panel (features/submarine.js)
 
@@ -664,6 +666,7 @@ function frame(now) {
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');   // encyclopedia buttons and tabs carry their own data-key
     mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#sonarBtn', 'T'); mark('#vfMini', 'G'); mark('#miniLever', 'W S');
+    mark('#mapBtn', '8');
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
   // the main sub idles (pinned, engines off) while the mini is out; the player's sub (`act`) drives fauna, terrain, bubbles and audio

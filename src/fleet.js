@@ -28,6 +28,7 @@ export const PRICE_MULT = { lemon: 1, manta: 1.15, barracuda: 1.3, squid: 1.5 };
 export const REBUY_FACTOR = 0.5;
 export const BASE_ALBUM = 100;
 export const BASE_GALLERY = 6;
+export const BASE_BUOYS = 2;   // buoys included with Navigation; the buoy extensions add to it (12 in total)
 /** total extra dive depth (m) of hull strengthener I / II; the deep-diving Squid gets more */
 export const hullBonus = (id) => (id === 'squid' ? [25, 50] : [20, 40]);
 
@@ -60,6 +61,11 @@ export const ITEMS = [
   { id: 'hydro',  group: 'Instruments', name: 'Hydrophone',             price: 8000, effect: 'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.' },
   { id: 'sonar',  group: 'Instruments', name: 'Sonar ping',             price: 12000, effect: 'A ping button (12 s to recharge): a gentle ring sweeps out and a small radar shows animals and landmarks within 120 m for 6 s.' },
   { id: 'minisub', group: 'Instruments', name: 'Mini sub',              price: 12000, effect: 'A small camera drone you can detach from the camera view (G): fly it up to 40 m from your sub, take pictures from its point of view, and call it back with one tap.' },
+  { id: 'nav',    group: 'Instruments', shared: true, name: 'Navigation',  price: 9000,  effect: 'A compass ribbon, a round minimap and your position as latitude and longitude. Includes 2 buoys to drop (B) and steer back to; the compass button (N) switches the overlays. Applies to all submarines.' },
+  { id: 'map',    group: 'Instruments', shared: true, name: 'Full map',    price: 14000, requires: 'nav', effect: 'A chart of everything you have seen so far: terrain, depth and places (8). Pick a place or a buoy on it to set your course. Applies to all submarines.' },
+  { id: 'buoy1',  group: 'Instruments', shared: true, buoys: 2, name: 'Buoy extension I',   price: 2000, requires: 'nav',   effect: '+2 buoys (4 in total). Applies to all submarines.' },
+  { id: 'buoy2',  group: 'Instruments', shared: true, buoys: 3, name: 'Buoy extension II',  price: 4500, requires: 'buoy1', effect: '+3 buoys (7 in total). Applies to all submarines.' },
+  { id: 'buoy3',  group: 'Instruments', shared: true, buoys: 5, name: 'Buoy extension III', price: 9000, requires: 'buoy2', effect: '+5 buoys (12 in total). Applies to all submarines.' },
   { id: 'album1', group: 'Album', shared: true, slots: 50,  name: 'Album expansion I',   price: 3500,  effect: '+50 album slots (150 total). Applies to all submarines.' },
   { id: 'album2', group: 'Album', shared: true, slots: 100, name: 'Album expansion II',  price: 9000,  requires: 'album1', effect: '+100 album slots (250 total). Applies to all submarines.' },
   { id: 'album3', group: 'Album', shared: true, slots: 200, name: 'Album expansion III', price: 22000, requires: 'album2', effect: '+200 album slots (450 total). Applies to all submarines.' },
@@ -112,6 +118,8 @@ export class Fleet {
   nextExtension(kind) { return ITEMS.find((i) => i.shared && i.id.startsWith(kind) && !this.shared.includes(i.id)); }
   /** Gallery wall: 6 frames plus the extensions bought (applies to every submarine). */
   galleryFrames() { return BASE_GALLERY + ITEMS.reduce((n, i) => n + (i.shared && i.frames && this.shared.includes(i.id) ? i.frames : 0), 0); }
+  /** Buoys that may be out at once: the 2 of the Navigation kit plus the extensions bought (applies to every submarine). */
+  buoyCount() { return BASE_BUOYS + ITEMS.reduce((n, i) => n + (i.shared && i.buoys && this.shared.includes(i.id) ? i.buoys : 0), 0); }
   /** The other sub an item is already fitted to (first in fleet order), or '' when none; consumables and shared items never count. */
   fittedElsewhere(id, sub = this.active) {
     const it = ITEM[id]; if (!it || it.consumable || it.shared) return '';
@@ -142,7 +150,7 @@ export class Fleet {
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),
-      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'),
+      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'), nav: h('nav'), map: h('map'), buoys: this.buoyCount(),
     };
   }
 

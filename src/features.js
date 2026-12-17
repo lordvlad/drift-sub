@@ -36,7 +36,9 @@ import terrain from './encyclopedia/terrain-pages.js';   // registers the Encycl
 import wrecks from './encyclopedia/wrecks.js';   // registers the Encyclopedia Wrecks tab at import time (rare wrecks, src/wrecks)
 import ruins from './features/ruins.js';   // ruins.rarity debug setting (sunken ruins: biomes.js, landmarks-ruins.js)
 import seamap from './features/seamap.js';   // discovered-map storage (IndexedDB), see features/seamap.js
+import navHud from './features/nav-hud.js';   // navigation overlays (compass ribbon, minimap, target chip, waypoint marker, beacon button), see features/nav-hud.js
+import map from './features/map.js';   // the Map panel (key 8, Full map item), see features/map.js
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
 import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, debug];
+export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, navHud, map, debug];

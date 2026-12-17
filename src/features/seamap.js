@@ -1,23 +1,42 @@
 /**
  * Discovered map (storage layer): remembers what the player has seen, as heights, terrain kind and landmarks, in IndexedDB (src/seamap-store.js).
  * The values are sampled once, when a cell comes within REVEAL metres of the sub (the mini sub counts while it is detached), and then frozen: later
- * changes to the world generator never touch a stored cell. Nothing is drawn yet; a map view reads `game.seamap`.
+ * changes to the world generator never touch a stored cell. The map view (features/map-view.jsx) reads it through `game.seamap.readRect` / `bounds`.
  *
  * Only fixed-seed worlds (`?seed=N`) are stored, like the region table (regions-store.js): a random seed is a new world on every load.
  * Cost: a 1 Hz scan that checks ~100 cells against a bit mask and samples at most MAX_SAMPLES new ones; the landmark query runs when the sub has moved
  * LM_STEP metres. Tiles are loaded on demand (cells are skipped until their tile is in memory), written in batches every FLUSH_MS and on pagehide.
- * Debug: `__game.seamap` = { tiles, scan(), flush(), stats(), forget(), cell(x, z), landmarks(), stopped, enabled }.
+ * Reading for a view: an index of the stored tile keys (one keys-only query, kept up to date while exploring) tells which tiles exist; readRect decodes
+ * at most `budget` of them per call into a small LRU (tiles in memory are used as they are, they may be newer than the stored ones).
+ * Debug: `__game.seamap` = { tiles, scan(), flush(), stats(), forget(), cell(x, z), landmarks(), readRect(), bounds(), stopped, enabled }.
  */
+import { bus } from '../bus.js';
 import { registerSetting } from '../settings.js';
-import { FORMAT, TILE, CELLS, CELL, KIND, newTile, encode, decode, pack, unpack, openSeamap, tileKey, getRecord, putRecords, deleteSeed, seedStats } from '../seamap-store.js';
+import { FORMAT, TILE, CELLS, CELL, KIND, newTile, encode, decode, pack, unpack, openSeamap, tileKey, getRecord, getRecords, listKeys, putRecords, deleteSeed, seedStats } from '../seamap-store.js';
 
-export const CFG = { reveal: 80, scanMs: 1000, maxSamples: 48, lmStep: 20, flushMs: 5000, keepTiles: 400, keepDist: 1500 };
+export const CFG = { reveal: 80, scanMs: 1000, maxSamples: 48, lmStep: 20, flushMs: 5000, keepTiles: 400, keepDist: 1500, keepRead: 8000 };
 const KIND_MIN = 0.35;   // a biome weight below this does not name the cell
 
 let game = null, db = null, seed = 0, enabled = false, stopped = false, persistAsked = false;
 const tiles = new Map();   // key -> tile | null (loading)
 const dirty = new Set();
 const seenLm = new Set();  // type:x:z of landmarks already stored (this session)
+const cache = new Map();   // key -> tile decoded for a map view (LRU by insertion order); a tile that changes in memory is dropped from it
+const known = new Map();   // cx,cz (numeric) -> 1: every tile that has data (stored or new); bnd = their extent in tile units
+const bnd = { c0: 1e9, r0: 1e9, c1: -1e9, r1: -1e9 };
+let indexP = null;
+const nk = (cx, cz) => (cx + 32768) * 65536 + (cz + 32768);
+function addKnown(cx, cz) {
+  const k = nk(cx, cz); if (known.has(k)) return;
+  known.set(k, 1);
+  if (cx < bnd.c0) bnd.c0 = cx; if (cx > bnd.c1) bnd.c1 = cx; if (cz < bnd.r0) bnd.r0 = cz; if (cz > bnd.r1) bnd.r1 = cz;
+}
+/** the key index of the stored tiles of this seed: loaded once (keys only), merged with the tiles created since */
+function loadIndex() {
+  return indexP ||= (async () => {
+    try { if (db) for (const key of await listKeys(db, seed)) { const p = String(key).split(':'); addKnown(+p[p.length - 2], +p[p.length - 1]); } } catch {}
+  })();
+}
 let scanT = 0, lmX = 1e9, lmZ = 1e9, flushTimer = 0, flushing = false;
 const W = {};
 
@@ -46,8 +65,61 @@ function ensure(cx, cz) {
 }
 
 function markDirty(t) {
-  t.dirty = true; dirty.add(t);
+  t.dirty = true; dirty.add(t); addKnown(t.cx, t.cz); cache.delete(tileKey(seed, t.cx, t.cz));
   if (!flushTimer) flushTimer = setTimeout(() => flush(), CFG.flushMs);
+}
+
+/**
+ * The stored tiles inside the rectangle (metres) that have data: { tiles: [tile], landmarks: [{ type, id, kind, x, z }], missing }. Tiles in memory are returned as they
+ * are (live, newer than the stored ones; read only), the others are decoded from IndexedDB into a small LRU, at most `budget` per call, nearest the rectangle centre
+ * first; `missing` is how many are still to read (call again). `have(cx, cz)` (optional) names tiles the caller already holds: they are not returned again
+ * (except live ones from memory), so a view that keeps its own tiles can read an area bigger than the LRU in successive calls. Never touches the generator and never blocks: all waits are IndexedDB reads.
+ */
+async function readRect(x0, z0, x1, z1, { budget = 256, have } = {}) {
+  const out = { tiles: [], landmarks: [], missing: 0 };
+  if (!enabled || !db) return out;
+  await loadIndex();
+  const c0 = Math.floor(x0 / TILE), c1 = Math.floor(x1 / TILE), r0 = Math.floor(z0 / TILE), r1 = Math.floor(z1 / TILE);
+  const want = [];
+  if ((c1 - c0 + 1) * (r1 - r0 + 1) <= known.size * 2) { for (let cz = r0; cz <= r1; cz++) for (let cx = c0; cx <= c1; cx++) if (known.has(nk(cx, cz))) want.push(cx, cz); }
+  else for (const k of known.keys()) { const cx = Math.floor(k / 65536) - 32768, cz = (k % 65536) - 32768; if (cx >= c0 && cx <= c1 && cz >= r0 && cz <= r1) want.push(cx, cz); }
+  const need = [];
+  for (let i = 0; i < want.length; i += 2) {
+    const cx = want[i], cz = want[i + 1], key = tileKey(seed, cx, cz), mem = tiles.get(key);
+    if (mem) { if (mem.m || mem.lm.length) out.tiles.push(mem); continue; }
+    if (have && have(cx, cz)) continue;   // the caller keeps this one already
+    const c = cache.get(key);
+    if (c) { cache.delete(key); cache.set(key, c); out.tiles.push(c); continue; }
+    need.push(cx, cz);
+  }
+  if (need.length) {
+    const mx = (x0 + x1) / 2 / TILE - 0.5, mz = (z0 + z1) / 2 / TILE - 0.5, order = [];
+    for (let i = 0; i < need.length; i += 2) order.push([need[i], need[i + 1], Math.hypot(need[i] - mx, need[i + 1] - mz)]);
+    order.sort((a, b) => a[2] - b[2]);
+    const take = order.slice(0, Math.max(1, budget)); out.missing = order.length - take.length;
+    try {
+      const recs = await getRecords(db, take.map((o) => tileKey(seed, o[0], o[1])));
+      for (let i = 0; i < take.length; i += 64) {
+        const part = take.slice(i, i + 64), raws = await Promise.all(part.map((o, j) => unpack(recs[i + j]).catch(() => null)));
+        part.forEach((o, j) => {
+          const key = tileKey(seed, o[0], o[1]), mem = tiles.get(key);
+          if (mem) { out.tiles.push(mem); return; }
+          const t = raws[j] && decode(raws[j], o[0], o[1]);
+          if (t) { cache.set(key, t); out.tiles.push(t); }
+        });
+      }
+    } catch { out.missing = 0; }
+    while (cache.size > CFG.keepRead) cache.delete(cache.keys().next().value);
+  }
+  for (const t of out.tiles) for (const l of t.lm) if (l.x >= x0 && l.x <= x1 && l.z >= z0 && l.z <= z1) out.landmarks.push(l);
+  return out;
+}
+
+/** the extent of the discovered tiles in metres { x0, z0, x1, z1, tiles }, or null when nothing is stored */
+async function bounds() {
+  if (!enabled || !db) return null;
+  await loadIndex();
+  return known.size ? { x0: bnd.c0 * TILE, z0: bnd.r0 * TILE, x1: (bnd.c1 + 1) * TILE, z1: (bnd.r1 + 1) * TILE, tiles: known.size } : null;
 }
 
 /** reveal the ground around (x, z): sample the cells that were never seen, up to the per-scan budget */
@@ -144,7 +216,8 @@ export default {
       },
       /** every stored landmark of the tiles in memory */
       landmarks() { const out = []; for (const t of tiles.values()) if (t) out.push(...t.lm); return out; },
-      async forget() { tiles.clear(); dirty.clear(); seenLm.clear(); lmX = lmZ = 1e9; if (db) await deleteSeed(db, seed); },
+      readRect, bounds,
+      async forget() { tiles.clear(); dirty.clear(); seenLm.clear(); cache.clear(); known.clear(); indexP = null; bnd.c0 = bnd.r0 = 1e9; bnd.c1 = bnd.r1 = -1e9; lmX = lmZ = 1e9; if (db) await deleteSeed(db, seed); bus.emit('seamap'); },
     };
     if (!enabled) return;
     db = await openSeamap();

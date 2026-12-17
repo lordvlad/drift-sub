@@ -48,6 +48,8 @@ At night and in the dark deep, glowing plankton drifts through the water. It glo
 
 Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar ping, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine.
 
+Navigation is bought once and works on every submarine. It adds a compass ribbon, a round minimap, your position as latitude and longitude, and two buoys you can drop and steer back to. Buoy extensions in the submarine menu raise that to twelve. A compass button in the top left corner shows or hides these instruments.
+
 There is no health bar. Hard bumps damage the hull and can break the camera. A repair kit in the submarine menu fixes it.
 
 ## Controls
@@ -63,6 +65,8 @@ There is no health bar. Hard bumps damage the hull and can break the camera. A r
 | R, F | Rise, dive |
 | Shift | Burst of speed |
 | L | Lamps |
+| N | Show or hide the navigation instruments |
+| B | Drop a buoy |
 | Space | Camera. In the camera view, Space or Enter takes the picture. |
 | Mouse wheel or + and - | Zoom, in the camera view |
 | 1 to 4 | Open the encyclopedia, album, submarine menu and requests |

@@ -20,3 +20,5 @@ import './cephalopods.js';
 import './surface-economy.js';   // surface photos, surface commissions, leap / island logbook counters
 import './birds.js';
 import './turtles.js';
+import './nav.js';   // navigation HUD, shop items Navigation and Full map
+import './map.js';   // Map panel
