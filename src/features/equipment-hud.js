@@ -196,8 +196,7 @@ export class HydrophoneHud {
 }
 
 /**
- * Sonar: pings by itself (no button, no key). Every SONAR.cooldown seconds a ring sweeps out through the water (SONAR.sweep s, up to SONAR.range m: a thin
- * 3D ring around the sub) and the animals and places in range become `contacts` (world positions, `born` = sonar clock of their ping), shown for SONAR.show s.
+ * Sonar: pings by itself (no button, no key). Every SONAR.cooldown seconds the ping sweeps out (SONAR.sweep s, up to SONAR.range m; nothing is drawn in the world) and the animals and places in range become `contacts` (world positions, `born` = sonar clock of their ping), shown for SONAR.show s.
  * The minimap (features/nav-hud.js) draws them as echoes that light up as the ring passes and fade out, and a dim arc on its rim shows `charge` (0..1, the
  * cooldown filling up). A contact of an older ping stays until the new ring has passed its place (`until`), so the picture never blinks out between pings.
  * Debug settings (group Sonar): sonar.cooldown, sonar.show, sonar.range.
@@ -208,16 +207,7 @@ registerSetting({ id: 'sonar.show', group: 'Sonar', label: 'Seconds the pinged a
 registerSetting({ id: 'sonar.range', group: 'Sonar', label: 'Ping range (m)', type: 'number', min: 30, max: 400, step: 10, value: 120, apply: (v) => { SONAR.range = v; } });
 export class Sonar {
   constructor(game) {
-    const { THREE, scene } = game;
     this.game = game; this.owned = false; this.fresh = false; this.clock = 0; this.t = 1e9; this.cool = 0; this.contacts = [];
-    const flat = new THREE.RingGeometry(0.97, 1, 96, 1).rotateX(-Math.PI / 2);   // thin ring on the horizontal plane at the sub's depth
-    const wall = new THREE.CylinderGeometry(1, 1, 0.16, 96, 2, true);          // soft translucent wall around the sub (fades to nothing at top and bottom)
-    { const p = wall.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = Math.max(0, 1 - Math.abs(p.getY(i)) / 0.08); wall.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
-    const mk = (o) => new THREE.MeshBasicMaterial({ color: 0x8fe6ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, ...o });
-    this.mat = mk({}); this.matWall = mk({ vertexColors: true });
-    this.ring = new THREE.Group(); this.ring.add(new THREE.Mesh(flat, this.mat), new THREE.Mesh(wall, this.matWall));
-    for (const m of this.ring.children) { m.frustumCulled = false; m.renderOrder = 5; }
-    this.ring.visible = false; scene.add(this.ring);
   }
   /** how far the next ping has charged: 0 right after a ping, 1 when it is due */
   get span() { return this.fresh ? 2 : SONAR.cooldown; }
@@ -227,7 +217,7 @@ export class Sonar {
     if (on === this.owned) return;
     this.owned = on;
     if (on) { this.cool = 2; this.fresh = true; }
-    else { this.contacts = []; this.t = 1e9; this.ring.visible = false; }
+    else { this.contacts = []; this.t = 1e9; }
   }
   ping() {
     const g = this.game, s = g.active, fresh = collectContacts(g, { range: SONAR.range, landmarks: true, max: 40 });
@@ -238,7 +228,6 @@ export class Sonar {
     }
     for (const c of fresh) { c.born = this.clock; c.until = Infinity; keep.push(c); }
     this.contacts = keep; this.cool = SONAR.cooldown; this.fresh = false; this.t = 0;
-    this.ring.position.set(s.pos.x, s.pos.y, s.pos.z); this.ring.rotation.y = Math.atan2(s.fwd.x, s.fwd.z); this.ring.scale.setScalar(1); this.ring.visible = true;
     if (g.audio.ping) g.audio.ping(0, 0.1, 620, 1.4);
     g.bus.emit('equipment', { kind: 'sonar', contacts: fresh });
   }
@@ -249,11 +238,7 @@ export class Sonar {
     if (this.cool > this.span) this.cool = this.span;
     if (this.cool > 0) this.cool = Math.max(0, this.cool - dt);
     else if (can) this.ping();
-    if (this.t > SONAR.show + SONAR.sweep) { this.ring.visible = false; if (this.contacts.length) this.contacts = []; return; }   // the last echo (the ring reaches it after up to `sweep` s) has been shown for `show` s
+    if (this.t > SONAR.show + SONAR.sweep) { if (this.contacts.length) this.contacts = []; return; }   // the last echo (the ring reaches it after up to `sweep` s) has been shown for `show` s
     this.t += dt;
-    const k = clamp(this.t / SONAR.sweep, 0, 1);
-    this.ring.scale.setScalar(Math.max(1, k * SONAR.range * 1.04));
-    this.mat.opacity = k < 1 ? 0.75 * Math.pow(1 - k, 1.3) : 0; this.matWall.opacity = this.mat.opacity * 0.55;
-    this.ring.visible = k < 1;
   }
 }

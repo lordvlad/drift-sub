@@ -97,7 +97,7 @@ registerStrings('de', {
   'Hydrophone': 'Hydrophon',
   'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.': `Lauschmodus: Ein Kompassbogen am oberen Rand zeigt Peilung und Entfernung von Walen, Orcas, Delfinen und Riesenkalmaren im Umkreis von 250${N}m, begleitet von sanften Pings.`,
   'Sonar ping': 'Sonar-Ping',
-  'Pings by itself every 12 s: a gentle ring sweeps out and a small round radar at the top left shows animals and places within 120 m for a while.': `Pingt von selbst alle 12${N}s: Ein sanfter Ring breitet sich aus, und ein kleines Rundradar oben links zeigt dir eine Weile Tiere und Orte im Umkreis von 120${N}m.`,
+  'Pings by itself every 12 s: a small round radar at the top left shows animals and places within 120 m for a while.': `Pingt von selbst alle 12${N}s: Ein kleines Rundradar oben links zeigt dir eine Weile Tiere und Orte im Umkreis von 120${N}m.`,
   'Mini sub': 'Mini-U-Boot',
   'A small camera drone you can detach from the camera view (G): fly it up to 40 m from your sub, take pictures from its point of view, and call it back with one tap.': `Eine kleine Kameradrohne, die du in der Kameraansicht abkoppeln kannst (G): Flieg bis zu 40${N}m von deinem U-Boot weg, fotografiere aus ihrer Sicht und ruf sie mit einem Tipp zurück.`,
   'Album expansion I': 'Albumerweiterung I',

@@ -3,7 +3,7 @@
  *   quiet propeller  -> stealth.noise / game.noiseFactor / sub.noise / audio.noise (fauna.alarm() shrinks every notice radius)
  *   red-light filter -> lamp mode 'red' (main.js cycles it): red beam, and white lamps startle shy animals at night (stealth.lamp)
  *   hydrophone       -> listen toggle + compass arc of large animals (equipment-hud.js)
- *   sonar            -> pings by itself every 12 s (no button, no key): a 3D ring sweeps out and the minimap shows the echoes (equipment-hud.js Sonar, nav-hud.js)
+ *   sonar            -> pings by itself every 12 s (no button, no key): nothing is drawn in the world and the minimap shows the echoes (equipment-hud.js Sonar, nav-hud.js)
  *   wide-angle lens  -> 0.6x zoom step (fleet.stats().zoomLevels; main.js steps through them)
  *   strobe light     -> viewfinder toggle; the shutter fires a flash (bus 'capture' from main.js), cooldown 2 s
  *   album expansion  -> setMaxShots(fleet.albumSlots())
