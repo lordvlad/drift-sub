@@ -189,8 +189,8 @@ export class Member {
     else this.roll += (-this.yawRate * sp.bank - this.roll) * (1 - Math.exp(-dt * 2));
     const cp = Math.cos(this.pitch), sp_ = Math.sin(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
     this.pos.x += ax * cp * this.v * dt; this.pos.z += az * cp * this.v * dt; this.pos.y += sp_ * this.v * dt;
-    if (roll) {   // a corkscrew travels along a helix around its line of flight
-      const om = TAU * tr.turns / tr.T * 0.75 * dt, ph = this.roll;
+    if (roll) {   // a corkscrew travels along a tight helix around its line of flight
+      const om = TAU * tr.turns / tr.T * 0.07 * L * dt, ph = this.roll;   // the helix radius is a small fraction of the body length (0.07 L): the roll axis runs through the body, not beside it
       this.pos.x += Math.cos(this.yaw) * -Math.sin(ph) * om; this.pos.z += -Math.sin(this.yaw) * -Math.sin(ph) * om; this.pos.y += Math.cos(ph) * om;
     }
     if (w.ease) this.pos.y += (w.y - this.pos.y) * Math.min(1, dt * w.ease);

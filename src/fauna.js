@@ -556,7 +556,7 @@ class Pod {
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g), pz);
     // head across the sub's path, passing at 20-50 m
     const lat = R(20, 50) * (Math.random() < 0.5 ? 1 : -1);
-    this.yaw = Math.atan2(sub.pos.x + Math.cos(a) * lat - px, sub.pos.z - Math.sin(a) * lat - pz); this.pitch = 0; this.yawRate = 0;
+    this.yaw = Math.atan2(sub.pos.x + Math.cos(a) * lat - px, sub.pos.z - Math.sin(a) * lat - pz); this.pitch = 0; this.yawRate = 0; this.fyaw = this.yaw;
     const c = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
       const row = Math.floor((i + 1) / 2), side = i === 0 ? 0 : i % 2 ? 1 : -1;
@@ -599,7 +599,10 @@ class Pod {
       steer = clamp(angDiff(this.yaw, Math.atan2(qx, qz)), -1, 1) * 1.1;
       cruise = clamp(Math.hypot(sub.vel.x, sub.vel.z) + clamp((qx * hx + qz * hz) * 0.15, -2, 2), 1.5, 8);
     }
-    const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2 + steer, -o.turn, o.turn);
+    // the pod cannot pivot on the spot: the leader's turn radius stays above ~1.2 x the pod's half width, so the members on the inside of a turn always swim forward
+    let offR = 1; for (let i = 0; i < this.n; i++) { const q = Math.hypot(this.OFF[i * 3], this.OFF[i * 3 + 2]); if (q > offR) offR = q; }
+    const wMax = Math.max(0.05, Math.min(o.turn, (this.v === undefined ? cruise : this.v) / (1.2 * offR)));
+    const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2 + steer, -wMax, wMax);
     this.yawRate += clamp((target - this.yawRate) * (1 - Math.exp(-dt * (0.5 + this.fear * 0.8))), -o.yawAcc * dt, o.yawAcc * dt);
     const lx = this.pos.x, ly = this.pos.y, lz = this.pos.z;
     this.yaw += this.yawRate * dt;
@@ -619,7 +622,11 @@ class Pod {
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
     this.avx = ax * cp * spd; this.avy = Math.sin(this.pitch) * spd; this.avz = az * cp * spd;
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw), k = 1 - Math.exp(-dt * (0.8 + spd * 0.05)), arr = this.mesh.instanceMatrix.array;
+    // The slots turn with a formation yaw that follows the leader's heading no faster than the pod can move: a slot at radius r may sweep at most about 0.6 of the leader's speed,
+    // so a pod that turns (or pivots) on the spot keeps its places instead of swinging the outer members round and backwards.
+    if (this.fyaw === undefined) this.fyaw = this.yaw;
+    { const dY = angDiff(this.fyaw, this.yaw), mx = 0.6 * Math.max(spd, 0.3) / offR * dt; this.fyaw += clamp(dY, -mx, mx); }
+    const fx = Math.sin(this.fyaw), fz = Math.cos(this.fyaw), rx = fz, rz = -fx, k = 1 - Math.exp(-dt * (0.8 + spd * 0.05)), arr = this.mesh.instanceMatrix.array;
     const dlx = this.pos.x - lx, dly = this.pos.y - ly, dlz = this.pos.z - lz;   // members ride along with the leader's motion, then settle softly into their slots (no lag build-up, no jitter)
     let nAg = 0, nAir = 0; const RM = this.RM, guard = this.rp > 0;
     for (let i = 0; i < this.n; i++) {
@@ -634,7 +641,7 @@ class Pod {
       else {
         const ox = this.OFF[j], oy = this.OFF[j + 1], oz = this.OFF[j + 2];
         const bob = Math.sin(t * o.bob + this.PH[i]) * L * 0.22;
-        const tx = this.pos.x + rx * ox + ax * oz, tz = this.pos.z + rz * ox + az * oz;
+        const tx = this.pos.x + rx * ox + fx * oz, tz = this.pos.z + rz * ox + fz * oz;
         let ty = this.pos.y + oy + bob;
         const px = this.P[j], py = this.P[j + 1], pz = this.P[j + 2], air = this.AIR[i];
         if (air) {   // a porpoise arc: the slot motion goes on sideways, the height is a ballistic flight (out of the water at the waterline, back in with a splash)
