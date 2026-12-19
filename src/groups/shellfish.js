@@ -6,6 +6,7 @@ import { registerSheets } from '../bestiary-data.js';
 import { SHELLFISH_SHEETS } from '../data/shellfish-sheets.js';
 import { SPECS, baseGeometry, staticGeometry } from '../models/shellfish.js';
 import { registerModel } from '../models/registry.js';
+import { DEFER } from '../spawnplan.js';
 
 /**
  * Bivalves of the seabed (the "shellfish" fauna group): Pacific oyster, giant clam, hard clam, black-lip pearl oyster. Static animals that open and close.
@@ -20,7 +21,6 @@ import { registerModel } from '../models/registry.js';
  * Photo hook: sightings() reports every shell with `info` ({ open, pearl, bank }); the pearl oyster's price depends on it (species.gape, src/photo.js).
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -37,14 +37,17 @@ registerSpecies(SHELLFISH);
 registerSheets(SHELLFISH_SHEETS);
 const SP = Object.fromEntries(SHELLFISH.map((s) => [s.id, s]));
 
-// patches: pooled InstancedMeshes (cap shells each); target: how many live at once; first / next: spawn delay (s) at start / after a recycle; size: model scale; sens: alarm() sensitivity;
-// thr: fright (0..1) that shuts it; rest: seconds it stays shut; base: resting gape (rad); rate: [close, open] speed (rad/s); twitch: a random shell shuts by itself every few seconds
+// patches: pooled InstancedMeshes (cap shells each); target: how many live at once (a free-slot check before every claim); ring: where a planned site may be built (m from the sub, the plan definition's ring; larger shells are seen from farther);
+// size: model scale; sens: alarm() sensitivity; thr: fright (0..1) that shuts it; rest: seconds it stays shut; base: resting gape (rad); rate: [close, open] speed (rad/s); twitch: a random shell shuts by itself every few seconds
 const CFG = {
-  oyster: { cap: 40, patches: 9, target: 8, first: [0, 8], next: [3, 10], size: [2.1, 5.1], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
-  giantclam: { cap: 1, patches: 6, target: 4, ring: [20, 80], first: [2, 15], next: [8, 30], size: [1.2, 2.2], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
-  hardclam: { cap: 8, patches: 10, target: 8, ring: [12, 55], first: [0, 10], next: [4, 12], size: [2.6, 4.4], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
-  pearloyster: { cap: 2, patches: 3, target: 2, first: [20, 90], next: [60, 160], size: [2, 3], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
+  oyster: { cap: 40, patches: 9, target: 8, ring: [25, 105], size: [2.1, 5.1], sens: 0.8, thr: 0.45, rest: [5, 12], base: [0.04, 0.2], rate: [6, 0.5], twitch: [3, 9], maxDist: 60, minFrac: 0.008, gain: 1.5 },
+  giantclam: { cap: 1, patches: 6, target: 4, ring: [20, 80], size: [1.2, 2.2], sens: 1, base: [0.95, 1.1], rate: [0.9, 0.25], maxDist: 90, minFrac: 0.01, gain: 1.35, pulse: 0.012 },
+  hardclam: { cap: 8, patches: 10, target: 8, ring: [12, 55], size: [2.6, 4.4], sens: 0.7, thr: 0.4, rest: [6, 14], base: [0.11, 0.14], rate: [4, 0.35], twitch: [6, 16], maxDist: 40, minFrac: 0.006, gain: 1.5 },
+  pearloyster: { cap: 2, patches: 3, target: 2, ring: [25, 105], size: [2, 3], sens: 0.5, thr: 0.35, rest: [20, 40], base: [0.5, 0.7], rate: [9, 0.3], maxDist: 60, minFrac: 0.01, gain: 1.7, facing: true },
 };
+// Plan densities: candidate sites per km2 per 10-minute window at spawn multiplier 1, calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md). The ground filter
+// throws most candidates away (shells sit only where the ground suits), so these are many times the standing patches per km2.
+const DENS = { oyster: 494, giantclam: 371, hardclam: 494, pearloyster: 82 };
 
 // ───────────────────────────── material ─────────────────────────────
 const VERT_DECL = /* glsl */`
@@ -141,10 +144,10 @@ function orient(out, nrm, yaw, pitch, roll) {
 // per shell tint (multiplies the vertex colours): every shell a little different, the giant clam's mantle in one of four colour schemes
 const _tc = new THREE.Color(), GIANT_TINT = [[1, 1, 1], [0.8, 1.1, 1.15], [1.15, 0.85, 1.2], [0.92, 1.12, 0.8]];
 const TINT = {
-  oyster: () => _tc.setRGB(R(0.8, 1.15), R(0.8, 1.12), R(0.78, 1.1)),
-  giantclam: () => _tc.setRGB(...GIANT_TINT[(Math.random() * 4) | 0]),
-  hardclam: () => _tc.setScalar(R(0.85, 1.1)),
-  pearloyster: () => _tc.setScalar(R(0.85, 1.15)),
+  oyster: (r) => _tc.setRGB(r.R(0.8, 1.15), r.R(0.8, 1.12), r.R(0.78, 1.1)),
+  giantclam: (r) => _tc.setRGB(...GIANT_TINT[r.int(0, 3)]),
+  hardclam: (r) => _tc.setScalar(r.R(0.85, 1.1)),
+  pearloyster: (r) => _tc.setScalar(r.R(0.85, 1.15)),
 };
 /** the valves and the hinge of a shell kind (model space, shut): every point that can come to rest on the ground */
 const LOWPTS = {};
@@ -164,6 +167,7 @@ class Patch {
     this.mesh = new THREE.InstancedMesh(g, group.mats[id], cap);
     this.mesh.matrixAutoUpdate = false; this.mesh.visible = false; this.mesh.count = 0; group.scene.add(this.mesh);
     this.active = false; this.n = 0; this.cx = 0; this.cy = 0; this.cz = 0; this.rad = 1; this.busy = false; this.tw = 0; this.held = false;
+    this.rng = null; this.site = null; this.sid = '';   // the plan's site and its stream, set by the group before the layout runs
     for (const k of ['px', 'py', 'pz', 'len', 'base', 'open', 'until', 'fs', 'pearl']) this[k] = new Float32Array(cap);
     this.nrm = new Float32Array(cap * 3); this.gax = new Float32Array(cap * 3); this.size = new Float32Array(cap);
     this.low = lowPoints(id);
@@ -183,9 +187,9 @@ class Patch {
     this.px[i] = _c.x; this.py[i] = _c.y; this.pz[i] = _c.z; this.len[i] = L * s; this.size[i] = s;
     _nv.set(0, 1, 0).applyQuaternion(q); this.nrm[i * 3] = _nv.x; this.nrm[i * 3 + 1] = _nv.y; this.nrm[i * 3 + 2] = _nv.z;   // the model's y (the lower valve's inner face) and
     _nv.set(0, 0, 1).applyQuaternion(q); this.gax[i * 3] = _nv.x; this.gax[i * 3 + 1] = _nv.y; this.gax[i * 3 + 2] = _nv.z;   // z (the direction the gape opens) in the world
-    this.mesh.setColorAt(i, TINT[this.id]());
+    this.mesh.setColorAt(i, TINT[this.id](this.rng));
     this.base[i] = base; this.open[i] = base; this.until[i] = 0; this.fs[i] = 0; this.pearl[i] = pearl;
-    this.attr.array[i * 3] = base; this.attr.array[i * 3 + 1] = pearl; this.attr.array[i * 3 + 2] = R(0, 6.283);
+    this.attr.array[i * 3] = base; this.attr.array[i * 3 + 1] = pearl; this.attr.array[i * 3 + 2] = this.rng.R(0, 6.283);
   }
   /** finish a spawn with n shells placed: bounds, centre, uploads */
   commit(n, now) {
@@ -193,15 +197,15 @@ class Patch {
     let sx = 0, sy = 0, sz = 0; for (let i = 0; i < n; i++) { sx += this.px[i]; sy += this.py[i]; sz += this.pz[i]; }
     this.cx = sx / n; this.cy = sy / n; this.cz = sz / n;
     let r = 0; for (let i = 0; i < n; i++) r = Math.max(r, Math.hypot(this.px[i] - this.cx, this.pz[i] - this.cz) + this.len[i] * 0.6);
-    this.rad = r; this.active = true; this.mesh.visible = true; this.busy = false; this.held = false; this.tw = R(1, 5); this.t0 = now;
+    this.rad = r; this.active = true; this.mesh.visible = true; this.busy = false; this.held = false; this.tw = this.rng.R(1, 5); this.t0 = now;
   }
   /** one step; `reach` is how far the sub is noticed (m, already times this kind's sensitivity) */
   tick(dt, now, sub, dc, reach) {
-    const c = this.cfg, n = this.n;
+    const c = this.cfg, n = this.n, R = this.rng.R;
     if (this.held) return;
     if (c.twitch && dc < 45) {   // a shell shuts for a moment on its own
       this.tw -= dt;
-      if (this.tw <= 0) { this.tw = R(c.twitch[0], c.twitch[1]); const i = (Math.random() * n) | 0; if (this.until[i] <= now) { this.until[i] = now + R(0.8, 2.5); this.busy = true; } }
+      if (this.tw <= 0) { this.tw = R(c.twitch[0], c.twitch[1]); const i = this.rng.int(0, n - 1); if (this.until[i] <= now) { this.until[i] = now + R(0.8, 2.5); this.busy = true; } }
     }
     if (!this.busy && dc - this.rad > reach + 0.5) return;   // nothing near, nothing moving: no work at all
     const a = this.attr.array; let dirty = false, busy = false, giant = this.id === 'giantclam';
@@ -251,7 +255,7 @@ function groundAt(f, x, z) {
 const LAYOUT = {
   /** 12-40 oysters heaped in a disc, the middle piled higher, leaning every way (none inside a boulder) */
   oyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.7, Rb = (0.1 + 0.07 * Math.sqrt(n)) * G, q = new THREE.Quaternion(); let k = 0;
+    const cfg = patch.cfg, R = patch.rng.R, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.7, Rb = (0.1 + 0.07 * Math.sqrt(n)) * G, q = new THREE.Quaternion(); let k = 0;
     for (let i = 0; i < n; i++) {
       const r = Rb * Math.sqrt((i + R(0.1, 0.9)) / n), a = i * 2.39996 + R(-0.5, 0.5), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.25 * G)) continue;
@@ -264,7 +268,7 @@ const LAYOUT = {
   },
   /** one giant clam, hinge down in the ground, the valves a V that opens upward */
   giantclam(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, q = new THREE.Quaternion(), s = R(cfg.size[0], cfg.size[1]) * sizeMul(patch.sp);
+    const cfg = patch.cfg, R = patch.rng.R, q = new THREE.Quaternion(), s = R(cfg.size[0], cfg.size[1]) * sizeMul(patch.sp);
     if (patch.group.blocked(x, z, s * 0.6)) return false;
     const g = groundAt(f, x, z);
     orient(q, _gn, R(0, 6.283), -Math.PI / 2 + R(-0.12, 0.12), R(-0.1, 0.1));
@@ -273,7 +277,7 @@ const LAYOUT = {
   },
   /** 1 or 3-8 hard clams standing in the sand, hinge up, siphons out toward the side */
   hardclam(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.75, q = new THREE.Quaternion(), spread = n > 1 ? (0.7 + 0.3 * n) * (1 + 0.45 * (G - 1)) : 0; let k = 0;
+    const cfg = patch.cfg, R = patch.rng.R, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.75, q = new THREE.Quaternion(), spread = n > 1 ? (0.7 + 0.3 * n) * (1 + 0.45 * (G - 1)) : 0; let k = 0;
     for (let i = 0; i < n; i++) {
       const r = n > 1 ? spread * Math.sqrt(R(0.05, 1)) : 0, a = R(0, 6.283), ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.15 * G)) continue;
@@ -286,73 +290,77 @@ const LAYOUT = {
   },
   /** one pearl oyster or a pair, lying on the rock edge, the gape tilted up toward the viewer; about half hold a pearl */
   pearloyster(patch, f, x, z, n, now) {
-    const cfg = patch.cfg, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.8, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
+    const cfg = patch.cfg, R = patch.rng.R, K = sizeMul(patch.sp), G = cfg.size[0] * K / 0.8, q = new THREE.Quaternion(), yaw0 = R(0, 6.283); let k = 0;
     for (let i = 0; i < n; i++) {
       const a = yaw0 + i * 2.4 + R(-0.5, 0.5), r = i ? R(0.45, 0.8) * G : 0, ix = x + Math.sin(a) * r, iz = z + Math.cos(a) * r, s = R(cfg.size[0], cfg.size[1]) * K;
       if (patch.group.blocked(ix, iz, 0.3 * G)) continue;
       const g = groundAt(f, ix, iz);
       orient(q, _gn, R(0, 6.283), -R(0.25, 0.7), R(-0.2, 0.2));
-      patch.put(k++, ix, g, iz, q, s, patch.lift(q, _gn) - patch.P.Hl * 0.2, R(cfg.base[0], cfg.base[1]), Math.random() < 0.5 ? 1 : 0);   // resting on the rock, the hinge edge a little sunk
+      patch.put(k++, ix, g, iz, q, s, patch.lift(q, _gn) - patch.P.Hl * 0.2, R(cfg.base[0], cfg.base[1]), patch.rng() < 0.5 ? 1 : 0);   // resting on the rock, the hinge edge a little sunk
     }
     if (!k) return false;
     patch.commit(k, now); return true;
   },
 };
 const COUNT = {
-  oyster: () => 12 + Math.floor(Math.random() * 29), giantclam: () => 1, hardclam: () => (Math.random() < 0.4 ? 1 : 3 + Math.floor(Math.random() * 6)), pearloyster: () => (Math.random() < 0.4 ? 2 : 1),
+  oyster: (r) => r.int(12, 40), giantclam: () => 1, hardclam: (r) => (r() < 0.4 ? 1 : r.int(3, 8)), pearloyster: (r) => (r() < 0.4 ? 2 : 1),
 };
 /** patch footprint radius used to keep a spawn out of the sub's way */
 const FOOT = { oyster: (n) => 0.1 + 0.07 * Math.sqrt(n) + 0.15, giantclam: () => 0.7, hardclam: (n) => (n > 1 ? 0.7 + 0.3 * n : 0.1), pearloyster: (n) => (n > 1 ? 1.0 : 0.2) };
 
 // ───────────────────────────── the group ─────────────────────────────
 class ShellfishGroup {
-  constructor() { this.id = 'shellfish'; this.patches = []; this.mats = {}; this.timers = {}; this.acc = 0; this.now = 0; this.field = null; this.game = null; this.scene = null; }
+  constructor() { this.id = 'shellfish'; this.patches = []; this.mats = {}; this.defs = {}; this.plan = null; this.retry = {}; this.acc = 0; this.now = 0; this.field = null; this.game = null; this.scene = null; }
   init(game) {
-    this.game = game; this.field = game.field; this.scene = game.scene;
+    this.game = game; this.field = game.field; this.scene = game.scene; const plan = this.plan = game.fauna.plan;
     for (const id of Object.keys(CFG)) {
       this.mats[id] = shellMaterial(id, CFG[id]);
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(new Patch(this, id));
-      this.timers[id] = R(CFG[id].first[0], CFG[id].first[1]);
+      this.retry[id] = 0;
+      this.defs[id] = plan.define('shellfish.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id });
     }
     game.fauna.addGroup(this);
   }
   live(id) { let k = 0; for (const p of this.patches) if (p.active && p.id === id) k++; return k; }
+  /** a patch is switched off by distance (or hidden): its site may be claimed again in the window, so a revisit shows the identical bank */
+  retire(p) { this.plan.release(p.site); p.deactivate(); }
   update(dt, sub) {
     dt = Math.min(dt, 0.1); this.now += dt;
     const now = this.now, rb = 3 + Math.pow(sub.speed, 1.4) * 3.2, nz = stealth.noise;
     for (const p of this.patches) {
       if (!p.active) continue;
       const dc = Math.hypot(p.cx - sub.pos.x, p.cz - sub.pos.z);
-      if (dc > 170) { p.deactivate(); continue; }
+      if (dc > 170) { this.retire(p); continue; }
       p.tick(dt, now, sub, dc, rb * p.cfg.sens * nz);
     }
     this.acc += dt;
     if (this.acc < 0.5) return;
-    const step = this.acc; this.acc = 0;
+    const step = this.acc, plan = this.plan; this.acc = 0;
     for (const id of Object.keys(CFG)) {
-      const c = CFG[id];
-      if (this.live(id) >= c.target) continue;
-      const m = spawnMul(SP[id], 'shellfish'); if (m === 0) continue;   // switched off: the timer stands still
-      this.timers[id] -= step * m; if (this.timers[id] > 0) continue;
-      const spot = this.findSpot(id, sub);
-      if (spot && this.spawn(id, spot.x, spot.z)) this.timers[id] = R(c.next[0], c.next[1]); else this.timers[id] = R(1, 3);
+      this.retry[id] -= step;   // a site whose patch could not be built waits a moment before the next claim (it comes back identical, so asking again at once would only repeat the build)
+      if (this.retry[id] > 0 || this.live(id) >= CFG[id].target) continue;
+      const site = plan.claim(this.defs[id], sub, spawnMul(SP[id], 'shellfish'), this.field, this);
+      if (!site) continue;
+      if (!this.spawn(id, site.x, site.z, COUNT[id](site.rng), site)) { plan.release(site); this.retry[id] = 2; }
     }
   }
-  /** a suitable place 30-115 m from the sub, never in plain view up close (ahead of the sub it has to be 70 m out) */
-  findSpot(id, sub) {
-    const f = this.field, head = Math.atan2(sub.fwd.x, sub.fwd.z), ring = CFG[id].ring;   // small shells (hard clams) and giant clams are placed nearer: they are only seen within a few tens of metres
-    for (let k = 0; k < 30; k++) {
-      const a = head + R(-2.8, 2.8), ahead = Math.abs(angDiff(head, a)) < 1.1, d = ring ? R(ring[0], ring[1]) : ahead ? R(60, 105) : R(25, 105), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
-      if (this.loaded(x, z) && siteOk(f, id, x, z) && !this.crowded(x, z, 14)) return { x, z };
-    }
-    return null;
+  /**
+   * The plan's test of a site of kind `id`, once per site: the terrain under it is built (else not decidable yet), no live patch within 14 m (one that is alive stays while the sub is near, so the site would stay
+   * crowded: it is dropped for the window), then the depth window, ground and hot-spot filters. Small shells and giant clams are planned nearer (their ring) than banks: they are only seen within a few tens of metres.
+   */
+  testSite(id, s, f) {
+    if (!this.loaded(s.x, s.z)) return DEFER;
+    return !this.crowded(s.x, s.z, 14) && siteOk(f, id, s.x, s.z);
   }
   crowded(x, z, r) { for (const p of this.patches) if (p.active && Math.hypot(p.cx - x, p.cz - z) < r) return true; return false; }
-  spawn(id, x, z, n = COUNT[id]()) {
-    const sp = this.game.sub.pos, far = (q) => Math.hypot(q.cx - sp.x, q.cz - sp.z);   // a free patch, else recycle the farthest one of the kind
+  /** build a patch at (x, z) for `site` (a plan site or a debug site): a free patch, else recycle the farthest one of the kind (a recycled patch's site stays consumed); the patch draws from the site's stream from now on */
+  spawn(id, x, z, n, site) {
+    const sp = this.game.sub.pos, far = (q) => Math.hypot(q.cx - sp.x, q.cz - sp.z);
     let p = null; for (const q of this.patches) if (q.id === id && (!p || (!q.active && p.active) || (q.active === p.active && far(q) > far(p)))) p = q;
     if (p.active) p.deactivate();
-    return LAYOUT[id](p, this.field, x, z, n, this.now) ? p : null;
+    p.rng = this.plan.rngOf(site); p.site = site; p.sid = site.sid;
+    if (LAYOUT[id](p, this.field, x, z, n, this.now)) return p;
+    p.site = null; return null;
   }
   /** is (x, z) inside a boulder of the terrain's decor (terrain.js keeps those as colliders [x, y, z, r, k]; a shell may not sit in or on one)? */
   blocked(x, z, pad) {
@@ -406,16 +414,16 @@ class ShellfishGroup {
       }
     }
   }
-  hideAll() { for (const p of this.patches) if (p.active) p.deactivate(); }
+  hideAll() { for (const p of this.patches) if (p.active) this.retire(p); }
   /**
    * Test / debug helper (window.__game.shellfish.spawnNear): put a patch of species `id` (n shells: banks 12-40, hard clams 1-8, pearl oysters 1-2) `dist` metres from the sub, `yawOff` radians off its heading,
    * on ground that is inside the depth window (the ground need not suit the species). Never closer than the sub's collision radius plus the patch. Returns the patch (patch.hold(gape) freezes the shells), or null.
    */
   spawnNear(id, dist = 8, n, yawOff = 0, sub = this.game.sub) {
-    const f = this.field, sp = SP[id], count = n || COUNT[id](), head = Math.atan2(sub.fwd.x, sub.fwd.z), min = (sub.radius ?? 0.9) + FOOT[id](count) * sizeMul(sp) + 1.5;
+    const f = this.field, sp = SP[id], site = this.plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R, count = n || COUNT[id](site.rng), head = Math.atan2(sub.fwd.x, sub.fwd.z), min = (sub.radius ?? 0.9) + FOOT[id](count) * sizeMul(sp) + 1.5;
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = Math.max(min, dist) + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, depth = -f.heightAt(x, z);
-      if (depth >= sp.min + 0.3 && depth <= sp.max) { const p = this.spawn(id, x, z, count); if (p) return p; }
+      if (depth >= sp.min + 0.3 && depth <= sp.max) { site.x = x; site.z = z; const p = this.spawn(id, x, z, count, site); if (p) return p; }
     }
     return null;
   }

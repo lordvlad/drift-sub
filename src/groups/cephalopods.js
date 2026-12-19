@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FAST } from '../spawnplan.js';
 import { alarm } from '../fauna.js';
 import { registerSpecies, spawnMul, sizeMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
@@ -7,7 +8,6 @@ import { nautilusGeometry, blueRingedGeometry, NAUTILUS_FRAME, BLUERING_FRAME } 
 import { registerModel } from '../models/registry.js';
 import { cephalopodSkin, setSkin, newSkinState } from '../cephalopod-skin.js';
 import { seabedTone } from '../seabed-ink.js';
-import { findSpot } from './pelagic.js';
 
 /**
  * Two more cephalopods (the "cephalopods" fauna group, next to the common octopus in groups/pelagic.js and the cuttlefish):
@@ -21,20 +21,19 @@ import { findSpot } from './pelagic.js';
  * Photo hook: the blue-ringed octopus reports `info.flash` while its rings flash (the 3-star rule, src/stars.js).
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const TAU = Math.PI * 2;
 
 // ───────────────────────────── species ─────────────────────────────
-// aff: biome weights the species is drawn to (see findSpot in groups/pelagic.js); act: activity by time of day; first / next: spawn delay (s) at start / after a recycle
+// aff: biome weights the species is drawn to (see affinity below); act: activity by time of day
 export const CEPHALOPODS = [
   { id: 'nautilus', name: 'Chambered nautilus', cls: 'cephalopod', min: 10, max: 60, value: 190, rare: true, weight: 1, len: [0.3, 0.44],
-    aff: { open: 0.55, deep: 0.9, trench: 0.25, reef: 0.35, bigreef: 0.7, wreck: 0.3, cave: 0.3 }, thresh: 0.3, first: [14, 50], next: [60, 150], sens: 0.8,
+    aff: { open: 0.55, deep: 0.9, trench: 0.25, reef: 0.35, bigreef: 0.7, wreck: 0.3, cave: 0.3 }, thresh: 0.3, sens: 0.8,
     act: { night: 1.6, dawn: 1.3, morning: 0.8, day: 0.7, evening: 1.3 } },
   { id: 'blueringed', name: 'Blue-ringed octopus', cls: 'cephalopod', bottom: true, min: 2, max: 30, value: 85, weight: 2.2, len: [0.15, 0.24],
-    aff: { reef: 1, bigreef: 0.8, rock: 0.5, open: 0.45, cave: 0.4, wreck: 0.4 }, thresh: 0.3, first: [8, 30], next: [30, 90], sens: 0.55,
+    aff: { reef: 1, bigreef: 0.8, rock: 0.5, open: 0.45, cave: 0.4, wreck: 0.4 }, thresh: 0.3, sens: 0.55,
     act: { night: 1.3, dawn: 1.2, morning: 1, day: 1, evening: 1.2 } },
 ];
 const SP = Object.fromEntries(CEPHALOPODS.map((s) => [s.id, s]));
@@ -47,8 +46,9 @@ class Cephalopod {
   constructor(scene, sp, geo, slot, rings, frame) {
     this.sp = sp; this.slot = slot; this.mat = cephalopodSkin({ rings, frame }); this.mat.color.setScalar(GAIN[sp.id]); this.u = this.mat.userData.u; this.sk = newSkinState();
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
-    this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fs = 0; this.len = 1; this.t = 0; this.v = 0; this.active = false; this.timer = R(...sp.first);
-    this.co = { ok: false, f: 0, x: 0, z: 0, g: 0, sf: 0, sr: 0, yaw: 0 }; this.sid = slot;
+    this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fs = 0; this.len = 1; this.t = 0; this.v = 0; this.active = false; this.scanT = 0.1 + 0.1 * slot;
+    this.co = { ok: false, f: 0, x: 0, z: 0, g: 0, sf: 0, sr: 0, yaw: 0 }; this.stag = slot;   // stag: staggers the cached seabed probes
+    this.rng = null; this.sid = '';   // the plan's site stream and stable id, set by spawn()
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
   distTo(sub) { return Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); }
@@ -57,7 +57,7 @@ class Cephalopod {
     const f = alarm(sub, this.pos.x, this.pos.y, this.pos.z, this.sp.sens);
     this.fs += (f - this.fs) * (1 - Math.exp(-dt * (f > this.fs ? 3 : 0.4)));
   }
-  despawn() { this.active = false; this.mesh.visible = false; this.timer = R(...this.sp.next); this.fs = 0; this.co.ok = false; }
+  despawn() { this.active = false; this.mesh.visible = false; this.fs = 0; this.co.ok = false; }
   /** sphere-chain collision with the sub (see Animal.hit in groups/pelagic.js); chain = [[z, r, y?] ...] in model units; a bump startles */
   hit(chain, pos, vel, radius) {
     if (!this.active || !this.mesh.visible) return 0;
@@ -81,22 +81,23 @@ class Cephalopod {
 // ───────────────────────────── chambered nautilus ─────────────────────────────
 class Nautilus extends Cephalopod {
   constructor(scene, sp, geo, slot) { super(scene, sp, geo, slot, false, NAUTILUS_FRAME); }
-  spawn(spot, sub, ctx) {
+  spawn(site, sub, ctx) {
+    this.rng = site.rng; this.sid = site.sid; const R = this.rng.R, g = ctx.field.heightAt(site.x, site.z);
     const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    const maxD = Math.min(sp.max, -spot.g - 3.5); this.depthT = R(sp.min + 4, Math.max(sp.min + 5, maxD));
-    this.pos.set(spot.x, -this.depthT, spot.z); this.hdg = this.mv = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.3, 1.3);
+    const maxD = Math.min(sp.max, -g - 3.5); this.depthT = R(sp.min + 4, Math.max(sp.min + 5, maxD));
+    this.pos.set(site.x, -this.depthT, site.z); this.hdg = this.mv = Math.atan2(sub.pos.x - site.x, sub.pos.z - site.z) + R(-1.3, 1.3);
     this.yaw = this.mv + Math.PI; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.t = R(0, 100); this.pp = R(0, 1); this.cruise = R(0.22, 0.38); this.v = this.cruise * 0.4; this.vy = 0;
     this.retarget = R(20, 50); this.hdgT = R(10, 30); this.fleeT = 0; this.fv = 1.6; this.mvT = 0; this.fs = 0; this.pulse = 0; this.co.ok = false;
     Object.assign(this.sk, newSkinState()); this.u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60));
     this.active = true; this.mesh.visible = true; this.paint(0); this.place();
   }
   update(dt, sub, ctx) {
-    this.t += dt; const sp = this.sp, f = ctx.field, e1 = (k) => 1 - Math.exp(-dt * k);
+    this.t += dt; const sp = this.sp, f = ctx.field, R = this.rng.R, e1 = (k) => 1 - Math.exp(-dt * k);
     this.scare(sub, dt);
     const dxs = sub.pos.x - this.pos.x, dzs = sub.pos.z - this.pos.z, ds = Math.hypot(dxs, dzs), dist3 = Math.hypot(ds, sub.pos.y - this.pos.y), toSub = Math.atan2(dxs, dzs);
     // seabed under it and 6 m ahead (cached 6 frames, staggered)
     const co = this.co;
-    if (!co.ok || (this.group.frame + this.sid) % 6 === 0) { const ax = Math.sin(this.mv) * 6, az = Math.cos(this.mv) * 6; co.ok = true; co.g = Math.max(f.heightAt(this.pos.x, this.pos.z), f.heightAt(this.pos.x + ax, this.pos.z + az)); }
+    if (!co.ok || (this.group.frame + this.stag) % 6 === 0) { const ax = Math.sin(this.mv) * 6, az = Math.cos(this.mv) * 6; co.ok = true; co.g = Math.max(f.heightAt(this.pos.x, this.pos.z), f.heightAt(this.pos.x + ax, this.pos.z + az)); }
     const g = co.g, room = Math.min(sp.max, -g - 3.5);
     if (this.fs > 0.3 && this.fleeT <= 0) { this.fleeT = R(3.2, 5); this.fv = R(1.5, 2.0); this.mvT = Math.atan2(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) + R(-0.4, 0.4); this.depthT = Math.min(room, this.depthT + R(6, 12)); this.retarget = R(25, 50); }
     this.fleeT -= dt;
@@ -138,16 +139,17 @@ class Nautilus extends Cephalopod {
 // ───────────────────────────── blue-ringed octopus ─────────────────────────────
 class BlueRing extends Cephalopod {
   constructor(scene, sp, geo, slot) { super(scene, sp, geo, slot, true, BLUERING_FRAME); this.bgTarget = new THREE.Color(); this.bgT = 0; }
-  spawn(spot, sub, ctx) {
+  spawn(site, sub, ctx) {
+    this.rng = site.rng; this.sid = site.sid; const R = this.rng.R, g = ctx.field.heightAt(site.x, site.z);
     const sp = this.sp, L = this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(L);
-    this.pos.set(spot.x, spot.g + 0.01 * L, spot.z); this.yaw = R(0, TAU); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.t = R(0, 100); this.v = 0;
+    this.pos.set(site.x, g + 0.01 * L, site.z); this.yaw = R(0, TAU); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.t = R(0, 100); this.v = 0;
     this.state = 'still'; this.stateT = R(2, 9); this.cruise = R(0.07, 0.13) * Math.sqrt(L / 0.2); this.burial = 0; this.warnT = 0; this.wp = null; this.fs = 0; this.co.ok = false; this.fl = 0;
     Object.assign(this.sk, newSkinState(), { cam: 0.9, ring: 0.15 }); this.u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60));
-    seabedTone(ctx.field, spot.x, spot.z, this.bgTarget); this.u.uBg.value.copy(this.bgTarget); this.bgT = 0.5;
+    seabedTone(ctx.field, site.x, site.z, this.bgTarget); this.u.uBg.value.copy(this.bgTarget); this.bgT = 0.5;
     this.active = true; this.mesh.visible = true; this.place(); setSkin(this.u, this.sk);
   }
   update(dt, sub, ctx) {
-    this.t += dt; this.stateT -= dt; const f = ctx.field, L = this.len, sp = this.sp, e1 = (k) => 1 - Math.exp(-dt * k), sk = this.sk;
+    this.t += dt; this.stateT -= dt; const f = ctx.field, L = this.len, sp = this.sp, R = this.rng.R, e1 = (k) => 1 - Math.exp(-dt * k), sk = this.sk;
     this.scare(sub, dt);
     const dxs = sub.pos.x - this.pos.x, dzs = sub.pos.z - this.pos.z, ds = Math.hypot(dxs, dzs), toSub = Math.atan2(dxs, dzs), away = toSub + Math.PI;
     let want = this.yaw, tgtV = 0, turn = 2.5, acc = 0.5;
@@ -184,7 +186,7 @@ class BlueRing extends Cephalopod {
     this.pos.x += Math.sin(this.yaw) * this.v * dt; this.pos.z += Math.cos(this.yaw) * this.v * dt;
     // the seabed under it (cached 6 frames or after 0.15 m of travel or a turn of 0.25 rad) and the slope it lies on
     const co = this.co, odx = this.pos.x - co.x, odz = this.pos.z - co.z;
-    if (!co.ok || (this.group.frame + this.sid) % 6 === 0 || odx * odx + odz * odz > 0.0225 || Math.abs(this.yaw - co.yaw) > 0.25) {
+    if (!co.ok || (this.group.frame + this.stag) % 6 === 0 || odx * odx + odz * odz > 0.0225 || Math.abs(this.yaw - co.yaw) > 0.25) {
       const e = 0.5 * L, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z;
       co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = f.heightAt(x, z);
       co.sf = f.heightAt(x + ax * e, z + az * e) - f.heightAt(x - ax * e, z - az * e); co.sr = f.heightAt(x + az * e, z - ax * e) - f.heightAt(x - az * e, z + ax * e);
@@ -210,6 +212,7 @@ class BlueRing extends Cephalopod {
     if (this.distTo(sub) > 200) this.despawn();
   }
   startWalk(f) {
+    const R = this.rng.R;
     for (let k = 0; k < 8; k++) {
       const a = this.yaw + R(-1.6, 1.6), d = R(1, 4) * Math.sqrt(this.len / 0.2), x = this.pos.x + Math.sin(a) * d, z = this.pos.z + Math.cos(a) * d, depth = -f.heightAt(x, z);
       if (depth > this.sp.min + 0.3 && depth < this.sp.max - 0.5) { this.wp = { x, z }; this.state = 'creep'; this.stateT = 40; return; }
@@ -226,14 +229,31 @@ class BlueRing extends Cephalopod {
 
 // ───────────────────────────── the group ─────────────────────────────
 const SLOTS = [['nautilus', 1], ['nautilus', 0.5], ['blueringed', 1], ['blueringed', 0.7], ['blueringed', 0.45]];   // [species, share of the spawn rate]
+// Plan densities: candidate sites per km2 per 10-minute window at spawn multiplier 1, calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md); a single
+// candidate has to pass the depth window and the biome roll that the old best-of-nine took the pick of.
+const DENS = { nautilus: 5.4, blueringed: 110 };
+const _b = {};
+/** how well the sea at (x, z) suits a species' biome weights (0..1) */
+function affinity(sp, f, x, z) {
+  const b = f.biomeAt(x, z, _b); let s = 0;
+  for (const k in sp.aff) s = Math.max(s, (k === 'rock' ? f.rockAt(x, z) : b[k] || 0) * sp.aff[k]);
+  return s;
+}
+/** the old spot filters, once per planned site: water deep enough (a nautilus needs 15 m), a bottom dweller inside its depth band, and the biome affinity against the threshold (rolled on the site's stream) */
+function siteOk(sp, f, rng, x, z) {
+  const d = -f.heightAt(x, z);
+  if (d < sp.min + 1.5 || (sp.bottom && d > sp.max) || (sp.id === 'nautilus' && d < 15)) return false;
+  return affinity(sp, f, x, z) * rng.R(0.75, 1) >= sp.thresh;
+}
 class CephalopodGroup {
-  constructor() { this.id = 'cephalopods'; this.slots = []; this.fauna = null; this.field = null; this.frame = 0; }
+  constructor() { this.id = 'cephalopods'; this.slots = []; this.defs = {}; this.plan = null; this.fauna = null; this.field = null; this.frame = 0; }
   init(game) {
-    this.fauna = game.fauna; this.field = game.field; this.game = game;
+    this.fauna = game.fauna; this.field = game.field; this.game = game; const plan = this.plan = game.fauna.plan;
     const geos = { nautilus: nautilusGeometry(), blueringed: blueRingedGeometry() }, count = { nautilus: 0, blueringed: 0 };
     for (const [id, share] of SLOTS) {
       const a = id === 'nautilus' ? new Nautilus(game.scene, SP[id], geos[id], count[id]++) : new BlueRing(game.scene, SP[id], geos[id], count[id]++);
-      a.group = this; a.share = share; a.timer *= 1 / share; this.slots.push(a);
+      a.group = this; a.share = share; this.slots.push(a);
+      if (!this.defs[id]) this.defs[id] = plan.define('cephalopods.' + id, { dens: DENS[id], win: FAST, minD: 92, maxD: 150, test: (s, r, f) => siteOk(SP[id], f, r, s.x, s.z), species: () => id });   // one def per species: its slots share the sites
     }
     game.fauna.addGroup(this);
   }
@@ -242,10 +262,9 @@ class CephalopodGroup {
     this.frame++; dt = Math.min(dt, 0.1);
     for (const a of this.slots) {
       if (a.active) { a.update(dt, sub, ctx); continue; }
-      a.timer -= dt * this.rate(a, ctx);
-      if (a.timer > 0) continue;
-      const spot = findSpot(ctx.field, sub, a.sp);
-      if (spot && (a.sp.id !== 'nautilus' || -spot.g >= 15)) a.spawn(spot, sub, ctx); else a.timer = R(3, 9);
+      a.scanT -= dt; if (a.scanT > 0) continue; a.scanT = 0.5;
+      const site = this.plan.claim(this.defs[a.sp.id], sub, this.rate(a, ctx), ctx.field, ctx);
+      if (site) a.spawn(site, sub, ctx);
     }
   }
   collide(pos, vel, radius) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
@@ -256,12 +275,12 @@ class CephalopodGroup {
    * depth window (a nautilus needs 15 m of water and hangs at the sub's depth, or as near as its band allows). Returns the animal, or null.
    */
   spawnNear(id = 'blueringed', dist = 8, yawOff = 0, sub = this.game.sub) {
-    const f = this.field, sp = SP[id], head = Math.atan2(sub.fwd.x, sub.fwd.z), a0 = this.slots.find((s) => s.sp === sp);
+    const f = this.field, sp = SP[id], head = Math.atan2(sub.fwd.x, sub.fwd.z), a0 = this.slots.find((s) => s.sp === sp), site = this.plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R;
     for (const s of this.slots) if (s.sp === sp && s.active) s.despawn();
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
       if (id === 'nautilus' ? -g >= 15 : -g >= sp.min + 0.3 && -g <= sp.max) {
-        a0.spawn({ x, z, g }, sub, { field: f });
+        site.x = x; site.z = z; a0.spawn(site, sub, { field: f });
         if (id === 'nautilus') { a0.pos.y = clamp(Math.max(sub.pos.y, g + 3.5), -Math.min(sp.max, -g - 3.5), -sp.min); a0.depthT = -a0.pos.y; a0.retarget = 400; a0.place(); }
         return a0;
       }

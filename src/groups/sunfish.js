@@ -7,6 +7,8 @@ import { SUNFISH_SHEETS } from '../data/sunfish-sheets.js';
 import { sunfishGeometry } from '../models/sunfish.js';
 import { fishGeometry } from '../models/fish.js';
 import { registerModel } from '../models/registry.js';
+import { rngFor } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 
 /**
  * Ocean sunfish (Mola mola), one rare solitary animal (fauna.addGroup). It has no tail: it sculls by sweeping the tall dorsal and anal fins from side to side together
@@ -19,7 +21,9 @@ import { registerModel } from '../models/registry.js';
  * The mesh is allocated once; the animal is recycled when it falls 195 m behind the sub.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
+const SCAN = 0.5;   // seconds between two looks of an empty slot at the planned sites around the sub
+// planned sites per km2 and 10-minute window at spawn rate 1 (src/spawnplan.js), calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md)
+const DENS = 0.85;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -36,7 +40,7 @@ export const SUNFISH = [
     cruise: [0.45, 0.85], burst: 1.9, acc: 0.22, dec: 0.2, turn: 0.3, bank: 0.5, shy: 0.4, clear: 1.2,
     probes: [[0.22, -0.18], [0.05, -0.5], [-0.15, -0.5], [-0.33, -0.2]], body: [0.1, 0.235, 0.34],
     f0: 2.0, f1: 1.2, fin: 0.1, clav: 0.02, pec: 1,
-    first: [60, 150], next: [240, 480], act: { night: 0.6, dawn: 1.2, morning: 1.2, day: 1.1, evening: 1.2 } },
+    act: { night: 0.6, dawn: 1.2, morning: 1.2, day: 1.1, evening: 1.2 } },
 ];
 // the vertex colours are authored for the model preview; the sea is darker, so the animal gets a brightness gain
 const GAIN = 1.9;
@@ -76,22 +80,19 @@ function biomeOf(f, x, z) {
   _b.reef = reef; _b.bigreef = 0; _b.open = Math.max(0, 1 - reef - rock * 0.5); _b.deep = 0; _b.cave = rock * 0.3; _b.vent = 0; _b.magma = 0; _b.trench = 0;
   return _b;
 }
-/** A place for a new animal 85-140 m from the sub (never in plain sight) over seabed deep enough to swim above and clear of vents and magma; open water is preferred. */
-function findSpot(f, sub, sp, minD = 85, maxD = 140) {
-  const head = Math.atan2(sub.fwd.x, sub.fwd.z); let best = null;
-  for (let i = 0; i < 10; i++) {
-    const a = head + R(-2.4, 2.4), d = R(minD, maxD), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-    if (-g < sp.sMin) continue;
-    const b = biomeOf(f, x, z);
-    if ((b.vent || 0) > 0.2 || (b.magma || 0) > 0.2 || (b.trench || 0) > 0.2) continue;
-    const s = (0.5 + 0.5 * (b.open ?? 0.5)) * R(0.75, 1);
-    if (!best || s > best.s) best = { x, z, g, s };
-  }
-  return best;
+/**
+ * The old ring search (ten random points 85-140 m out, the best score wins) as the test of one planned site: seabed deep enough to swim above, clear of vents and magma, open water preferred
+ * (score `(0.5 + 0.5 open) * R(0.75, 1)`, accepted above 0.4: mostly a mild thinning of closed seabed). The roll comes from the site's 'sp' stream, so the plan listing and the spawn agree.
+ */
+function spotOk(seed, f, site, sp) {
+  if (-f.heightAt(site.x, site.z) < sp.sMin) return false;
+  const b = biomeOf(f, site.x, site.z);
+  if ((b.vent || 0) > 0.2 || (b.magma || 0) > 0.2 || (b.trench || 0) > 0.2) return false;
+  return (0.5 + 0.5 * (b.open ?? 0.5)) * rngFor(seed, site.sid, 'sp').R(0.75, 1) > 0.4;
 }
 /** A reef to be cleaned at: the centre of a big reef, else the most reef-like seabed spot within reach, 9-45 m deep. Returns { x, z, g } or null. */
-function findReef(f, from) {
-  let best = null;
+function findReef(f, from, rng) {
+  let best = null; const R = rng.R;
   const score = (x, z) => { const g = f.heightAt(x, z); if (-g < 9 || -g > 45) return -1; const b = biomeOf(f, x, z); return (b.reef || 0) + (b.bigreef || 0) + 0.3 * (b.cave || 0); };
   if (f.featuresNear) for (const ft of f.featuresNear(from.x, from.z, 150)) {
     if (ft.type !== 'bigreef') continue;
@@ -119,25 +120,27 @@ class Sunfish {
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.fs = 0; this.len = 2; this.ph = 0; this.phi = 0; this.active = false;
     this.state = 'cruise'; this.step = ''; this.st = 0; this.t = 0; this.cool = 0; this.idle = 0; this.wp = null; this.wpT = 0; this.dep = 12; this.dir = 1; this.curious = true; this.reef = null; this.hold = 0;
-    this.timer = R(sp.first[0], sp.first[1]);
+    this.rng = null; this.sid = ''; this.scan = 0;
     this.fc = 0; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0, roll: 0 };   // cached floor probe (see floorY)
     this.cleaners = Array.from({ length: 4 }, (_, i) => new Cleaner(scene, i));
   }
   place(wob = 0) { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw + 0.03 * wob, this.roll + 0.025 * wob); }
-  /** Put the animal at `spot` ({ x, z, g }), heading roughly towards the sub, in state `st` (cruise | bask | clean). */
-  spawn(spot, sub, field, st = null) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    this.cr = R(sp.cruise[0], sp.cruise[1]); this.dep = R(7, 28); this.dir = Math.random() < 0.5 ? 1 : -1; this.curious = Math.random() < 0.8;
+  /** Put the animal at the planned `site` ({ x, z, sid, rng }; scripted spawns pass a debug site and the seabed height `g`), heading roughly towards the sub, in state `st` (cruise | bask | clean). */
+  spawn(site, sub, field, st = null, g = field.heightAt(site.x, site.z)) {
+    const sp = this.sp, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+    this.cr = R(sp.cruise[0], sp.cruise[1]); this.dep = R(7, 28); this.dir = rng.sign(); this.curious = rng.chance(0.8);
     this.t = R(0, 50); this.cool = R(0, 20); this.idle = R(25, 80); this.wp = null; this.wpT = 0; this.fs = 0; this.reef = null; this.phi = R(0, TAU); this.ph = R(0, TAU);
-    this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = this.cr * 0.8;
-    this.pos.set(spot.x, clamp(spot.g + R(6, 14), -Math.min(sp.max, this.dep + 10), -0.6 * this.len - 1.6), spot.z);
+    this.yaw = Math.atan2(sub.pos.x - site.x, sub.pos.z - site.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = this.cr * 0.8;
+    this.pos.set(site.x, clamp(g + R(6, 14), -Math.min(sp.max, this.dep + 10), -0.6 * this.len - 1.6), site.z);
     const g0 = GAIN; this.mat.color.setRGB(g0 * R(0.92, 1.08), g0 * R(0.92, 1.05), g0 * R(0.9, 1.05));
+    for (const c of this.cleaners) c.reset(rng);
     this.state = 'cruise';
-    if (st === 'bask' || (st === null && Math.random() < 0.25)) { this.startBask(true); this.pos.y = this.surfaceY(); this.roll = ROLL * this.dir; this.v = 0.1; }
-    else if (st === 'clean' && this.startClean(field, spot)) { const r = this.reef; this.pos.set(r.x + 5, r.y, r.z); this.step = 'hold'; this.hold = 6; this.st = R(35, 75); this.pitch = 0.85; this.roll = 0.28 * this.dir; this.v = 0; }
+    if (st === 'bask' || (st === null && rng() < 0.25)) { this.startBask(true); this.pos.y = this.surfaceY(); this.roll = ROLL * this.dir; this.v = 0.1; }
+    else if (st === 'clean' && this.startClean(field, site)) { const r = this.reef; this.pos.set(r.x + 5, r.y, r.z); this.step = 'hold'; this.hold = 6; this.st = R(35, 75); this.pitch = 0.85; this.roll = 0.28 * this.dir; this.v = 0; }
     this.cF.ok = false; this.active = true; this.mesh.visible = true; this.place();
   }
-  despawn() { this.active = false; this.mesh.visible = false; for (const c of this.cleaners) c.hide(); this.timer = R(this.sp.next[0], this.sp.next[1]); }
+  despawn() { this.active = false; this.mesh.visible = false; for (const c of this.cleaners) c.hide(); }
   /** half the vertical extent of the body in its present roll, metres: upright 0.5 L (the fins), on its side much less */
   halfH() { return this.len * (0.5 * Math.abs(Math.cos(this.roll)) + 0.1 * Math.abs(Math.sin(this.roll))); }
   surfaceY() { return -(this.len * (0.5 * Math.cos(ROLL) + 0.1 * Math.sin(ROLL)) + 0.04); }
@@ -165,17 +168,17 @@ class Sunfish {
     return c.v;
   }
   // ── state changes ──
-  startBask(quiet = false) { this.state = 'bask'; this.step = 'up'; this.dir = Math.random() < 0.5 ? 1 : -1; this.st = R(50, 110); if (!quiet) this.wp = null; }
+  startBask(quiet = false) { const rng = this.rng; this.state = 'bask'; this.step = 'up'; this.dir = rng.sign(); this.st = rng.R(50, 110); if (!quiet) this.wp = null; }
   startClean(f, from) {
-    const r = findReef(f, from); if (!r) return false;
-    this.reef = { x: r.x, z: r.z, y: clamp(r.g + R(5, 8), -40, -(0.5 * this.len + 3)) }; this.state = 'clean'; this.step = 'go'; this.st = 150; this.dir = Math.random() < 0.5 ? 1 : -1; return true;
+    const rng = this.rng, R = rng.R, r = findReef(f, from, rng); if (!r) return false;
+    this.reef = { x: r.x, z: r.z, y: clamp(r.g + R(5, 8), -40, -(0.5 * this.len + 3)) }; this.state = 'clean'; this.step = 'go'; this.st = 150; this.dir = rng.sign(); return true;
   }
-  startVisit() { this.state = 'visit'; this.st = R(40, 80); this.Ro = R(6, 9) + 0.4 * this.len; this.dir = Math.random() < 0.5 ? 1 : -1; }
-  startFlee() { this.state = 'flee'; this.st = R(5, 8); this.cool = R(80, 160); }
-  toCruise(cool) { this.state = 'cruise'; this.wp = null; this.cool = cool ?? this.cool; this.idle = R(90, 220); this.dep = R(7, 28); }
+  startVisit() { const rng = this.rng, R = rng.R; this.state = 'visit'; this.st = R(40, 80); this.Ro = R(6, 9) + 0.4 * this.len; this.dir = rng.sign(); }
+  startFlee() { const R = this.rng.R; this.state = 'flee'; this.st = R(5, 8); this.cool = R(80, 160); }
+  toCruise(cool) { const R = this.rng.R; this.state = 'cruise'; this.wp = null; this.cool = cool ?? this.cool; this.idle = R(90, 220); this.dep = R(7, 28); }
   // ── per frame ──
   update(dt, sub, ctx) {
-    const f = ctx.field;
+    const f = ctx.field, rng = this.rng, R = rng.R;
     this.t += dt; this.st -= dt; this.cool -= dt; this.wpT -= dt; this.idle -= dt;
     this.scare(sub, dt);
     const ds = this.distTo(sub), calm = sub.speed < 2.6, st = this.state;
@@ -183,7 +186,7 @@ class Sunfish {
     else if (st === 'cruise') {
       if (this.curious && this.cool <= 0 && ds < 90 && calm && this.fs < 0.1) this.startVisit();
       else if (this.idle <= 0) {
-        this.idle = R(90, 220); const r = Math.random();
+        this.idle = R(90, 220); const r = rng();
         if (r < 0.3) this.startBask(); else if (r < 0.6) this.startClean(f, this.pos);
       }
     } else if (st === 'visit') { if (this.st <= 0 || (!calm && this.fs > 0.3)) this.toCruise(R(100, 200)); }
@@ -195,19 +198,20 @@ class Sunfish {
     if (ds > 195) this.despawn();
   }
   updateBask() {
+    const R = this.rng.R;
     if (this.step === 'up') { if (this.pos.y > this.surfaceY() - 0.5 && Math.abs(this.roll) > 0.9 * ROLL) { this.step = 'lie'; this.st = R(50, 110); } }
     else if (this.step === 'lie') { if (this.st <= 0) { this.step = 'down'; this.st = 12; } }
     else if (Math.abs(this.roll) < 0.25 && this.st <= 8) this.toCruise(R(60, 140));   // 'down': upright again
   }
   updateClean(dt) {
-    const r = this.reef, dc = Math.hypot(r.x - this.pos.x, r.z - this.pos.z);
+    const r = this.reef, dc = Math.hypot(r.x - this.pos.x, r.z - this.pos.z), R = this.rng.R;
     if (this.step === 'go') { if (dc < 5) { this.step = 'hold'; this.st = R(35, 75); this.hold = 0; } else if (this.st <= 0) this.toCruise(R(30, 60)); }
     else if (this.step === 'hold') { this.hold += dt; if (this.st <= 0) { this.step = 'leave'; this.st = 12; } }
     else if (this.st <= 0) this.toCruise(R(60, 140));
   }
   /** a waypoint 30-80 m from the animal over seabed deep enough; falls back to straight on */
   pickWp(f) {
-    const sp = this.sp;
+    const sp = this.sp, R = this.rng.R;
     for (let k = 0; k < 9; k++) {
       const a = k < 6 ? this.yaw + R(-1.5, 1.5) : R(0, TAU), d = R(30, 80), x = this.pos.x + Math.sin(a) * d, z = this.pos.z + Math.cos(a) * d;
       if (-f.heightAt(x, z) >= sp.sMin) { this.wp = { x, z }; this.wpT = R(40, 90); return; }
@@ -303,7 +307,11 @@ class Cleaner {
   constructor(scene, i) {
     this.i = i; this.mat = makeCreatureMaterial({ amp: 0.1, freq: 10, wave: 6 }); this.mat.color.setRGB(...(i % 2 ? [1.4, 1.1, 0.45] : [0.55, 0.9, 1.5]));
     this.mesh = new THREE.Mesh(Cleaner.geo || (Cleaner.geo = fishGeometry('wrasse')), this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
-    this.size = R(0.16, 0.26); this.mesh.scale.setScalar(this.size); this.a = 0; this.t = R(0, 50); this.side = i % 2 ? 1 : -1; this.k = [R(0.5, 0.9), R(0.4, 0.8), R(0, TAU), R(0, TAU)]; this.far = new THREE.Vector3();
+    this.size = 0.2; this.mesh.scale.setScalar(this.size); this.a = 0; this.t = 0; this.side = i % 2 ? 1 : -1; this.k = [0.7, 0.6, 0, 0]; this.far = new THREE.Vector3();
+  }
+  /** this animal's own look and pace, drawn from the sunfish's stream at its spawn */
+  reset(rng) {
+    const R = rng.R; this.size = R(0.16, 0.26); this.mesh.scale.setScalar(this.size); this.t = R(0, 50); this.k[0] = R(0.5, 0.9); this.k[1] = R(0.4, 0.8); this.k[2] = R(0, TAU); this.k[3] = R(0, TAU);
   }
   hide() { this.a = 0; this.mesh.visible = false; }
   /** local position (units of the sunfish's length) on the flank at time t */
@@ -327,10 +335,14 @@ class Cleaner {
 
 // ───────────────────────────── the group ─────────────────────────────
 class SunfishGroup {
-  constructor() { this.id = 'sunfish'; this.fish = null; this.field = null; }
+  constructor() { this.id = 'sunfish'; this.fish = null; this.field = null; this.plan = null; this.def = null; }
   init(game) {
     this.field = game.field; this.game = game;
-    this.fish = new Sunfish(game.scene, SUNFISH[0], sunfishGeometry());
+    const plan = this.plan = game.fauna.plan, sp = SUNFISH[0];
+    this.fish = new Sunfish(game.scene, sp, sunfishGeometry());
+    this.fish.scan = 0.25;
+    // the old ring of findSpot (85-140 m around the sub) with its filters applied once to each planned site
+    this.def = plan.define('sunfish.mola', { dens: DENS, win: FAST, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(plan.seed, f, site, sp), species: (site, f) => (spotOk(plan.seed, f, site, sp) ? sp.id : null) });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */
@@ -338,10 +350,10 @@ class SunfishGroup {
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); const p = this.fish;
     if (p.active) { p.update(dt, sub, ctx); return; }
-    p.timer -= dt * this.rate(ctx);
-    if (p.timer > 0) return;
-    const spot = findSpot(ctx.field, sub, p.sp);
-    if (spot) p.spawn(spot, sub, ctx.field); else p.timer = R(3, 9);
+    if ((p.scan -= dt) > 0) return;
+    p.scan = SCAN;
+    const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
+    if (site) p.spawn(site, sub, ctx.field);
   }
   collide(pos, vel, radius) { return this.fish.active ? this.fish.hit(pos, vel, radius) : 0; }
   /** The animal as the photo scorer sees it: its height incl. fins is the length that fills the frame. */
@@ -350,14 +362,14 @@ class SunfishGroup {
   /** Test / debug helper: put the sunfish `dist` metres from the sub, `yawOff` radians off its heading, optionally in state `st` ('cruise' | 'bask' | 'clean'). Returns the animal. */
   spawnNear(id = 'sunfish', dist = 12, n, yawOff = 0, sub = this.game.sub, st = 'cruise') {
     const p = this.fish, f = this.field; if (p.active) p.despawn();
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z);
-    let spot = null;
-    for (let k = 0; k < 40 && !spot; k++) {
-      const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-      if (-g >= p.sp.sMin) spot = { x, z, g };
+    const head = Math.atan2(sub.fwd.x, sub.fwd.z), site = this.plan.debugSite(), R = site.rng.R;
+    let g = null;
+    for (let k = 0; k < 40 && g === null; k++) {
+      const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, h = f.heightAt(x, z);
+      if (-h >= p.sp.sMin) { site.x = x; site.z = z; g = h; }
     }
-    if (!spot) { const x = sub.pos.x + Math.sin(head + yawOff) * dist, z = sub.pos.z + Math.cos(head + yawOff) * dist; spot = { x, z, g: Math.min(f.heightAt(x, z), sub.pos.y - 8) }; }
-    p.spawn(spot, sub, f, st);
+    if (g === null) { site.x = sub.pos.x + Math.sin(head + yawOff) * dist; site.z = sub.pos.z + Math.cos(head + yawOff) * dist; g = Math.min(f.heightAt(site.x, site.z), sub.pos.y - 8); }
+    p.spawn(site, sub, f, st, g);
     if (st === null || st === 'cruise') { p.pos.y = clamp(sub.pos.y, -50, -(0.5 * p.len + 1.4)); p.place(); }
     return p;
   }

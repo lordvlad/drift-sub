@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FAST } from '../spawnplan.js';
 import { registerSpecies, spawnMul, sizeMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { registerModel } from '../models/registry.js';
@@ -20,7 +21,7 @@ import { shared } from '../materials.js';
  * Test helper: __game.birds.spawnNear(id, dist, n, mode) puts a party `dist` metres ahead of the sub (mode: 'rest' | 'fly' | 'dive', island species get a made-up home when no island is near).
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
+// Seeded: every party draws from the stream of the plan site (or island slot) it spawned at (spawnplan.js).
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -114,19 +115,20 @@ class Flock {
     this.ST = new Uint8Array(n); this.ALIVE = new Uint8Array(n); this.TM = new Float32Array(n); this.T2 = new Float32Array(n); this.RAD = new Float32Array(n); this.ALT = new Float32Array(n); this.DIR = new Float32Array(n);
     this.PH = new Float32Array(n); this.FL = new Float32Array(n); this.FLT = new Float32Array(n); this.FOLD = new Float32Array(n); this.SZ = new Float32Array(n); this.CR = new Float32Array(n); this.HT = new Float32Array(n);
     this.BB = new Float32Array(n); this.UD = new Float32Array(n); this.UT = new Float32Array(n); this.AB = new Float32Array(n); this.HOME = new Uint8Array(n);
-    this.nAlive = 0; this.hi = 0; this.timer = R(8, 40); this.leaping = false; this.breaching = false; this.group = null;
+    this.RNG = new Array(n).fill(null); this.SID = new Array(n).fill(null);   // per bird: the stream and stable id of its party (shared by the party's members)
+    this.nAlive = 0; this.hi = 0; this.scanT = 0; this.def = null; this.leaping = false; this.breaching = false; this.group = null;
   }
   free() { for (let i = 0; i < this.cap; i++) if (!this.ALIVE[i]) return i; return -1; }
-  /** a party of n birds around (x, z); home = [x, z] orbit centre (null: free flight); mode 'rest' | 'fly' | 'dive' */
-  spawnParty(x, z, n, home, mode, sub) {
-    const sp = this.sp, col = this.mesh.instanceColor, c = new THREE.Color(), yaw0 = R(0, TAU);
+  /** a party of n birds around (x, z); home = [x, z] orbit centre (null: free flight); mode 'rest' | 'fly' | 'dive'; the party's stream and id come from `site` */
+  spawnParty(x, z, n, home, mode, sub, site) {
+    const sp = this.sp, col = this.mesh.instanceColor, c = new THREE.Color(), rng = site.rng, R = rng.R, yaw0 = R(0, TAU);
     for (let k = 0; k < n; k++) {
       const i = this.free(); if (i < 0) break;
       const j = i * 3, a = R(0, TAU), d = k === 0 ? 0 : R(1.5, 7) * (mode === 'rest' ? 1 : 2.5);
       const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, wl = sea.waterline(px, pz);
-      this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1);
+      this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1); this.RNG[i] = rng; this.SID[i] = site.sid;
       this.SZ[i] = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.CR[i] = R(sp.cruise[0], sp.cruise[1]); this.PH[i] = R(0, TAU);
-      this.RAD[i] = Math.max(R(sp.rad[0], sp.rad[1]), home && home[2] ? home[2] * 0.8 + 15 : 0); this.DIR[i] = Math.random() < 0.5 ? 1 : -1; this.HOME[i] = home ? 1 : 0;
+      this.RAD[i] = Math.max(R(sp.rad[0], sp.rad[1]), home && home[2] ? home[2] * 0.8 + 15 : 0); this.DIR[i] = rng.sign(); this.HOME[i] = home ? 1 : 0;
       this.HC[j] = home ? home[0] : 0; this.HC[j + 2] = home ? home[1] : 0; this.HC[j + 1] = 0;
       this.YAW[i] = yaw0 + R(-0.4, 0.4); this.PIT[i] = 0; this.ROL[i] = 0; this.YR[i] = 0; this.FOLD[i] = 0; this.FL[i] = 0; this.FLT[i] = 0; this.UD[i] = 0; this.UT[i] = 0; this.AB[i] = 0;
       this.ALT[i] = R(sp.alt[0], sp.alt[1]); this.HT[i] = R(4, 14);
@@ -139,18 +141,18 @@ class Flock {
     col.needsUpdate = true; this.mesh.count = this.hi;
   }
   kill(i) {
-    this.ALIVE[i] = 0; this.nAlive--; this.FOLD[i] = 0; this.FL[i] = 0; this.wing.array[i * 2] = 0; this.wing.array[i * 2 + 1] = 0;
+    this.ALIVE[i] = 0; this.nAlive--; this.RNG[i] = null; this.SID[i] = null; this.FOLD[i] = 0; this.FL[i] = 0; this.wing.array[i * 2] = 0; this.wing.array[i * 2 + 1] = 0;
     _pm.makeScale(0, 0, 0).toArray(this.mesh.instanceMatrix.array, i * 16);
     while (this.hi > 0 && !this.ALIVE[this.hi - 1]) this.hi--;
     this.mesh.count = this.hi; this.mesh.instanceMatrix.needsUpdate = true; this.wing.needsUpdate = true;
   }
-  clear() { for (let i = 0; i < this.cap; i++) if (this.ALIVE[i]) this.kill(i); this.timer = R(15, 60); this.leaping = false; }
+  clear() { for (let i = 0; i < this.cap; i++) if (this.ALIVE[i]) this.kill(i); this.leaping = false; }
   update(dt, sub, game) {
     const sp = this.sp, arr = this.mesh.instanceMatrix.array, w2 = this.wing.array; let leap = false;
     const farD = sp.far || (sp.isl ? 520 : 230);
     for (let i = 0; i < this.hi; i++) {
       if (!this.ALIVE[i]) continue;
-      const j = i * 3; let st = this.ST[i], x = this.P[j], y = this.P[j + 1], z = this.P[j + 2], yaw = this.YAW[i], v = this.SP[i], yr = 0, pit = this.PIT[i], rol = 0, L = this.SZ[i];
+      const j = i * 3, rng = this.RNG[i], R = rng.R; let st = this.ST[i], x = this.P[j], y = this.P[j + 1], z = this.P[j + 2], yaw = this.YAW[i], v = this.SP[i], yr = 0, pit = this.PIT[i], rol = 0, L = this.SZ[i];
       const wl = sea.waveSlope(x, z, _g), dS = Math.hypot(x - sub.pos.x, z - sub.pos.z);
       this.TM[i] -= dt;
       if (st === REST) {
@@ -180,10 +182,10 @@ class Flock {
         y += vy * dt; pit += (clamp(Math.atan2(vy, v), -0.5, 0.5) - pit) * (1 - Math.exp(-dt * 3));
         x += Math.sin(yaw) * v * dt; z += Math.cos(yaw) * v * dt;
         // wing beats in bursts: a flap spell, then a glide (soaring birds almost never flap)
-        this.T2[i] -= dt; if (this.T2[i] <= 0) { const flapping = Math.random() < sp.flap; this.FLT[i] = flapping ? 1 : 0; this.T2[i] = flapping ? R(1.5, 4) : R(2, 6); }
-        if (sp.hunt && this.TM[i] > 0 && (this.HT[i] -= dt) <= 0 && Math.random() < sp.hunt) { st = DIVE; this.ALT[i] = Math.max(y - wl, 10); }
+        this.T2[i] -= dt; if (this.T2[i] <= 0) { const flapping = rng() < sp.flap; this.FLT[i] = flapping ? 1 : 0; this.T2[i] = flapping ? R(1.5, 4) : R(2, 6); }
+        if (sp.hunt && this.TM[i] > 0 && (this.HT[i] -= dt) <= 0 && rng() < sp.hunt) { st = DIVE; this.ALT[i] = Math.max(y - wl, 10); }
         else if (this.TM[i] <= 0) {
-          if (Math.random() < sp.rest && this.canLand(game, x, z)) { st = LAND; this.T2[i] = 0; } else this.TM[i] = R(20, 60);
+          if (rng() < sp.rest && this.canLand(game, x, z)) { st = LAND; this.T2[i] = 0; } else this.TM[i] = R(20, 60);
         }
       } else if (st === LAND) {
         this.T2[i] += dt; v += (3 - v) * (1 - Math.exp(-dt * 0.9)); this.FLT[i] = 0.7;
@@ -236,11 +238,24 @@ class Flock {
 // ───────────────────────────── the group ─────────────────────────────
 const splash = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
 
+/** island parties a flock can have per island and 10-minute window (each is admitted by the spawn multiplier on its own roll) */
+const ISLAND_SLOTS = 4;
+/** candidate parties per km2 per window at multiplier 1 for the species that need no island, calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md) */
+const DENS = { browngull: 0.61, laughinggull: 0.65, booby: 0.6, albatross: 0.83 };
+/** share of the island slots admitted at multiplier 1 (`k` of the island-bound definitions, calibrated like DENS) */
+const ISLAND_K = { pelican: 0.0605, frigatebird: 0.139, puffin: 0.252 };
+const water = (site, rng, field) => field.heightAt(site.x, site.z) < -2.5;
+
 class BirdGroup {
-  constructor() { this.id = 'birds'; this.flocks = []; this.game = null; this.by = {}; this.t = 0; }
+  constructor() { this.id = 'birds'; this.flocks = []; this.game = null; this.by = {}; this.t = 0; this.isles = []; this.islT = 0; }
   init(game) {
     this.game = game; this.fauna = game.fauna;
-    for (const sp of BIRDS) { const f = new Flock(game.scene, sp); f.group = this; this.flocks.push(f); this.by[sp.id] = f; }
+    const plan = game.fauna.plan; let k = 0;
+    for (const sp of BIRDS) {
+      const f = new Flock(game.scene, sp); f.group = this; this.flocks.push(f); this.by[sp.id] = f; f.scanT = 0.13 * k++;
+      // island-bound species: one site per island, slot and window (plan.entity); the others: cell sites on the old 70-190 m ring (the old island rule for gulls lives in spawnSite)
+      f.def = plan.define(`birds.${sp.id}`, { dens: sp.isl ? 0 : DENS[sp.id], win: sp.isl ? undefined : FAST, k: sp.isl ? ISLAND_K[sp.id] : 1, cap: 3, minD: 70, maxD: 190, test: sp.isl ? null : water, species: () => sp.id });
+    }
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier of a species: time of day, species weight, the sub's profile, the user settings */
@@ -251,38 +266,53 @@ class BirdGroup {
       for (const f of this.flocks) if (f.nAlive) f.clear();
       return;
     }
-    const shallow = sub.pos.y > -14;
+    const shallow = sub.pos.y > -14, plan = this.fauna.plan;
+    if (shallow && (this.islT -= dt) <= 0) { this.islT = 1; this.isles = ctx.field.featuresNear ? ctx.field.featuresNear(sub.pos.x, sub.pos.z, 420) : this.isles; }   // one island query a second for the three island species
     for (const f of this.flocks) {
       if (f.nAlive) f.update(dt, sub, this.game);
       if (!shallow || f.nAlive >= f.sp.count[1]) continue;   // new parties only while the sub is near the surface, one party at a time (per species)
-      f.timer -= dt * this.rate(f, ctx);
-      if (f.timer > 0) continue;
-      f.timer = R(150, 380);
-      this.spawnAround(f, sub, ctx.field, ctx.phase);
+      if ((f.scanT -= dt) > 0) continue;
+      f.scanT = 0.5;
+      const rate = this.rate(f, ctx);
+      if (!(rate > 0)) continue;
+      if (f.sp.isl) this.claimIsland(f, sub, ctx.field, rate);
+      else { const site = plan.claim(f.def, sub, rate, ctx.field, ctx); if (site) this.spawnSite(f, site, sub, ctx.field); }
     }
   }
-  /** a party 70-200 m from the sub (not in plain sight), near an island for the island birds; false if no site was found */
-  spawnAround(f, sub, field, phase, dist = null, count = null, mode = null) {
-    const sp = f.sp, types = sp.isl || sp.pref, head = Math.atan2(sub.fwd.x, sub.fwd.z);
-    let home = null, x = 0, z = 0;
-    const isl = types ? islandsNear(field, sub.pos.x, sub.pos.z, types, 420) : [];
-    if (isl.length) {
-      const it = isl[Math.floor(Math.random() * isl.length)]; let ok = false;
+  /** the first island of the species' types near the sub (<= 420 m) with a fresh, admitted slot gets a party */
+  claimIsland(f, sub, field, rate) {
+    const plan = this.fauna.plan, types = f.sp.isl, L = this.isles;
+    for (let i = 0; i < L.length; i++) {
+      const it = L[i]; if (!types.includes(it.type)) continue;
+      for (let k = 0; k < ISLAND_SLOTS; k++) {
+        const s = plan.entity(f.def, (it.id ?? 0) | 0, k);
+        if (!plan.admit(s, rate)) continue;
+        plan.use(s); plan.rngOf(s);
+        this.spawnSite(f, s, sub, field, it);
+        return;
+      }
+    }
+  }
+  /**
+   * A party for `site` (a plan site, an island slot or a debug site): around island `it` for the island birds; gulls (`pref`) circle a cay within 250 m of the site when one is there and the party stays inside
+   * the bird's despawn distance; the rest take the site itself. False when the island has no open water around it. All choices are drawn from site.rng.
+   */
+  spawnSite(f, site, sub, field, it = null, count = null, mode = null) {
+    const sp = f.sp, rng = site.rng, R = rng.R, farD = sp.far || (sp.isl ? 520 : 230);
+    let home = null, x = site.x, z = site.z;
+    if (!it && sp.pref) {
+      const l = islandsNear(field, x, z, sp.pref, 250);
+      if (l.length) { const c = rng.pick(l); if (Math.hypot(c.x - sub.pos.x, c.z - sub.pos.z) < farD - 15) it = c; }
+    }
+    if (it) {
+      let ok = false;
       home = [it.x, it.z, it.r || 0];
       for (let k = 0; k < 10 && !ok; k++) { const a = R(0, TAU), d = (it.r || 0) * (0.6 + 0.12 * k) + R(5, 25); x = it.x + Math.cos(a) * d; z = it.z + Math.sin(a) * d; ok = field.heightAt(x, z) < -2.5; }
       if (!ok) return false;
-    } else if (sp.isl) return false;   // island-bound and no island near: the species does not appear
-    if (!home) {
-      for (let k = 0; k < 8; k++) {
-        const a = head + R(-2.4, 2.4), d = dist ?? R(70, 190);
-        x = sub.pos.x + Math.sin(a) * d; z = sub.pos.z + Math.cos(a) * d;
-        if (field.heightAt(x, z) < -2.5) break;
-        if (k === 7) return false;
-      }
-      if (!sp.wave) home = [x + R(-30, 30), z + R(-30, 30)];
-    }
-    const n = count ?? Math.floor(R(sp.count[0], sp.count[1] + 1));
-    f.spawnParty(x, z, n, home, mode || (Math.random() < sp.rest ? 'rest' : 'fly'), sub);
+    } else if (sp.isl) return false;   // island-bound and no island: the species does not appear
+    else if (!sp.wave) home = [x + R(-30, 30), z + R(-30, 30)];
+    const n = count ?? rng.int(sp.count[0], sp.count[1]);
+    f.spawnParty(x, z, n, home, mode || (rng() < sp.rest ? 'rest' : 'fly'), sub, site);
     return true;
   }
   sightings(emit) { for (const f of this.flocks) if (f.nAlive) f.sights(emit, this.game.active); }
@@ -291,11 +321,12 @@ class BirdGroup {
   get leaping() { return this.flocks.some((f) => f.leaping); }
   /**
    * Test helper (window.__game.birds.spawnNear): a party of `n` of species `id` `dist` metres ahead of the sub (+- `yawOff` radians), mode 'rest' | 'fly' | 'dive' (default: by species).
-   * An island species gets a made-up home point when no island is near. Returns the flock.
+   * An island species gets a made-up home point when no island is near. Returns the flock. Uses a debug site: the plan's own sites are not touched.
    */
   spawnNear(id = 'laughinggull', dist = 40, n = 3, mode = null, yawOff = 0, sub = this.game.active) {
     const f = this.by[id], head = Math.atan2(sub.fwd.x, sub.fwd.z) + yawOff, x = sub.pos.x + Math.sin(head) * dist, z = sub.pos.z + Math.cos(head) * dist;
-    f.spawnParty(x, z, n, f.sp.wave ? null : [x + R(-20, 20), z + R(-20, 20)], mode || (f.sp.rest > 0.5 ? 'rest' : 'fly'), sub);
+    const site = this.fauna.plan.debugSite(x, z), R = site.rng.R;
+    f.spawnParty(x, z, n, f.sp.wave ? null : [x + R(-20, 20), z + R(-20, 20)], mode || (f.sp.rest > 0.5 ? 'rest' : 'fly'), sub, site);
     return f;
   }
 }

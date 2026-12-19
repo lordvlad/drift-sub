@@ -16,13 +16,13 @@ function splash(x, y, z, power, dir, vy) { _ev.x = x; _ev.y = y; _ev.z = z; _ev.
 
 export class Breach {
   constructor() { this.phase = 0; this.out = false; this.x = this.y = this.z = 0; this.pitch = this.roll = 0; this.yaw = 0; this.sy = 0; }
-  /** begin at (x, y, z) heading `yaw`; len = body length (m); depth = metres below the local waterline; vh0 = current horizontal speed; gk = gravity scale (default 0.55) */
-  start(x, y, z, yaw, len, depth, vh0 = 3, gk = 0.4, power = 1) {
+  /** begin at (x, y, z) heading `yaw`; len = body length (m); depth = metres below the local waterline; vh0 = current horizontal speed; gk = gravity scale (default 0.4); `rng`: the animal's own seeded stream (src/rng.js), it picks the apex, the roll side and the landing angle */
+  start(rng, x, y, z, yaw, len, depth, vh0 = 3, gk = 0.4, power = 1) {
     this.x = x; this.z = z; this.yaw = yaw; this.len = len; this.D = depth; this.vh0 = vh0; this.power = power;
-    this.g = G * gk; this.hc = len * (0.085 + Math.random() * 0.03);   // apex of the centre above the waterline
+    this.g = G * gk; this.hc = len * (0.085 + rng() * 0.03);   // apex of the centre above the waterline
     this.vy0 = Math.sqrt(2 * this.g * this.hc); this.Tr = 2 * depth / this.vy0;
     this.y0 = y; this.t = 0; this.vh = vh0; this.vy = 0; this.phase = 1; this.out = false; this.pitch = 0; this.roll = 0;
-    this.side = Math.random() < 0.5 ? 1 : -1; this.rollTo = this.side * (1.5 + Math.random() * 0.8); this.land = (40 + Math.random() * 15) * D2R;
+    this.side = rng() < 0.5 ? 1 : -1; this.rollTo = this.side * (1.5 + rng() * 0.8); this.land = (40 + rng() * 15) * D2R;
     this.Tf = 2 * this.vy0 / this.g; this.phi0 = 0; this.y = y; this.sinkT = 0;
   }
   /** advance by dt; returns true while the script runs, false once finished (phase 0) */

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { registerSetting } from './settings.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 /**
@@ -78,13 +77,13 @@ export function registerSpeciesSettings() {
   }
 }
 
-/** Weighted pick among species whose shallowest depth is reachable (seabed deep enough). Switched-off species are dropped while another candidate is left. */
-export function pick(list, maxAvail, filter, wmul) {
+/** Weighted pick among species whose shallowest depth is reachable (seabed deep enough). Switched-off species are dropped while another candidate is left. `rng`: a seeded stream (src/rng.js). */
+export function pick(list, maxAvail, filter, wmul, rng) {
   let c = list.filter((s) => (!filter || filter(s)) && s.min <= maxAvail);
   if (!c.length) c = list.filter((s) => !filter || filter(s)).sort((a, b) => a.min - b.min).slice(0, 1);
   else if (offN && c.length > 1) { const d = c.filter((s) => speciesMul(s) > 0); if (d.length) c = d; }
   const w = (s) => s.weight * (wmul ? wmul(s) : 1) * speciesMul(s);
-  let t = c.reduce((a, s) => a + w(s), 0), r = Math.random() * t;
+  let t = c.reduce((a, s) => a + w(s), 0), r = rng() * t;
   for (const s of c) { r -= w(s); if (r <= 0) return s; }
   return c[c.length - 1];
 }
@@ -95,10 +94,10 @@ export function bandY(sp, y, ground, margin = 1.5) {
 }
 
 const _w = new THREE.Color(1, 1, 1);
-/** Random body tint for sharks / whales: a hue near the species' own, occasionally an off-palette individual. */
-export function bodyTint(sp, out = new THREE.Color(), exoticChance = 0.12) {
-  const exotic = Math.random() < exoticChance;
-  const h = exotic ? Math.random() : (sp.hue + R(-sp.hueJ, sp.hueJ) + 1) % 1;
+/** Random body tint for sharks / whales: a hue near the species' own, occasionally an off-palette individual. `rng`: the animal's stream. */
+export function bodyTint(sp, out, exoticChance, rng) {
+  const R = rng.R, exotic = rng() < exoticChance;
+  const h = exotic ? rng() : (sp.hue + R(-sp.hueJ, sp.hueJ) + 1) % 1;
   const s = exotic ? R(0.35, 0.6) : R(sp.sat[0], sp.sat[1]);
   out.setHSL(h, 1, 0.5).lerp(_w, 1 - s).multiplyScalar(R(sp.val[0], sp.val[1]));
   return out;

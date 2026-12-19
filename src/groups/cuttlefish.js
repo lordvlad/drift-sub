@@ -7,6 +7,8 @@ import { CUTTLEFISH_SHEETS } from '../data/cuttlefish-sheets.js';
 import { cuttlefishGeometry } from '../models/cuttlefish.js';
 import { registerModel } from '../models/registry.js';
 import { seabedTone, Ink } from '../seabed-ink.js';
+import { rngFor } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 
 /**
  * Common cuttlefish (Sepia officinalis), a fauna group (fauna.addGroup) with two parties of one or two animals; every animal has its own mesh and its own skin material.
@@ -19,7 +21,6 @@ import { seabedTone, Ink } from '../seabed-ink.js';
  * Mantle length 0.25-0.45 m; the model (total length 1, mantle 0.72) is scaled by len / 0.72.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -30,7 +31,7 @@ const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 // ───────────────────────────── species ─────────────────────────────
 export const CUTTLEFISH = [
   { id: 'cuttlefish', name: 'Common cuttlefish', cls: 'cuttlefish', min: 3, max: 40, value: 90, weight: 3, len: [0.25, 0.45], party: [1, 2], sens: 0.4,
-    first: [8, 30], next: [35, 100], act: { night: 1.2, dawn: 1.3, morning: 1, day: 0.9, evening: 1.3 } },
+    act: { night: 1.2, dawn: 1.3, morning: 1, day: 0.9, evening: 1.3 } },
 ];
 const SP = CUTTLEFISH[0];
 const GAIN = 1.45;   // the vertex colours are authored for the model preview; the sea is darker
@@ -115,21 +116,21 @@ class Cuttle {
   constructor(scene, geo) {
     this.mat = skinMaterial(); this.mesh = new THREE.Mesh(geo, this.mat);
     this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
-    this.pos = new THREE.Vector3(); this.active = false; this.len = 0.35; this.size = this.len / MANTLE;
+    this.pos = new THREE.Vector3(); this.active = false; this.len = 0.35; this.size = this.len / MANTLE; this.rng = null;
     this.force = null;   // test helper: { cam?, zeb?, start? } pins skin values
     this.bgTarget = new THREE.Color();
     this.fc = 0; this.cG = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cW = { ok: false, f: 0, x: 0, z: 0, hdg: 0, bad: false };   // cached seabed probes (groundY, heading window check)
   }
-  /** (re)start as a fresh animal at (x, z) */
-  reset(x, z, g, yaw) {
-    const u = this.mat.userData.u;
+  /** (re)start as a fresh animal at (x, z), drawing from its own stream `rng` (a fork of the party's site) */
+  reset(x, z, g, yaw, rng) {
+    const u = this.mat.userData.u, R = (this.rng = rng).R;
     this.len = R(SP.len[0], SP.len[1]); this.size = this.len / MANTLE; this.mesh.scale.setScalar(this.size);
     this.pos.set(x, g + R(0.6, 1.6), z); this.yaw = yaw; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.jv = 0;
     this.state = 'hover'; this.st = R(12, 40); this.t = R(0, 100); this.phi = R(0, TAU); this.alt = R(0.7, 1.6);
     this.hdg = yaw; this.hdgT = R(6, 16); this.fs = 0; this.faceCool = R(0, 20); this.inkCool = 0; this.jetT = 0; this.pulse2 = false;
     this.cam = 0.6; this.zeb = 0; this.zebT = R(10, 40); this.zebDur = 0; this.zebAmt = 0.8; this.zebSpd = 3; this.zph = R(0, TAU); this.start = 0;
     this.arm = 0; this.spread = 0; this.armPh = R(0, TAU); this.finPh = R(0, TAU); this.finDir = 1; this.br = 0; this.tone = 0; this.wp = null; this.safe = { x, z };
-    this.cG.ok = this.cW.ok = false; this.force = null; this.off = [R(0.8, 1.6) * (Math.random() < 0.5 ? -1 : 1), -R(0.5, 1.4)];
+    this.cG.ok = this.cW.ok = false; this.force = null; this.off = [R(0.8, 1.6) * rng.sign(), -R(0.5, 1.4)];
     u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60));
     this.mat.color.setRGB(GAIN * R(0.92, 1.08), GAIN * R(0.92, 1.05), GAIN * R(0.88, 1.05));
     this.pushUniforms(0);
@@ -153,7 +154,7 @@ class Cuttle {
   }
   inWindow(f, x, z) { const d = -f.heightAt(x, z); return d >= SP.min + 0.5 && d <= SP.max; }
   startJet(sub, group) {
-    this.state = 'jet'; this.jetT = 0; this.st = R(2.4, 3.0); this.jv = R(3.3, 3.9); this.pulse2 = false; this.fs *= 0.4; this.zebT = R(10, 30); this.zebDur = 0;
+    const R = this.rng.R; this.state = 'jet'; this.jetT = 0; this.st = R(2.4, 3.0); this.jv = R(3.3, 3.9); this.pulse2 = false; this.fs *= 0.4; this.zebT = R(10, 30); this.zebDur = 0;
     if (this.inkCool <= 0) {
       const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
       group.ink.emit(this.pos.x + ax * 0.2 * this.size, this.pos.y - 0.02, this.pos.z + az * 0.2 * this.size, 0.3 + 0.9 * this.size, 8);
@@ -162,6 +163,7 @@ class Cuttle {
   }
   /** one step of behaviour; `lead` is the first animal of the party (this animal itself if it leads) */
   update(dt, sub, f, lead, group) {
+    const rng = this.rng, R = rng.R;
     this.fc++; this.t += dt; this.st -= dt; this.hdgT -= dt; this.zebT -= dt; this.faceCool -= dt; this.inkCool -= dt;
     const e1 = (k) => 1 - Math.exp(-dt * k);
     const fr = alarm(sub, this.pos.x, this.pos.y, this.pos.z, SP.sens);
@@ -175,7 +177,7 @@ class Cuttle {
     else if (this.state === 'face' && (this.st <= 0 || dist3 > 24 || sub.speed > 3.4 || this.fs > 0.3)) { this.state = 'hover'; this.st = R(15, 40); this.faceCool = R(35, 80); }
     else if (this.state === 'swim' && (this.st <= 0 || !this.wp || Math.hypot(this.wp.x - this.pos.x, this.wp.z - this.pos.z) < 1.5)) { this.state = 'hover'; this.st = R(18, 45); this.wp = null; }
     else if (this.state === 'hover' && this.st <= 0) {
-      if (lead === this && Math.random() < 0.6 && this.pickWp(f)) { this.state = 'swim'; this.st = 45; } else this.st = R(10, 25);   // only a leader sets out; its partner keeps station beside it
+      if (lead === this && rng() < 0.6 && this.pickWp(f)) { this.state = 'swim'; this.st = 45; } else this.st = R(10, 25);   // only a leader sets out; its partner keeps station beside it
     }
     if (Math.floor(this.t * 0.5) !== Math.floor((this.t - dt) * 0.5) && this.inWindow(f, this.pos.x, this.pos.z)) this.safe = { x: this.pos.x, z: this.pos.z };
     // ---- what it wants: heading, signed speed (negative = tail first), agility ----
@@ -225,6 +227,7 @@ class Cuttle {
   }
   /** choose a trip target 8-25 m away on seabed inside the depth window */
   pickWp(f) {
+    const R = this.rng.R;
     for (let k = 0; k < 8; k++) {
       const a = k < 5 ? this.yaw + R(-1.2, 1.2) : R(0, TAU), d = R(6, 16), x = this.pos.x + Math.sin(a) * d, z = this.pos.z + Math.cos(a) * d;
       if (this.inWindow(f, x, z) && this.inWindow(f, (x + this.pos.x) / 2, (z + this.pos.z) / 2)) { this.wp = { x, z }; return true; }
@@ -232,7 +235,7 @@ class Cuttle {
     return false;
   }
   skin(dt, st, ds, g, f) {
-    const e1 = (k) => 1 - Math.exp(-dt * k), u = this.mat.userData.u, still = Math.abs(this.v) < 0.25, jet = st === 'jet', face = st === 'face', F = this.force;
+    const e1 = (k) => 1 - Math.exp(-dt * k), u = this.mat.userData.u, still = Math.abs(this.v) < 0.25, jet = st === 'jet', face = st === 'face', F = this.force, R = this.rng.R;
     // zebra bands: a random display now and then, always while facing a calm sub
     if (this.zebDur > 0) { this.zebDur -= dt; if (this.zebDur <= 0) this.zebAmt = 0; }
     else if (this.zebT <= 0 && !jet) { this.zebDur = R(5, 11); this.zebAmt = R(0.5, 1); this.zebSpd = R(2, 4.5); this.zebT = this.zebDur + R(14, 45); }
@@ -286,20 +289,22 @@ const CHAIN = [[0.0, 0.12], [-0.2, 0.11], [0.24, 0.07], [0.4, 0.03]];   // [z, r
 class Party {
   constructor(group, scene, geo) {
     this.group = group; this.members = [new Cuttle(scene, geo), new Cuttle(scene, geo)];
-    this.n = 0; this.active = false; this.timer = R(SP.first[0], SP.first[1]);
+    this.n = 0; this.active = false; this.rng = null; this.sid = ''; this.scan = 0;
   }
   get live() { return this.members.slice(0, this.n); }
-  spawn(spot, sub, n) {
-    this.n = n;
+  /** the party of a planned site (`site.rng`, `site.sid`; scripted spawns pass a debug site); every animal gets a stream of its own forked from the site; n: 1 or 2 (default: rolled from the site) */
+  spawn(site, sub, n = null) {
+    const rng = this.rng = site.rng, R = rng.R, seed = this.group.fauna.plan.seed; this.sid = site.sid;
+    this.n = n ?? (rng() < 0.35 ? 2 : 1);
     const yaw = R(0, TAU);
     this.members.forEach((m, i) => {
-      if (i >= n) { if (m.active) m.deactivate(); return; }
-      const a = R(0, TAU), d = i ? R(1.2, 2.4) : 0, x = spot.x + Math.sin(a) * d, z = spot.z + Math.cos(a) * d;
-      m.reset(x, z, this.group.field.heightAt(x, z), yaw + R(-0.3, 0.3)); m.activate();
+      if (i >= this.n) { if (m.active) m.deactivate(); return; }
+      const a = R(0, TAU), d = i ? R(1.2, 2.4) : 0, x = site.x + Math.sin(a) * d, z = site.z + Math.cos(a) * d;
+      m.reset(x, z, this.group.field.heightAt(x, z), yaw + R(-0.3, 0.3), rngFor(seed, site.sid, 'm', i)); m.activate();
     });
     this.active = true;
   }
-  despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); this.timer = R(SP.next[0], SP.next[1]); }
+  despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); }
   update(dt, sub, ctx) {
     const lead = this.members[0]; let gone = false;
     for (const m of this.live) if (!m.update(dt, sub, ctx.field, lead, this.group)) gone = true;
@@ -324,26 +329,26 @@ function suitability(f, x, z) {
   const meadow = f.meadowAt ? f.meadowAt(x, z) : 0;
   return 0.5 + 0.5 * Math.max(meadow, (b.reef || 0) * 0.7, f.rockAt(x, z) * 0.4);
 }
-/** a place 85-140 m from the sub (never in plain sight) with seabed inside the depth window */
-function findSpot(f, sub, minD = 85, maxD = 140) {
-  const head = Math.atan2(sub.fwd.x, sub.fwd.z); let best = null;
-  for (let i = 0; i < 10; i++) {
-    const a = head + R(-2.4, 2.4), d = R(minD, maxD), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-    if (-g < SP.min || -g > SP.max) continue;
-    const s = suitability(f, x, z) * R(0.75, 1);
-    if (s > 0.2 && (!best || s > best.s)) best = { x, z, g, s };
-  }
-  return best;
+// planned sites (party sites) per km2 and 10-minute window at multiplier 1 on suitable seabed, calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md);
+// seabed outside the depth window or without suitability never spawns
+const DENS = 43;
+/** the old spot filters (depth window, suitability x R(0.75, 1) > 0.2), applied once to the planned site */
+function spotOk(f, site, rng) {
+  const g = f.heightAt(site.x, site.z);
+  if (-g < SP.min || -g > SP.max) return false;
+  return suitability(f, site.x, site.z) * rng.R(0.75, 1) > 0.2;
 }
 
 // ───────────────────────────── the group ─────────────────────────────
 class CuttlefishGroup {
-  constructor() { this.id = 'cuttlefish'; this.parties = []; this.fauna = null; this.field = null; this.ink = null; }
+  constructor() { this.id = 'cuttlefish'; this.parties = []; this.fauna = null; this.field = null; this.ink = null; this.def = null; }
   init(game) {
-    this.fauna = game.fauna; this.field = game.field; this.game = game;
+    this.fauna = game.fauna; this.field = game.field; this.game = game; const plan = game.fauna.plan;
     const geo = cuttlefishGeometry();
     this.ink = new Ink(game.scene);
-    for (let i = 0; i < 2; i++) { const p = new Party(this, game.scene, geo); if (i) p.timer += R(30, 80); this.parties.push(p); }
+    for (let i = 0; i < 2; i++) { const p = new Party(this, game.scene, geo); p.scan = 0.2 + 0.25 * i; this.parties.push(p); }
+    // both parties draw from the same ring (the old 85-140 m); the planned sites replace the old random spots
+    this.def = plan.define('cuttlefish.party', { dens: DENS, win: FAST, cap: 3, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, rng), species: (site, f) => (spotOk(f, site, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null) });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */
@@ -352,10 +357,10 @@ class CuttlefishGroup {
     dt = Math.min(dt, 0.1);
     for (const p of this.parties) {
       if (p.active) { p.update(dt, sub, ctx); continue; }
-      p.timer -= dt * this.rate(ctx);
-      if (p.timer > 0) continue;
-      const spot = findSpot(ctx.field, sub);
-      if (spot) p.spawn(spot, sub, Math.random() < 0.35 ? 2 : 1); else p.timer = R(3, 9);
+      if ((p.scan -= dt) > 0) continue;
+      p.scan = 0.5;
+      const site = this.fauna.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
+      if (site) p.spawn(site, sub);
     }
     this.ink.update(dt);
   }
@@ -372,10 +377,10 @@ class CuttlefishGroup {
    */
   spawnNear(id = 'cuttlefish', dist = 8, n = 1, yawOff = 0, sub = this.game.sub) {
     const f = this.field, p = this.parties[0]; if (p.active) p.despawn();
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z);
+    const head = Math.atan2(sub.fwd.x, sub.fwd.z), site = this.fauna.plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R;
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-      if (-g >= SP.min && -g <= SP.max) { p.spawn({ x, z, g }, sub, n); return p; }
+      if (-g >= SP.min && -g <= SP.max) { site.x = x; site.z = z; p.spawn(site, sub, n); return p; }
     }
     return null;
   }

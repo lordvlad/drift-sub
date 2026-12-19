@@ -10,6 +10,8 @@ import { registerModel } from '../models/registry.js';
 import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { hash2 } from '../noise.js';
+import { rngFor } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import './birds.js';   // the page of this species comes after the seabirds' (page numbers of the older species never move)
 
@@ -28,7 +30,6 @@ import './birds.js';   // the page of this species comes after the seabirds' (pa
  * Test helper: __game.turtles.spawnNear(kind, dist, yawOff, sub, stage): kind 'swim' (default) or 'nest' (the nearest island with a beach, `stage` 'in' | 'up' | 'dig' | 'lay' | 'cover' | 'turn' | 'down' | 'out').
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const TAU = Math.PI * 2;
 const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
@@ -84,21 +85,22 @@ function pathAt(pd, path, s, o = _pp) {
 }
 
 // ───────────────────────────── one turtle ─────────────────────────────
-let SID = 0;
+let STAG = 0;   // probe stagger (spreads the seabed probes over 3 frames)
 class Turtle {
   constructor(scene, geo, group) {
     this.group = group; this.sp = SP; this.mat = makeCreatureMaterial({ mode: 'flap', amp: 0.12, freq: 3, wave: 2 }); this.u = this.mat.userData.u;
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fs = 0; this.fear = 0; this.len = 1; this.t = 0; this.active = false;
     this.breaching = false; this.leaping = false;   // shared tracking flags read by photo.js: a turtle never breaches or leaps
-    this.mode = 'swim'; this.key = -1; this.sid = SID++ % 3; this.v = undefined; this.pd = null; this.spot = null; this.gA = -20; this.gF = 0;
+    this.mode = 'swim'; this.key = -1; this.stag = STAG++ % 3; this.sid = null; this.rng = null; this.v = undefined; this.pd = null; this.spot = null; this.gA = -20; this.gF = 0;
     this.phase = IN; this.tp = 0; this.tdur = 0; this.s = 0; this.sv = 0; this.stroke = 0; this.rise = 0; this.popped = false; this.tOut = 0; this.abort = false; this.hurry = false; this.ashore = false; this.nesting = false;
     this.chk = 0; this.rP = 0; this.rR = 0; this.leaving = false; this.leaveT = 0; this.cruise = 0.7; this.alt = 2; this.air = 60; this.breath = 0;
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
   common(L) {
+    const R = this.rng.R;
     this.len = L; this.mesh.scale.setScalar(L); this.mat.color.setScalar(GAIN * R(0.93, 1.07));
-    this.t = Math.random() * 50; this.fs = this.fear = 0; this.v = undefined; this.yawRate = 0; this.roll = 0; this.pitch = 0;
+    this.t = R(0, 50); this.fs = this.fear = 0; this.v = undefined; this.yawRate = 0; this.roll = 0; this.pitch = 0;
     this.active = true; this.gOk = false; this.abort = false; this.hurry = false; this.ashore = false; this.nesting = false; this.chk = 0.6;
   }
   scare(sub, dt, sens) {
@@ -112,7 +114,8 @@ class Turtle {
   }
 
   // ─── swimmer ───
-  spawnSwim(x, z, g, sub) {
+  spawnSwim(x, z, g, sub, site) {
+    this.rng = site.rng; this.sid = site.sid; const R = this.rng.R;
     this.common(R(SP.len[0], SP.len[1]) * sizeMul(SP)); this.mode = 'swim'; this.leaving = false;
     this.cruise = R(TUNE.swim[0], TUNE.swim[1]); this.alt = R(1.5, 4.5); this.air = R(40, 100); this.breath = 0;
     const wl = sea.waterline(x, z), top = wl - 0.6 - this.len * 0.35;
@@ -121,19 +124,19 @@ class Turtle {
   }
   /** a nester that has swum out becomes an ordinary swimmer (carrying on along its heading) */
   becomeSwimmer() {
-    this.group.cool.set(this.key, this.group.clock + R(500, 900));
+    const R = this.rng.R; this.group.cool.set(this.key, this.group.clock + R(500, 900));
     this.mode = 'swim'; this.key = -1; this.leaving = true; this.ashore = this.nesting = false; this.spot = null; this.pd = null; this.v = undefined;
     this.cruise = R(TUNE.swim[0], TUNE.swim[1]); this.alt = R(1.5, 4.5); this.air = R(60, 130); this.breath = 0; this.gOk = false; this.leaveT = 25;
   }
   updateSwim(dt, sub, ctx, f) {
-    this.t += dt; const t = this.t, L = this.len, u = this.u;
+    this.t += dt; const t = this.t, L = this.len, u = this.u, R = this.rng.R;
     const away = this.scare(sub, dt, 0.7);
     if (this.leaving) { this.leaveT -= dt; if (this.leaveT <= 0) this.leaving = false; }
     if (this.breath > 0) this.breath -= dt; else { this.air -= dt; if (this.air <= 0) { this.breath = Math.max(0, sea.waterline(this.pos.x, this.pos.z) - AWASH * L - this.pos.y) / 0.4 + R(14, 20); this.air = R(60, 130); } }   // the rise takes as long as the depth needs
     const up = this.breath > 6;   // rising for the first part of a breath, hanging at the top, then drifting down again
     let want = this.yaw + (0.14 * Math.sin(t * 0.11) + 0.1 * Math.sin(t * 0.27 + 2)) * 3;
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), px = this.pos.x, pz = this.pos.z;
-    if (!this.gOk || (this.group.frame + this.sid) % 3 === 0) {   // seabed under and ahead (cached for 3 frames)
+    if (!this.gOk || (this.group.frame + this.stag) % 3 === 0) {   // seabed under and ahead (cached for 3 frames)
       let m = Math.max(f.heightAt(px, pz), f.heightAt(px + ax * L, pz + az * L), f.heightAt(px + ax * L * 2, pz + az * L * 2), f.heightAt(px + ax * L * 4, pz + az * L * 4), f.heightAt(px + ax * 12, pz + az * 12));
       this.gA = m; this.gOk = true;
     }
@@ -160,11 +163,12 @@ class Turtle {
   }
 
   // ─── nester ───
-  /** a visit at `spot` of island `isl`, starting in phase `ph` (default: at random along the visit) */
-  spawnNest(isl, spot, key, ph, f) {
+  /** a visit at `spot` of island `isl`, starting in phase `ph` (default: at random along the visit); the visit's stream and id come from `site` */
+  spawnNest(isl, spot, key, ph, f, site) {
+    this.rng = site.rng; this.sid = site.sid; const R = this.rng.R;
     const pd = prep(f, spot), L = R(SP.len[0], SP.len[1]) * sizeMul(SP); this.common(L);
     this.mode = 'nest'; this.key = key; this.spot = spot; this.pd = pd; this.leaving = false;
-    if (ph === null || ph === undefined) { const r = Math.random(); ph = r < 0.28 ? IN : r < 0.46 ? UP : r < 0.72 ? DIG : r < 0.86 ? LAY : COVER; }
+    if (ph === null || ph === undefined) { const r = this.rng(); ph = r < 0.28 ? IN : r < 0.46 ? UP : r < 0.72 ? DIG : r < 0.86 ? LAY : COVER; }
     this.phase = ph; this.tp = 0; this.tdur = 0; this.stroke = R(0, TAU); this.rise = 0; this.popped = false; this.tOut = 0; this.sv = 0.5; this.leaveT = 0;
     this.s = ph === IN ? pd.total : ph === UP || ph === DOWN ? R(0.15, 0.85) * pd.sw : ph === OUT ? pd.sw + 1 : 0;
     if (ph === OUT) this.sv = 0.6;
@@ -177,7 +181,7 @@ class Turtle {
   ashoreNow() { const p = this.phase; return p >= UP && p <= DOWN; }
   /** set up phase ph (timers); DIG / LAY / COVER get their duration */
   enter(ph) {
-    this.phase = ph; this.tp = 0;
+    const R = this.rng.R; this.phase = ph; this.tp = 0;
     this.tdur = ph === DIG ? R(TUNE.dig[0], TUNE.dig[1]) : ph === LAY ? R(TUNE.lay[0], TUNE.lay[1]) : ph === COVER ? R(TUNE.cover[0], TUNE.cover[1]) : 0;
     this.nesting = ph === DIG || ph === LAY || ph === COVER; this.ashore = ph >= UP && ph <= DOWN;
   }
@@ -292,12 +296,25 @@ class Turtle {
 const SLOTS = 5, NEST_MAX = 3;
 const NESTY = (p) => p === 'night' || p === 'dawn';
 const ISL_TYPES = ['cay', 'volisland'];
+// swimmers per km2 and 10-minute window at multiplier 1 in good habitat (reef, meadow, shallows), calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md)
+const SWIM_DENS = 45;
+/** can a swimmer live at this site: depth 3.5-30 m on reef, seagrass meadow or shallows; the old "best of 9 spots" roll (score x R(0.8, 1) >= 0.3) is a stable roll of the site (a pure function: the plan listing agrees) */
+function swimOk(plan, f, site) {
+  const g = f.heightAt(site.x, site.z);
+  if (-g < SP.min + 3.5 || -g > SP.max) return false;
+  const s = Math.max(f.reefAt ? f.reefAt(site.x, site.z) : 0, f.meadowAt ? f.meadowAt(site.x, site.z) : 0, -g < 14 ? 0.4 : 0);
+  if (s >= 0.375) return true;
+  return s >= 0.3 && s * rngFor(plan.seed, site.sid, 'acc').R(0.8, 1) >= 0.3;
+}
 
 class TurtleGroup {
-  constructor() { this.id = 'turtles'; this.slots = []; this.game = null; this.frame = 0; this.clock = 0; this.swimT = R(4, 25); this.nestT = 1; this.dsub = 0; this.cool = new Map(); this.night = 0; this.nightT = 0; }
+  constructor() { this.id = 'turtles'; this.slots = []; this.game = null; this.plan = null; this.frame = 0; this.clock = 0; this.scanT = 0.7; this.nestT = 1; this.dsub = 0; this.cool = new Map(); this.night = 0; this.nightT = 0; this.swimDef = null; this.nestDef = null; }
   init(game) {
-    this.game = game; const geo = greenTurtleGeometry();
+    this.game = game; const geo = greenTurtleGeometry(), plan = this.plan = game.fauna.plan;
     for (let i = 0; i < SLOTS; i++) this.slots.push(new Turtle(game.scene, geo, this));
+    this.swimDef = plan.define('turtles.swim', { dens: SWIM_DENS, win: FAST, cap: 3, minD: TUNE.ring[0], maxD: TUNE.ring[1], test: (site, rng, f) => swimOk(plan, f, site), species: (site, f) => (swimOk(plan, f, site) ? SP.id : null) });
+    // nesters: one stable site per island beach spot and window; whether the island hosts turtles tonight stays the hash of hosts() (cap 1: every fresh site is admitted at rate 1)
+    this.nestDef = plan.define('turtles.nest', { dens: 0, cap: 1, minD: TUNE.range[0], maxD: TUNE.range[1], species: () => SP.id });
     game.fauna.addGroup(this);
   }
   /** the night number of the local date; the small hours still belong to the night before */
@@ -322,42 +339,35 @@ class TurtleGroup {
     dt = Math.min(dt, 0.1); this.frame++; this.clock += dt;
     const f = ctx.field;
     for (const a of this.slots) if (a.active) { this.dsub = Math.hypot(a.pos.x - sub.pos.x, a.pos.z - sub.pos.z); a.update(dt, sub, ctx, f); }
-    // swimmers: a ring around the sub
-    this.swimT -= dt * (SP.act[ctx.phase] ?? 1) * (SP.weight / 2) * spawnMul(SP, 'turtles');
-    if (this.swimT <= 0) {
+    // swimmers: planned sites on a ring around the sub (92-150 m), claimed only while a slot is free
+    if ((this.scanT -= dt) <= 0) {
+      this.scanT = 0.5;
       const a = this.swimmers() < TUNE.max ? this.free() : null;
-      const spot = a ? this.swimSpot(f, sub) : null;
-      if (spot) { a.spawnSwim(spot.x, spot.z, spot.g, sub); this.swimT = R(35, 90); } else this.swimT = R(3, 9);
+      if (a) {
+        const site = this.plan.claim(this.swimDef, sub, (SP.act[ctx.phase] ?? 1) * (SP.weight / 2) * spawnMul(SP, 'turtles'), f, ctx);
+        if (site) a.spawnSwim(site.x, site.z, f.heightAt(site.x, site.z), sub, site);
+      }
     }
     // nesters: islands near the sub, at night and dawn
     this.nestT -= dt;
     if (this.nestT <= 0) { this.nestT = 2; if (NESTY(ctx.phase) && this.nesters() < NEST_MAX) this.scheduleNests(f, sub, ctx); if (this.cool.size > 60) this.cool.clear(); }
   }
-  /** a spot 92-150 m from the sub (not in plain sight) on reef, seagrass meadow or shallows, 3.5-30 m deep */
-  swimSpot(f, sub) {
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z); let best = null;
-    for (let i = 0; i < 9; i++) {
-      const a = head + R(-2.4, 2.4), d = R(TUNE.ring[0], TUNE.ring[1]), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-      if (-g < SP.min + 3.5 || -g > SP.max) continue;
-      const s = Math.max(f.reefAt ? f.reefAt(x, z) : 0, f.meadowAt ? f.meadowAt(x, z) : 0, -g < 14 ? 0.4 : 0) * R(0.8, 1);
-      if (!best || s > best.s) best = { x, z, g, s };
-    }
-    return best && best.s >= 0.3 ? best : null;
-  }
   scheduleNests(f, sub, ctx) {
-    const isls = islandsNear(f, sub.pos.x, sub.pos.z, 230, ISL_TYPES), game = this.game;
+    const isls = islandsNear(f, sub.pos.x, sub.pos.z, 230, ISL_TYPES), game = this.game, plan = this.plan;
     for (const isl of isls) {
       const n = this.hosts(isl); if (!n) continue;
       const spots = shoreSpots(f, isl, 'beach'), m = Math.min(n, spots.length);
       for (let k = 0; k < m; k++) {
         const spot = spots[k], key = isl.id * 16 + k;
         if ((this.cool.get(key) ?? 0) > this.clock || this.liveKey(key)) continue;
+        const site = plan.entity(this.nestDef, isl.id | 0, k); if (!plan.admit(site, 1)) continue;   // this spot's visit of the window was already made
         const d = Math.hypot(spot.x - sub.pos.x, spot.z - sub.pos.z); if (d < TUNE.range[0] || d > TUNE.range[1]) continue;
         const pd = prep(f, spot), e = pd.n * 2;
         if (!loaded(game, spot.x, spot.z, 10) || !loaded(game, spot.path[e - 2], spot.path[e - 1], 6)) continue;
         if (this.blocked(spot, pd)) { this.cool.set(key, this.clock + 600); continue; }
         const a = this.free(); if (!a) return;
-        a.spawnNest(isl, spot, key, null, f); if (this.nesters() >= NEST_MAX) return;
+        plan.use(site); plan.rngOf(site);
+        a.spawnNest(isl, spot, key, null, f, site); if (this.nesters() >= NEST_MAX) return;
       }
     }
   }
@@ -377,7 +387,7 @@ class TurtleGroup {
    * whatever the time of day. Returns the turtle, or null.
    */
   spawnNear(kind = 'swim', dist = 12, yawOff = 0, sub = this.game.active || this.game.sub, stage = 'dig') {
-    const f = this.game.field; let a = this.slots.find((s) => !s.active) || this.slots[0]; if (a.active) a.despawn();
+    const f = this.game.field, plan = this.plan; let a = this.slots.find((s) => !s.active) || this.slots[0]; if (a.active) a.despawn();
     if (kind === 'nest') {
       let best = null, bd = 1e9;
       for (const isl of islandsNear(f, sub.pos.x, sub.pos.z, 500, ISL_TYPES)) {
@@ -385,12 +395,12 @@ class TurtleGroup {
         spots.forEach((s, k) => { const d = Math.hypot(s.x - sub.pos.x, s.z - sub.pos.z); if (d < bd && loaded(this.game, s.x, s.z, 10)) { bd = d; best = { isl, s, k }; } });
       }
       if (!best) return null;
-      a.spawnNest(best.isl, best.s, best.isl.id * 16 + best.k, STAGE[stage] ?? DIG, f); this.cool.delete(best.isl.id * 16 + best.k); return a;
+      a.spawnNest(best.isl, best.s, best.isl.id * 16 + best.k, STAGE[stage] ?? DIG, f, plan.debugSite(best.s.x, best.s.z)); this.cool.delete(best.isl.id * 16 + best.k); return a;
     }
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z);
+    const head = Math.atan2(sub.fwd.x, sub.fwd.z), site = plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R;
     for (let k = 0; k < 40; k++) {
       const ang = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(ang) * d, z = sub.pos.z + Math.cos(ang) * d, g = f.heightAt(x, z);
-      if (-g >= SP.min + 3.5 && -g <= SP.max) { a.spawnSwim(x, z, g, sub); return a; }
+      if (-g >= SP.min + 3.5 && -g <= SP.max) { a.spawnSwim(x, z, g, sub, site); return a; }
     }
     return null;
   }

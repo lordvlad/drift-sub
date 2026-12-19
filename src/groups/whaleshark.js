@@ -8,6 +8,8 @@ import { WHALESHARK_SHEETS } from '../data/whaleshark-sheets.js';
 import { whaleSharkGeometry } from '../models/whaleshark.js';
 import { registerModel } from '../models/registry.js';
 import { arcBend } from '../bend.js';
+import { rngFor } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 
 /**
  * The whale shark (src/models/whaleshark.js): a rare, huge, placid plankton feeder. One fauna group (fauna.addGroup) that owns a single animal plus its entourage.
@@ -19,7 +21,6 @@ import { arcBend } from '../bend.js';
  * All meshes are allocated once; the animal is recycled when it falls 230 m behind the sub, so memory is bounded.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 /** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
 const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -37,7 +38,7 @@ export const WHALESHARKS = [
     probes: [[0.47, -0.05], [0.3, -0.08], [0.1, -0.082], [-0.15, -0.066], [-0.4, -0.036], [-0.68, -0.15]],
     chain: [[0.42, 0.075], [0.3, 0.095], [0.15, 0.105], [0, 0.1], [-0.15, 0.08], [-0.3, 0.06], [-0.45, 0.04]],
     mat: { amp: 0.1, freq: 1.8, wave: 2.6 }, f0: 1.2, f1: 0.55, bend: { cap: [0.6, 0.4] }, buddies: [3, 6],
-    first: [35, 90], next: [150, 380], act: { night: 0.3, dawn: 1, morning: 1.3, day: 1.3, evening: 0.9 } },
+    act: { night: 0.3, dawn: 1, morning: 1.3, day: 1.3, evening: 0.9 } },
 ];
 const SP = WHALESHARKS[0];
 // the vertex colours are authored for the model preview; the sea is darker, so the animal gets a brightness gain
@@ -63,17 +64,16 @@ function suitability(f, x, z) {
   if (b.vent > 0.2 || b.magma > 0.2 || b.trench > 0.2) return 0;
   return 0.5 + 0.5 * Math.max(b.open || 0, (b.reef || 0) * 0.8);
 }
-/** A place for a new animal 85-140 m from the sub (never in plain sight), seabed depth inside the species' window. */
-function findSpot(f, sub, sp, minD = 85, maxD = 140) {
-  const head = Math.atan2(sub.fwd.x, sub.fwd.z); let best = null;
-  for (let i = 0; i < 10; i++) {
-    const a = head + R(-2.4, 2.4), d = R(minD, maxD), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-    if (-g < sp.sMin || -g > sp.sMax) continue;
-    const s = suitability(f, x, z) * R(0.75, 1);
-    if (s > 0.2 && (!best || s > best.s)) best = { x, z, g, s };
-  }
-  return best;
+// planned sites per km2 and 10-minute window at multiplier 1 (open water over deep seabed), calibrated by simulation against the timer system this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md)
+const DENS = 1.5;
+/** the old spot filters (seabed depth inside the species' window, suitability x R(0.75, 1) > 0.2), applied once to the planned site */
+function spotOk(f, site, sp, rng) {
+  const g = f.heightAt(site.x, site.z);
+  if (-g < sp.sMin || -g > sp.sMax) return false;
+  return suitability(f, site.x, site.z) * rng.R(0.75, 1) > 0.2;
 }
+/** Fisher-Yates in place with a seeded stream */
+function shuffle(a, rng) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 
 // ───────────────────────────── the animal ─────────────────────────────
 class Shark {
@@ -183,16 +183,16 @@ class Entourage {
     const s = SLOTS[this.slot[i]], ph = this.PH[i];
     return out.set(s[0] + 0.022 * Math.sin(t * 0.7 + ph), s[1] + 0.014 * Math.sin(t * 0.5 + ph * 1.3), s[2] + 0.03 * Math.sin(t * 0.43 + ph * 2)).applyMatrix4(shark.mesh.matrixWorld);
   }
-  spawn(shark, n) {
-    const c1 = new THREE.Color(TREVALLY.colors[0]), c2 = new THREE.Color(TREVALLY.colors[TREVALLY.colors.length - 1]), c = new THREE.Color();
+  spawn(shark, n, rng) {
+    const R = rng.R, c1 = new THREE.Color(TREVALLY.colors[0]), c2 = new THREE.Color(TREVALLY.colors[TREVALLY.colors.length - 1]), c = new THREE.Color();
     this.n = n; shark.mesh.updateMatrixWorld(true);
-    const free = SLOTS.map((_, k) => k).sort(() => Math.random() - 0.5), mouth = free.filter((k) => k < 2), rest = free.filter((k) => k >= 2);
-    const order = [mouth[0], ...[...mouth.slice(1), ...rest].sort(() => Math.random() - 0.5)];   // always at least one rider in front of the mouth
+    const free = shuffle(SLOTS.map((_, k) => k), rng), mouth = free.filter((k) => k < 2), rest = free.filter((k) => k >= 2);
+    const order = [mouth[0], ...shuffle([...mouth.slice(1), ...rest], rng)];   // always at least one rider in front of the mouth
     const sy = Math.sin(shark.yaw), cy = Math.cos(shark.yaw);
     for (let i = 0; i < n; i++) {
       this.slot[i] = order[i]; this.PH[i] = R(0, TAU); this.SZ[i] = R(0.5, 0.8) * sizeMul(TREVALLY);
       this.target(shark, i, 0, _v); this.P.set([_v.x, _v.y, _v.z], i * 3); this.D.set([sy, 0, cy], i * 3);
-      c.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.85, 1.1)); this.mesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
+      c.copy(c1).lerp(c2, rng()).multiplyScalar(R(0.85, 1.1)); this.mesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = n; this.active = true;
   }
@@ -228,38 +228,38 @@ class Encounter {
     this.group = group; this.sp = sp; this.id = sp.id;
     this.shark = new Shark(scene, sp, whaleSharkGeometry());
     this.crew = new Entourage(scene, fishGeometry(TREVALLY.shape), sp.buddies[1]);
-    this.active = false; this.timer = R(sp.first[0], sp.first[1]); this.state = 'cruise'; this.t = 0; this.st = 0; this.fear = 0; this.wp = null; this.wpT = 0; this.depth = 6; this.near = { d: 1e9, x: 0, y: 0, z: 0 };
+    this.active = false; this.rng = null; this.sid = ''; this.scan = 0.4; this.state = 'cruise'; this.t = 0; this.st = 0; this.fear = 0; this.wp = null; this.wpT = 0; this.depth = 6; this.near = { d: 1e9, x: 0, y: 0, z: 0 };
   }
-  /** place the animal at `spot` ({ x, z, g }) heading roughly past the sub, with `n` riders */
-  spawn(spot, sub, ctx, n) {
-    const sp = this.sp, f = ctx.field, s = this.shark;
+  /** place the animal at the planned `site` ({ x, z, sid, rng }; scripted spawns pass a debug site) heading roughly past the sub, with `n` riders (default: rolled from the site) */
+  spawn(site, sub, ctx, n) {
+    const sp = this.sp, f = ctx.field, s = this.shark, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
     s.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); s.mesh.scale.setScalar(s.len);
-    this.state = 'cruise'; this.t = R(0, 50); this.st = R(40, 90); this.fear = 0; this.wp = null; this.wpT = 0; this.safe = { x: spot.x, z: spot.z };
+    this.state = 'cruise'; this.t = R(0, 50); this.st = R(40, 90); this.fear = 0; this.wp = null; this.wpT = 0; this.safe = { x: site.x, z: site.z };
     this.cr = R(sp.cruise[0], sp.cruise[1]); this.depth = R(4, 11); this.sway = R(0, TAU);
-    const toSub = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z);
+    const toSub = Math.atan2(sub.pos.x - site.x, sub.pos.z - site.z);
     s.yaw = toSub + R(-0.9, 0.9); s.pitch = 0; s.roll = 0; s.yawRate = 0; s.v = this.cr; s.mat.userData.u.uBend.value.set(0, 0);
-    const y = Math.max(-this.depth, spot.g + sp.clear + 0.1 * s.len);
-    s.pos.set(spot.x, Math.min(y, s.top()), spot.z);
+    const y = Math.max(-this.depth, f.heightAt(site.x, site.z) + sp.clear + 0.1 * s.len);
+    s.pos.set(site.x, Math.min(y, s.top()), site.z);
     const c = GAIN * R(0.94, 1.06); s.mat.color.setRGB(c, c * R(0.98, 1.03), c * R(0.98, 1.05));
     // the first leg runs past the sub, a few metres to one side, so the encounter is not wasted
-    const dx = sub.pos.x - spot.x, dz = sub.pos.z - spot.z, dl = Math.hypot(dx, dz) || 1, side = R(-18, 18), reach = R(40, 90);
+    const dx = sub.pos.x - site.x, dz = sub.pos.z - site.z, dl = Math.hypot(dx, dz) || 1, side = R(-18, 18), reach = R(40, 90);
     const px = sub.pos.x + dx / dl * reach - dz / dl * side, pz = sub.pos.z + dz / dl * reach + dx / dl * side;
     if (-f.heightAt(px, pz) >= sp.sMin) { this.wp = { x: px, z: pz }; this.wpT = 200; }
-    s.activate(); this.crew.spawn(s, n ?? Math.floor(R(sp.buddies[0], sp.buddies[1] + 1)));
+    s.activate(); this.crew.spawn(s, n ?? rng.int(sp.buddies[0], sp.buddies[1]), rng);
     this.active = true; this.crew.update(1e-4, s, this.t);
   }
-  despawn() { this.active = false; this.shark.deactivate(); this.crew.hide(); this.timer = R(this.sp.next[0], this.sp.next[1]); }
+  despawn() { this.active = false; this.shark.deactivate(); this.crew.hide(); }
   /** a waypoint 60-130 m ahead (gentle turns) on seabed deep enough; falls back to the last safe place */
   pickWp(f) {
-    const sp = this.sp, s = this.shark;
+    const sp = this.sp, s = this.shark, rng = this.rng, R = rng.R;
     for (let k = 0; k < 9; k++) {
       const a = k < 6 ? s.yaw + R(-1.0, 1.0) : R(0, TAU), d = R(60, 130), x = s.pos.x + Math.sin(a) * d, z = s.pos.z + Math.cos(a) * d, depth = -f.heightAt(x, z);
-      if (depth >= sp.sMin && depth <= sp.sMax + 20 && suitability(f, x, z) > 0.2) { this.wp = { x, z }; this.wpT = R(60, 120); this.depth = Math.random() < 0.12 ? R(15, 26) : R(4, 12); return; }
+      if (depth >= sp.sMin && depth <= sp.sMax + 20 && suitability(f, x, z) > 0.2) { this.wp = { x, z }; this.wpT = R(60, 120); this.depth = rng() < 0.12 ? R(15, 26) : R(4, 12); return; }
     }
     this.wp = this.safe || { x: s.pos.x - Math.sin(s.yaw) * 80, z: s.pos.z - Math.cos(s.yaw) * 80 }; this.wpT = 40;
   }
   update(dt, sub, ctx) {
-    const sp = this.sp, s = this.shark, f = ctx.field;
+    const sp = this.sp, s = this.shark, f = ctx.field, rng = this.rng, R = rng.R;
     this.t += dt; this.st -= dt; this.wpT -= dt;
     // how close is the sub to the body, and does it rush? (tolerant: only a close or fast sub counts)
     const np = s.nearest(sub.pos.x, sub.pos.y, sub.pos.z, this.near), a = alarm(sub, np.x, np.y, np.z, 0.35);
@@ -268,7 +268,7 @@ class Encounter {
     if (this.state !== 'veer' && this.fear > 0.3) { this.state = 'veer'; this.st = R(6, 10); this.away = Math.atan2(s.pos.x - sub.pos.x, s.pos.z - sub.pos.z); this.side = Math.sign(angDiff(s.yaw, this.away)) || 1; }
     else if (this.state === 'veer' && this.st <= 0 && this.fear < 0.2) { this.state = 'cruise'; this.st = R(30, 70); this.wp = null; }
     else if (this.state === 'cruise' && this.st <= 0) { this.state = 'feed'; this.st = R(25, 55); this.depth = R(4, 10); }
-    else if (this.state === 'feed' && this.st <= 0) { this.state = 'cruise'; this.st = R(40, 100); this.depth = Math.random() < 0.12 ? R(15, 26) : R(4, 12); }
+    else if (this.state === 'feed' && this.st <= 0) { this.state = 'cruise'; this.st = R(40, 100); this.depth = rng() < 0.12 ? R(15, 26) : R(4, 12); }
     if (Math.floor(this.t) !== Math.floor(this.t - dt) && -f.heightAt(s.pos.x, s.pos.z) >= sp.sMin) this.safe = { x: s.pos.x, z: s.pos.z };
     const w = this.want(sub, f, dt);
     s.drive(dt, f, w);
@@ -310,10 +310,12 @@ class Encounter {
 
 // ───────────────────────────── the group ─────────────────────────────
 class WhaleSharkGroup {
-  constructor() { this.id = 'whaleshark'; this.enc = null; }
+  constructor() { this.id = 'whaleshark'; this.enc = null; this.def = null; this.plan = null; }
   init(game) {
-    this.game = game; this.field = game.field;
+    this.game = game; this.field = game.field; const plan = this.plan = game.fauna.plan;
     this.enc = new Encounter(this, SP, game.scene);
+    // the old ring (85-140 m around the sub); the planned site replaces the best-of-10 random spot
+    this.def = plan.define('whaleshark.shark', { dens: DENS, win: FAST, cap: 2, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, SP, rng), species: (site, f) => (spotOk(f, site, SP, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null) });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day, sub profile, species weight */
@@ -321,10 +323,10 @@ class WhaleSharkGroup {
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); const e = this.enc;
     if (e.active) { e.update(dt, sub, ctx); return; }
-    e.timer -= dt * this.rate(ctx);
-    if (e.timer > 0) return;
-    const spot = findSpot(ctx.field, sub, SP);
-    if (spot) e.spawn(spot, sub, ctx); else e.timer = R(3, 9);
+    if ((e.scan -= dt) > 0) return;
+    e.scan = 0.5;
+    const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
+    if (site) e.spawn(site, sub, ctx);
   }
   collide(pos, vel, radius) { return this.enc.active ? this.enc.shark.hit(pos, vel, radius) : 0; }
   sightings(emit) { if (this.enc.active) this.enc.sights(emit); }
@@ -332,10 +334,10 @@ class WhaleSharkGroup {
   /** Test / debug helper: put the whale shark (with `n` riders) `dist` metres from the sub, `yawOff` radians off its heading, over seabed inside the species' depth window. Returns the encounter or null. */
   spawnNear(id = 'whaleshark', dist = 30, n, yawOff = 0, sub = this.game.sub) {
     const e = this.enc, f = this.field; if (e.active) e.despawn();
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z), ctx = { field: f, phase: 'day', profile: 'lemon' };
+    const head = Math.atan2(sub.fwd.x, sub.fwd.z), ctx = { field: f, phase: 'day', profile: 'lemon' }, site = this.plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R;
     for (let k = 0; k < 40; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = f.heightAt(x, z);
-      if (-g >= SP.sMin && -g <= SP.sMax) { e.spawn({ x, z, g }, sub, ctx, n); return e; }
+      if (-g >= SP.sMin && -g <= SP.sMax) { site.x = x; site.z = z; e.spawn(site, sub, ctx, n); return e; }
     }
     return null;
   }

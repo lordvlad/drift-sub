@@ -21,6 +21,7 @@ import { registerSetting } from '../settings.js';
 import * as THREE from 'three';
 import { shared } from '../materials.js';
 import { camWater } from '../medium.js';
+import { rngFor } from '../rng.js';
 
 export const CFG = {
   near: { count: 1000, box: 18 },
@@ -63,21 +64,21 @@ let guestOn = false, guestK = 0;   // the guest layer: has a centre, and how vis
 let bx = 0, by = 0, bz = 0, bd = 0, pdt = 0, phase = 0, guestLit = false;
 const since = [0, 0];   // s since each half of the points was last refreshed   // best guest candidate of this frame
 
-/** gaussian, ~N(0,1) */
-const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(6.2831853 * Math.random());
+/** the lattice layout is a function of the world seed (the same clouds hang in the same water on every device); the shader's twinkle and bob stay unseeded (time driven) */
 /**
  * The lattice is clustered, not uniform: each layer has a few swarms (gaussian blobs of unequal size, wrapped like the box so they drift with
  * the cloud) holding most of the points, and a thin scatter of strays between them. A point in the middle of a swarm sits close to its neighbours.
  */
 const SWARM = { near: { n: 7, sigma: 1.5, share: 0.82 }, guest: { n: 6, sigma: 3.2, share: 0.86 } };
-function build() {
+function build(seedValue) {
+  const rng = rngFor(seedValue, 'plankton'), rand = rng, gauss = rng.gauss;
   for (const [layer, i0, i1, b] of [[SWARM.near, 0, NN, BOX0], [SWARM.guest, NN, N, BOX1]]) {
-    const cl = Array.from({ length: layer.n }, () => ({ x: Math.random() * b, y: Math.random() * b, z: Math.random() * b, s: layer.sigma * (0.55 + 0.9 * Math.random()), w: 0.4 + Math.random() }));
+    const cl = Array.from({ length: layer.n }, () => ({ x: rand() * b, y: rand() * b, z: rand() * b, s: layer.sigma * (0.55 + 0.9 * rand()), w: 0.4 + rand() }));
     const tw = cl.reduce((a, c) => a + c.w, 0), wrap = (v) => ((v % b) + b) % b;
     for (let i = i0; i < i1; i++) {
-      isGuest[i] = i < NN ? 0 : 1; seed[i] = Math.random();
-      if (Math.random() > layer.share) { base[i * 3] = Math.random() * b; base[i * 3 + 1] = Math.random() * b; base[i * 3 + 2] = Math.random() * b; continue; }
-      let r = Math.random() * tw, c = cl[0]; for (const k of cl) { r -= k.w; if (r <= 0) { c = k; break; } }
+      isGuest[i] = i < NN ? 0 : 1; seed[i] = rand();
+      if (rand() > layer.share) { base[i * 3] = rand() * b; base[i * 3 + 1] = rand() * b; base[i * 3 + 2] = rand() * b; continue; }
+      let r = rand() * tw, c = cl[0]; for (const k of cl) { r -= k.w; if (r <= 0) { c = k; break; } }
       base[i * 3] = wrap(c.x + gauss() * c.s); base[i * 3 + 1] = wrap(c.y + gauss() * c.s * 0.7); base[i * 3 + 2] = wrap(c.z + gauss() * c.s);
     }
   }
@@ -237,7 +238,7 @@ function update(dt, game) {
 export default {
   name: 'plankton',
   init(game) {
-    G = game; game.scene.add(build());
+    G = game; game.scene.add(build(game.field.seed));
     game.bus.on('capture', (e) => {   // the picture shows the plankton: point sizes follow the snapshot camera and its render height
       if (e.phase === 'before') { scaleSaved = u.uScale.value; u.uScale.value = e.h * 0.5 / Math.tan(THREE.MathUtils.degToRad(e.cam.fov) / 2); }
       else u.uScale.value = scaleSaved;

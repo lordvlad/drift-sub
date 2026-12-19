@@ -12,10 +12,49 @@ import { bus } from './bus.js';
 import { sea } from './sea.js';
 import { Breach } from './breach.js';
 import { Spouts } from './spout.js';
+import { SpawnPlan, FAST } from './spawnplan.js';
+import { rngFor } from './rng.js';
 import { registerSetting } from './settings.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, sizeMul, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
+// ---- seeded spawning (src/spawnplan.js, src/rng.js): the plan is created by the Fauna constructor; scripted spawns (force*, test poses) draw a debug site from it ----
+let PLAN = null;
+const SCAN = 0.5;   // seconds between two looks of an empty slot at the planned sites around the sub
+/** planned sites per km2 and 10-minute window at spawn rate 1, per spawn source, calibrated by simulation against the timer system this replaced (a sub cruising at 4 m/s for 20 minutes: spawn counts per species, see CONTRIBUTING.md) */
+const DENS = { fish: 432, squid: 22, shark: 24.5, whale: 1.65, manta: 4.6, giantsquid: 3.4, dolphin: 5.1, orca: 2.27, 'narwhal.tusk': 1.46, 'narwhal.plain': 1.46, beluga: 1.54 };
+/** reef schools sit on reefs: acceptance of a reef-type school site = REEF.base + REEF.k x (reef + rock / 2) at the site (the old best-of-14 search found a reef wherever one was near) */
+const REEF = { base: 0.06, k: 3.2 };
+/** the highest natural rate multiplier of a kind (time-of-day activity): the thinning cap of its spawn definition */
+const peak = (k) => Math.max(...Object.values(ACTIVITY[k]));
+/** the stream that picks the species of a site: apart from the site's own stream, so the plan listing (spawnPlan) and the spawn agree whatever else is drawn */
+const spStream = (site) => rngFor(PLAN.seed, site.sid, 'sp');
+/** a site for scripted spawns: `dist` m from the sub, `spread` rad either side of its heading, turned away from land shallower than `shallow` m (as the old ring spawns did) */
+function ringSite(field, sub, dist, spread, shallow = 0) {
+  const s = PLAN.debugSite(), r = s.rng; let a = Math.atan2(sub.fwd.x, sub.fwd.z) + r.R(-spread, spread);
+  for (let k = 0; ; k++) { s.x = sub.pos.x + Math.sin(a) * dist; s.z = sub.pos.z + Math.cos(a) * dist; if (k >= 8 || field.heightAt(s.x, s.z) <= -shallow) break; a += 0.78; }
+  return s;
+}
+/** what a school site would be: habitat (reef or open water), the reef acceptance roll and the species by depth, all from the site's species stream */
+function swarmRoll(site, field, pool, phase) {
+  const rs = spStream(site), g = field.heightAt(site.x, site.z), type = pool === FISH && rs() < 0.5 ? 'reef' : 'open', gate = rs();
+  return { type, g, gate, sp: pick(pool, -g - 1.5, (f) => f.habitat === type, (f) => (f.glow ? SQUID_W[phase] || 1 : 1), rs) };
+}
+const swarmTest = (pool) => (site, rng, field, fauna) => {
+  const c = site.cfg = swarmRoll(site, field, pool, fauna.phase);
+  if (c.g > -4) return false;   // islands: a school never starts in land
+  return c.type !== 'reef' || c.gate < REEF.base + REEF.k * (field.reefAt(site.x, site.z) + field.rockAt(site.x, site.z) * 0.5);
+};
+const swarmSpecies = (pool) => (site, field) => { const c = swarmRoll(site, field, pool, 'day'); return c.g > -4 ? null : c.sp.id; };
+/**
+ * Spawn definition of a single animal or pod whose species comes from the seabed depth under its site (sharks, whales, mantas, giant squid, pods): the species is picked from the site's species
+ * stream; `land`: the seabed must be deeper than this (islands: never in land); `thin`: also reject a site too shallow for the species picked (`min` + margin, as the old spawn did).
+ */
+function depthDef(plan, key, list, margin, o) {
+  const at = (site, field) => { const g = field.heightAt(site.x, site.z); return g > -(o.land || 0) ? null : pick(list, -g - margin, null, null, spStream(site)); };
+  return plan.define(key, { dens: o.dens, win: FAST, cap: o.cap, minD: o.minD, maxD: o.maxD,
+    test: (site, rng, field) => { const sp = at(site, field); return !!sp && (!o.thin || -field.heightAt(site.x, site.z) >= sp.min + margin); },
+    species: (site, field) => { const sp = at(site, field); return sp && (!o.thin || -field.heightAt(site.x, site.z) >= sp.min + margin) ? sp.id : null; } });
+}
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // ---- the surface: breaches, porpoising and blows (debug group 'Surface'; the defaults are the shipped behaviour) ----
 let breachK = 1, porpoiseK = 1;
@@ -89,8 +128,8 @@ const SQUID_OUT = { night: 2, dawn: 2, morning: 1, day: 1, evening: 2 };
 const SQUID_W = { night: 4, dawn: 2, morning: 0.6, day: 0.5, evening: 2 };   // firefly squid weight multiplier
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
-const pickCount = () => {
-  const r = Math.random();
+const pickCount = (rng) => {
+  const r = rng(), R = rng.R;
   if (r < 0.22) return Math.floor(R(6, 16));
   if (r < 0.58) return Math.floor(R(20, 48));
   if (r < 0.86) return Math.floor(R(55, 110));
@@ -115,24 +154,16 @@ class Swarm {
     this.FL = new Float32Array(CAP); // per-fish ground floor cache
     this.active = false; this.t = 0; this.n = 0;
     this.c = new THREE.Vector3(); this.vc = new THREE.Vector3();
-    this.yaw = 0; this.speed = 1; this.spread = 1; this.fear = 0; this.seedP = [0, 0, 0, 0];
+    this.yaw = 0; this.speed = 1; this.spread = 1; this.fear = 0; this.seedP = [0, 0, 0, 0]; this.scan = 0; this.rng = null; this.sid = '';
   }
   bandY(y, ground) { return bandY(this.sp, y, ground, 1.5); }
-  spawn(field, sub) {
-    this.n = pickCount();
-    this.type = this.pool === FISH && Math.random() < 0.5 ? 'reef' : 'open';
-    // position: ahead-biased ring just outside visibility
-    const dir = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-2.2, 2.2);
-    let best = null;
-    for (let tries = 0; tries < (this.type === 'reef' ? 14 : 1); tries++) {
-      const d = R(95, 135), a = dir + R(-0.4, 0.4) * tries;
-      const x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
-      const score = this.type === 'reef' ? field.reefAt(x, z) + field.rockAt(x, z) * 0.5 : 0;
-      if (!best || score > best.s) best = { x, z, s: score };
-    }
-    for (let k = 1; k <= 8 && field.heightAt(best.x, best.z) > -4; k++) { const a = dir + k * 0.78, d = R(95, 135); best = { x: sub.pos.x + Math.sin(a) * d, z: sub.pos.z + Math.cos(a) * d, s: 0 }; }   // islands: a school never starts in land
-    const g = field.heightAt(best.x, best.z);
-    const sp = this.sp = pick(this.pool, -g - 1.5, (f) => f.habitat === this.type, (f) => (f.glow ? SQUID_W[this.phase] || 1 : 1));
+  /** the school of a planned site (`site.rng` is its stream, `site.cfg` the roll the site test made); scripted spawns pass a debug site */
+  spawn(field, sub, site = ringSite(field, sub, 115, 2.2, 4)) {
+    const rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const cfg = site.cfg || swarmRoll(site, field, this.pool, this.phase); site.cfg = null;
+    this.n = pickCount(rng);
+    this.type = cfg.type;
+    const g = cfg.g, sp = this.sp = cfg.sp;
     if (sp.count) this.n = Math.floor(R(sp.count[0], sp.count[1]));
     const sg = this.geos && this.geos.get(sp.shape); if (sg && this.mesh.geometry !== sg) this.mesh.geometry = sg;
     this.mat.emissive.set(sp.glow ? sp.colors[0] : 0x000000).multiplyScalar(sp.glow ? 0.45 : 0);
@@ -141,7 +172,7 @@ class Swarm {
     this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.6) * (0.6 + this.size), 2, 13);
     this.speed = this.type === 'open' ? R(1.8, 4.2) * (0.7 + this.size) : R(0.3, 0.9);
     this.alt = this.type === 'open' ? R(4, 38) : R(1.5, 6);
-    this.t = Math.random() * 100;
+    this.t = R(0, 100);
     this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
     const rainbow = !sp.colors;
     const c1 = new THREE.Color(rainbow ? '#fff' : sp.colors[0]), c2 = new THREE.Color(rainbow ? '#fff' : sp.colors[sp.colors.length - 1]), c = new THREE.Color();
@@ -150,14 +181,14 @@ class Swarm {
       // uniform in unit ball
       let x, y, z; do { x = R(-1, 1); y = R(-1, 1); z = R(-1, 1); } while (x * x + y * y + z * z > 1);
       this.O[j] = x; this.O[j + 1] = y; this.O[j + 2] = z;
-      this.W[i] = R(0.25, 0.8) * (Math.random() < 0.5 ? -1 : 1);
+      this.W[i] = R(0.25, 0.8) * rng.sign();
       this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.8, 1.2) * szK;
-      if (rainbow) c.setHSL(Math.random(), 0.8, 0.55); else c.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.85, 1.1));
+      if (rainbow) c.setHSL(rng(), 0.8, 0.55); else c.copy(c1).lerp(c2, rng()).multiplyScalar(R(0.85, 1.1));
       this.mesh.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
     this.mesh.instanceColor.needsUpdate = true;
     this.mat.userData.u.uFreq.value = (6 + this.speed * 2.2) / (0.5 + this.size) * (this.pool === FISH ? 1 : 0.35);
-    this.c.set(best.x, this.bandY(g + this.alt, g), best.z);
+    this.c.set(site.x, this.bandY(g + this.alt, g), site.z);
     this.home = this.c.clone();
     this.yaw = R(0, 6.28);
     for (let i = 0; i < this.n; i++) { // start inside the blob
@@ -269,7 +300,7 @@ class Big {
     this.mesh.rotation.order = 'YXZ';
     scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.speed = 0; this.active = false;
-    this.timer = opts.firstDelay(); this.t = 0;
+    this.t = 0; this.scan = 0; this.rng = null; this.sid = '';
   }
   /**
    * A long body does not turn like a plank: the tail trails along the arc (sideways with the yaw rate, up / down with the pitch rate), lagging a
@@ -281,7 +312,7 @@ class Big {
     this.mesh.position.copy(this.pos);
     this.mesh.rotation.set(-this.pitch, this.yaw, this.roll);
   }
-  despawn() { this.active = false; this.mesh.visible = false; this.timer = this.opts.nextDelay(); this.fear = 0; this.v = undefined; const u = this.mat.userData.u; if (u && u.uBend) u.uBend.value.set(0, 0); }
+  despawn() { this.active = false; this.mesh.visible = false; this.fear = 0; this.v = undefined; const u = this.mat.userData.u; if (u && u.uBend) u.uBend.value.set(0, 0); }
   bandY(y, ground, margin) { return bandY(this.sp, y, ground, margin); }
   /** smoothed fear of the sub; returns the bearing pointing away from it */
   scare(sub, dt, sens) {
@@ -305,19 +336,17 @@ class Big {
 class Shark extends Big {
   /** geos: { [species id]: geometry } — each species has its own markings */
   constructor(scene, geos) {
-    super(scene, Object.values(geos)[0], { mat: { amp: 0.075, freq: 5, wave: 5, bend: true }, firstDelay: () => R(6, 50), nextDelay: () => R(20, 80) });
+    super(scene, Object.values(geos)[0], { mat: { amp: 0.075, freq: 5, wave: 5, bend: true } });
     this.geos = geos;
   }
-  spawn(field, sub) {
-    let a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-2.4, 2.4);
-    const d = R(100, 130);
-    let px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
-    for (let k = 1; k <= 8 && g > -8; k++) { a += 0.78; px = sub.pos.x + Math.sin(a) * d; pz = sub.pos.z + Math.cos(a) * d; g = field.heightAt(px, pz); }   // islands: never in land
-    const sp = this.sp = pick(SHARKS, -g - 4);
+  spawn(field, sub, site = ringSite(field, sub, 115, 2.4, 8)) {
+    const rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const px = site.x, pz = site.z, g = field.heightAt(px, pz), a = Math.atan2(px - sub.pos.x, pz - sub.pos.z);   // a: the bearing from the sub (the shark heads back across its path)
+    const sp = this.sp = pick(SHARKS, -g - 4, null, null, spStream(site));
     this.mesh.geometry = this.geos[sp.id] || this.mesh.geometry;
     this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    bodyTint(sp, this.mat.color, 0.15);
-    this.speed = R(2.6, 4); this.curious = Math.random() < 0.5; this.cur = this.curious ? R(25, 50) : 0; this.t = Math.random() * 50;
+    bodyTint(sp, this.mat.color, 0.15, rng);
+    this.speed = R(2.6, 4); this.curious = rng() < 0.5; this.cur = this.curious ? R(25, 50) : 0; this.t = R(0, 50); this.side = rng.sign();
     this.pos.set(px, this.bandY(g + R(5, 22), g, 4), pz);
     this.yaw = a + Math.PI + R(-0.8, 0.8); this.yawRate = 0; this.pitch = 0;
     this.active = true; this.mesh.visible = true; this.place();
@@ -329,8 +358,8 @@ class Shark extends Big {
     if (this.cur > 0) {
       this.cur -= dt;
       const bearing = Math.atan2(dx, dz), off = THREE.MathUtils.lerp(0.05, 1.45, clamp(1 - (dist - 9) / 16, 0, 1));
-      wantYaw = bearing + (this.side ??= Math.random() < 0.5 ? 1 : -1) * off;
-    } else if (dist < 70 && Math.random() < dt * 0.01) this.cur = R(25, 50);
+      wantYaw = bearing + this.side * off;
+    } else if (dist < 70 && this.rng() < dt * 0.01) this.cur = this.rng.R(25, 50);
     const away = this.scare(sub, dt, 1.1);
     if (this.fear > 0.05) { this.cur = 0; wantYaw = away; }
     const target = clamp(angDiff(this.yaw, wantYaw), -1, 1) * (0.35 + this.fear * 0.3);   // a sprinting shark arcs away at <= ~0.65 rad/s, with a limited turn acceleration
@@ -358,7 +387,7 @@ class Shark extends Big {
 class Whale extends Big {
   constructor(scene, geos) {
     const geo = Object.values(geos)[0];
-    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 2.6, axis: [0, 1, 0], bend: true, from: 0 }, firstDelay: () => R(70, 140), nextDelay: () => R(200, 420) });
+    super(scene, geo, { mat: { amp: 0.06, freq: 1.5, wave: 2.6, axis: [0, 1, 0], bend: true, from: 0 } });
     this.geos = geos;
     this.calfMesh = new THREE.Mesh(geo, makeCreatureMaterial({ amp: 0.08, freq: 2.2, wave: 2.6, axis: [0, 1, 0], from: 0 }));
     this.calfMesh.frustumCulled = false; this.calfMesh.visible = false; this.calfMesh.rotation.order = 'YXZ';
@@ -367,28 +396,27 @@ class Whale extends Big {
     this.breaching = false; this.leaping = false; this.br = new Breach(); this.bState = 0; this.bPlan = -1; this.bD = 17; this.bClock = 0; this.bT = 0;
     this.surf = 0; this.blowT = 30; this.blowGap = 0; this.nBlow = 0; this.nWant = 3; this.fx = null;
   }
-  /** id: force a species ('humpback' | 'blue'), else a weighted pick */
-  spawn(field, sub, id) {
-    let a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.6, 1.6);
-    const d = 150;
-    this.pos.set(sub.pos.x + Math.sin(a) * d, 0, sub.pos.z + Math.cos(a) * d);
-    let g0 = field.heightAt(this.pos.x, this.pos.z);
-    for (let k = 1; k <= 8 && g0 > -14; k++) { a += 0.78; this.pos.set(sub.pos.x + Math.sin(a) * d, 0, sub.pos.z + Math.cos(a) * d); g0 = field.heightAt(this.pos.x, this.pos.z); }   // islands: never in land
-    const sp = this.sp = (id && WHALES.find((w) => w.id === id)) || pick(WHALES, -g0 - 12);
+  /** id: force a species ('humpback' | 'blue'), else the species the planned site picks by depth; `site`: a planned site (scripted spawns: a debug site 150 m ahead) */
+  spawn(field, sub, id, site = ringSite(field, sub, 150, 1.6, 14)) {
+    const rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const a = Math.atan2(site.x - sub.pos.x, site.z - sub.pos.z);   // the bearing from the sub
+    this.pos.set(site.x, 0, site.z);
+    const g0 = field.heightAt(site.x, site.z);
+    const sp = this.sp = (id && WHALES.find((w) => w.id === id)) || pick(WHALES, -g0 - 12, null, null, spStream(site));
     this.mesh.geometry = this.calfMesh.geometry = this.geos[sp.id] || this.mesh.geometry;
     this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    bodyTint(sp, this.mat.color, 0.1); this.calfMesh.material.color.copy(this.mat.color).multiplyScalar(1.05);
-    this.speed = R(2.4, 3.2); this.t = Math.random() * 50;
+    bodyTint(sp, this.mat.color, 0.1, rng); this.calfMesh.material.color.copy(this.mat.color).multiplyScalar(1.05);
+    this.speed = R(2.4, 3.2); this.t = R(0, 50);
     // aim to pass 25-45 units from the sub
-    const lat = R(25, 45) * (Math.random() < 0.5 ? 1 : -1);
+    const lat = R(25, 45) * rng.sign();
     const tx = sub.pos.x + Math.cos(a) * lat, tz = sub.pos.z - Math.sin(a) * lat;
     this.yaw = Math.atan2(tx - this.pos.x, tz - this.pos.z); this.yawRate = 0;
     this.pos.y = this.bandY(sub.pos.y + R(-6, 10), g0, 12);
     this.pitch = 0; this.roll = 0; this.active = true; this.mesh.visible = true;
-    this.hasCalf = Math.random() < 0.5;
+    this.hasCalf = rng() < 0.5;
     if (this.hasCalf) { this.calfMesh.scale.setScalar(this.len * 0.4); this.calfMesh.visible = true; this.calfPos.copy(this.pos); this.calfPos.x -= 8; }
     this.breaching = this.leaping = false; this.bState = 0; this.surf = 0; this.br.phase = 0; this.bClock = 0;
-    this.bPlan = sp.breach === 'full' && Math.random() < Math.min(1, 0.25 * breachK) ? R(25, 80) : -1; this.bD = R(15, 20);   // rare: about one humpback in four breaches, once
+    this.bPlan = sp.breach === 'full' && rng() < Math.min(1, 0.25 * breachK) ? R(25, 80) : -1; this.bD = R(15, 20);   // rare: about one humpback in four breaches, once
     this.blowT = R(12, 45); this.nBlow = 0;
     this.place();
   }
@@ -412,17 +440,17 @@ class Whale extends Big {
     }
     if (this.bState === 1) {
       this.bT += dt; const tY = Math.max(wl - this.bD, gA + this.len * 0.2 + 2); wantY = tY;
-      if (this.pos.y <= tY + 1.5) { this.br.start(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, Math.max(8, wl - this.pos.y), spd); this.bState = 2; this.yawRate = 0; this.place(); return; }
+      if (this.pos.y <= tY + 1.5) { this.br.start(this.rng, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, Math.max(8, wl - this.pos.y), spd); this.bState = 2; this.yawRate = 0; this.place(); return; }
       if (this.bT > 60) { this.bState = 0; this.bPlan = -1; }
     } else if (this.surf) {   // up for air: the back awash, a few blows, then down again
       wantY = wl - this.len * 0.1;
-      if (this.fear > 0.5) { this.surf = 0; this.blowT = R(25, 50); }
+      if (this.fear > 0.5) { this.surf = 0; this.blowT = this.rng.R(25, 50); }
       else if (Math.abs(this.pos.y - wantY) < Math.max(0.7, this.len * 0.06) && (this.blowGap -= dt) <= 0) {
         if (this.fx) this.fx.emit(this.pos.x + ax * this.len * 0.27, this.pos.z + az * this.len * 0.27, this.len, ax * spd * 0.3, az * spd * 0.3);
-        this.blowGap = R(1.8, 2.6);
-        if (++this.nBlow >= this.nWant) { this.surf = 0; this.blowT = R(40, 90); }
+        this.blowGap = this.rng.R(1.8, 2.6);
+        if (++this.nBlow >= this.nWant) { this.surf = 0; this.blowT = this.rng.R(40, 90); }
       }
-    } else if ((this.blowT -= dt) <= 0 && dSub < 170 && this.bState === 0) { this.surf = 1; this.nBlow = 0; this.blowGap = 0.5; this.nWant = 3 + Math.floor(Math.random() * 3); }
+    } else if ((this.blowT -= dt) <= 0 && dSub < 170 && this.bState === 0) { this.surf = 1; this.nBlow = 0; this.blowGap = 0.5; this.nWant = 3 + Math.floor(this.rng() * 3); }
     const dy = clamp((wantY - this.pos.y) * 0.12, -0.8, 1.4);
     const pitch0 = this.pitch;
     this.pitch += (clamp(dy / Math.max(1, spd), -0.2, 0.35) + Math.sin(t * 0.25) * 0.04 - this.pitch) * (1 - Math.exp(-dt * 0.9));
@@ -447,7 +475,7 @@ class Whale extends Big {
     this.pos.set(b.x, b.y, b.z); this.pitch = b.pitch; this.roll = b.roll; this.v = Math.max(1, b.vh);
     this.breaching = b.out; this.bendBody(dt, Math.max(1, b.vh), pitch0, [0.6, 0.4]);
     this.place(); this.calfStep(dt, field, ppx, ppy, ppz);
-    if (b.phase === 0) { this.bState = 0; this.bPlan = -1; this.breaching = false; this.v = this.speed; this.blowT = R(15, 35); this.surf = 0; this.lastD = this.pos.distanceTo(sub.pos); }
+    if (b.phase === 0) { this.bState = 0; this.bPlan = -1; this.breaching = false; this.v = this.speed; this.blowT = this.rng.R(15, 35); this.surf = 0; this.lastD = this.pos.distanceTo(sub.pos); }
   }
   /** the calf rides along with its mother, drifts to its slot beside and below her, never touches the seabed and stays under the waterline */
   calfStep(dt, field, ppx, ppy, ppz) {
@@ -465,9 +493,9 @@ class Whale extends Big {
   forceBreach(field, sub, id = 'humpback', ahead = 55, lat = 22) {
     this.despawn(); this.spawn(field, sub, id);
     const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, wl = sea.waterline(x, z), g = field.heightAt(x, z);
-    this.pos.set(x, wl - Math.max(8, Math.min(R(15, 20), -g - this.len * 0.2 - 3)), z);
+    this.pos.set(x, wl - Math.max(8, Math.min(this.rng.R(15, 20), -g - this.len * 0.2 - 3)), z);
     this.yaw = sub.yaw + (lat > 0 ? -1 : 1) * 1.45; this.yawRate = 0; this.fear = 0; this.hasCalf = false; this.calfMesh.visible = false;
-    this.br.start(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, wl - this.pos.y, this.speed); this.bState = 2; this.bPlan = -1; this.t = 31;
+    this.br.start(this.rng, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.len, wl - this.pos.y, this.speed); this.bState = 2; this.bPlan = -1; this.t = 31;
     this.place(); return this;
   }
   /** scripted shots / tests: a whale at the surface in front of the sub, about to blow */
@@ -483,17 +511,17 @@ class Whale extends Big {
 /** Single large solitary swimmer (manta, giant squid): wanders inside its depth band, clears hills ahead, never enters the seabed. */
 class Cruiser extends Big {
   constructor(scene, geo, list, o) {
-    super(scene, geo, { mat: o.mat, firstDelay: o.first, nextDelay: o.next });
+    super(scene, geo, { mat: o.mat });
     this.list = list; this.o = o;
   }
-  spawn(field, sub) {
-    const o = this.o, a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-2, 2), d = R(100, 130);
-    const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
-    const sp = pick(this.list, -g - o.margin);
-    if (-g < sp.min + o.margin) { this.timer = R(6, 14); return; } // too shallow here, try again later
+  spawn(field, sub, site = ringSite(field, sub, 115, 2, 2)) {
+    const o = this.o, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const px = site.x, pz = site.z, g = field.heightAt(px, pz), a = Math.atan2(px - sub.pos.x, pz - sub.pos.z);   // a: the bearing from the sub
+    const sp = pick(this.list, -g - o.margin, null, null, spStream(site));
+    if (-g < sp.min + o.margin) return;   // too shallow here (scripted spawns; planned sites are tested before)
     this.sp = sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    bodyTint(sp, this.mat.color, o.exotic);
-    this.speed = R(o.speed[0], o.speed[1]); this.t = Math.random() * 50;
+    bodyTint(sp, this.mat.color, o.exotic, rng);
+    this.speed = R(o.speed[0], o.speed[1]); this.t = R(0, 50);
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g, o.margin), pz);
     this.yaw = a + Math.PI + R(-0.7, 0.7); this.yawRate = 0; this.pitch = 0; this.roll = 0;
     this.active = true; this.mesh.visible = true; this.place();
@@ -522,7 +550,7 @@ class Cruiser extends Big {
 }
 
 /** A pod of cetaceans (orcas, dolphins): a leader path plus members holding loose formation, porpoising gently. */
-const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(0, 0, 0, 'YXZ'), _pv = new THREE.Vector3(), _ps = new THREE.Vector3();
+const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(0, 0, 0, 'YXZ'), _pv = new THREE.Vector3(), _ps = new THREE.Vector3(), _white = new THREE.Color(1, 1, 1);
 class Pod {
   constructor(scene, geo, list, max, o) {
     this.list = list; this.o = o; this.max = max;
@@ -533,7 +561,7 @@ class Pod {
     this.P = new Float32Array(max * 3); this.OFF = new Float32Array(max * 3); this.PH = new Float32Array(max); this.SC = new Float32Array(max);
     this.YAW = new Float32Array(max); this.PIT = new Float32Array(max);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.yawRate = 0; this.t = 0; this.n = 0;
-    this.active = false; this.timer = o.first(); this.fear = 0; this.cur = 0; this.orb = 1;
+    this.active = false; this.scan = 0; this.rng = null; this.sid = ''; this.fear = 0; this.cur = 0; this.orb = 1;
     if (o.ride) {   // bow riding (dolphins): per-member agent state for the riders, see rideStart / rideMember
       this.RM = new Uint8Array(max);   // 0 follows its pod slot, 1 joins the bow, 2 rides, 3 peels off, 4 rejoins the pod, 5 flees
       this.RV = new Float32Array(max); this.RA = new Float32Array(max); this.RYR = new Float32Array(max); this.RAL = new Float32Array(max); this.RLT = new Float32Array(max);
@@ -546,35 +574,35 @@ class Pod {
     this.AIR = new Uint8Array(max); this.PS = new Uint8Array(max); this.PVY = new Float32Array(max); this.PT = new Float32Array(max);   // per member: 0 swimming / 1 launched / 2 in the air, 1 = rising for a leap, vertical speed, seconds to the next leap
     this.br = new Breach(); this.brI = -1; this.bState = 0; this.bPlan = -1; this.bClock = 0; this.bT = 0; this.bD = 16; this.surfRun = 0; this.sT = 30;
   }
-  spawn(field, sub) {
-    const o = this.o, a = Math.atan2(sub.fwd.x, sub.fwd.z) + R(-1.8, 1.8), d = R(110, 140);
-    const px = sub.pos.x + Math.sin(a) * d, pz = sub.pos.z + Math.cos(a) * d, g = field.heightAt(px, pz);
-    const sp = pick(this.list, -g - 3);
-    if (-g < sp.min + 3) { this.timer = R(6, 14); return; }
+  spawn(field, sub, site = ringSite(field, sub, 125, 1.8, 3)) {
+    const o = this.o, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const px = site.x, pz = site.z, g = field.heightAt(px, pz), a = Math.atan2(px - sub.pos.x, pz - sub.pos.z);   // a: the bearing from the sub
+    const sp = pick(this.list, -g - 3, null, null, spStream(site));
+    if (-g < sp.min + 3) return;   // too shallow here (scripted spawns; planned sites are tested before)
     this.sp = sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); const pod = o.pod || sp.pod; this.n = Math.min(this.max, Math.floor(R(pod[0], pod[1] + 1)));
-    this.speed = R(o.speed[0], o.speed[1]); this.t = Math.random() * 50;
+    this.speed = R(o.speed[0], o.speed[1]); this.t = R(0, 50);
     this.pos.set(px, this.bandY(g + R(o.alt[0], o.alt[1]), g), pz);
     // head across the sub's path, passing at 20-50 m
-    const lat = R(20, 50) * (Math.random() < 0.5 ? 1 : -1);
+    const lat = R(20, 50) * rng.sign();
     this.yaw = Math.atan2(sub.pos.x + Math.cos(a) * lat - px, sub.pos.z - Math.sin(a) * lat - pz); this.pitch = 0; this.yawRate = 0; this.fyaw = this.yaw;
     const c = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
       const row = Math.floor((i + 1) / 2), side = i === 0 ? 0 : i % 2 ? 1 : -1;
       this.OFF[i * 3] = side * row * this.len * R(0.8, 1.3); this.OFF[i * 3 + 1] = R(-0.6, 0.6) * this.len * 0.4; this.OFF[i * 3 + 2] = -row * this.len * R(0.6, 1.0);
-      this.PH[i] = R(0, 6.28); this.SC[i] = this.len * (i > 0 && Math.random() < 0.2 ? R(0.5, 0.65) : R(0.88, 1.08)); // the odd calf
+      this.PH[i] = R(0, 6.28); this.SC[i] = this.len * (i > 0 && rng() < 0.2 ? R(0.5, 0.65) : R(0.88, 1.08)); // the odd calf
       this.P[i * 3] = this.pos.x; this.P[i * 3 + 1] = this.pos.y; this.P[i * 3 + 2] = this.pos.z;
       this.YAW[i] = this.yaw; this.PIT[i] = 0;
-      c.setHSL(o.hue + R(-0.03, 0.03), o.sat, 0.5).lerp(new THREE.Color(1, 1, 1), 1 - o.sat).multiplyScalar(R(0.9, 1.06));
+      c.setHSL(o.hue + R(-0.03, 0.03), o.sat, 0.5).lerp(_white, 1 - o.sat).multiplyScalar(R(0.9, 1.06));
       if (o.calf && this.SC[i] < this.len * 0.7) c.multiplyScalar(o.calf);   // calves are darker (belugas are born grey)
       this.mesh.setColorAt(i, c);
     }
-    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cur = 0; this.orb = Math.random() < 0.5 ? 1 : -1; if (this.HD) this.HD.fill(0);
+    this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cur = 0; this.orb = rng.sign(); if (this.HD) this.HD.fill(0);
     this.fq = o.beat[0] + this.speed * o.beat[1]; this.mat.userData.u.uFreq.value = this.fq;
-    this.rider = !!o.ride && Math.random() < 1 / 3; this.rp = 0; this.rdone = false; this.steadyT = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0);   // a third of the dolphin pods are riders, decided here so it stays rare and special
+    this.rider = !!o.ride && rng() < 1 / 3; this.rp = 0; this.rdone = false; this.steadyT = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0);   // a third of the dolphin pods are riders, decided here so it stays rare and special
     this.AIR.fill(0); this.PS.fill(0); this.PVY.fill(0); this.leaping = this.breaching = false; this.brI = -1; this.bState = 0; this.br.phase = 0; this.bClock = 0; this.surfRun = 0; this.sT = R(10, 40);
     for (let i = 0; i < this.n; i++) this.PT[i] = R(1, 8);
-    this.porp = sp.breach === 'porpoise' && Math.random() < 0.7;   // most dolphin pods cruise at the surface and porpoise while the sub is shallow
-    this.bPlan = sp.breach === 'full' && Math.random() < Math.min(1, 0.3 * breachK) ? R(30, 90) : -1; this.bD = R(15, 20);   // rare: about one orca pod in three has a breacher
+    this.porp = sp.breach === 'porpoise' && rng() < 0.7;   // most dolphin pods cruise at the surface and porpoise while the sub is shallow
+    this.bPlan = sp.breach === 'full' && rng() < Math.min(1, 0.3 * breachK) ? R(30, 90) : -1; this.bD = R(15, 20);   // rare: about one orca pod in three has a breacher
   }
   bandY(y, ground) { return bandY(this.sp, y, ground, this.len * 0.5 + 1.5); }
   update(dt, field, sub) {
@@ -649,7 +677,7 @@ class Pod {
           this.PVY[i] -= G * dt; this.P[j + 1] += this.PVY[i] * dt;
           const wl = sea.waterline(this.P[j], this.P[j + 2]);
           if (air === 1 && this.P[j + 1] > wl) { this.AIR[i] = 2; splashAt(this.P[j], wl, this.P[j + 2], clamp(this.PVY[i] / 9, 0.15, 0.5), 'out', this.PVY[i]); }
-          else if (air === 2 && this.P[j + 1] <= wl && this.PVY[i] < 0) { this.AIR[i] = 0; this.P[j + 1] = wl; splashAt(this.P[j], wl, this.P[j + 2], clamp(-this.PVY[i] / 9, 0.15, 0.5), 'in', this.PVY[i]); this.PT[i] = R(5, 12) / porpoiseK; this.PVY[i] *= 0.45; }
+          else if (air === 2 && this.P[j + 1] <= wl && this.PVY[i] < 0) { this.AIR[i] = 0; this.P[j + 1] = wl; splashAt(this.P[j], wl, this.P[j + 2], clamp(-this.PVY[i] / 9, 0.15, 0.5), 'in', this.PVY[i]); this.PT[i] = this.rng.R(5, 12) / porpoiseK; this.PVY[i] *= 0.45; }
           if (this.AIR[i] === 2) nAir++;
         } else {
           const rising = this.PS[i] === 1;
@@ -662,10 +690,10 @@ class Pod {
           if (guard) this.hullGuard(j, this.SC[i], sub);
           if (porping && spd >= 2.6) {   // every few seconds a member swings up under the surface, then leaves the water in a 0.6-1.2 m arc
             if (!rising) { if ((this.PT[i] -= dt) <= 0) { this.PS[i] = 1; this.PT[i] = 3.5; } }
-            else if (this.P[j + 1] > cap - 0.5) { this.PVY[i] = Math.sqrt(2 * G * (R(0.6, 1.2) + Math.max(0, sea.waterline(this.P[j], this.P[j + 2]) - this.P[j + 1]))); this.AIR[i] = 1; this.PS[i] = 0; }   // apex 0.6-1.2 m above the waterline
-            else if ((this.PT[i] -= dt) <= 0) { this.PS[i] = 0; this.PT[i] = R(3, 6); }
+            else if (this.P[j + 1] > cap - 0.5) { this.PVY[i] = Math.sqrt(2 * G * (this.rng.R(0.6, 1.2) + Math.max(0, sea.waterline(this.P[j], this.P[j + 2]) - this.P[j + 1]))); this.AIR[i] = 1; this.PS[i] = 0; }   // apex 0.6-1.2 m above the waterline
+            else if ((this.PT[i] -= dt) <= 0) { this.PS[i] = 0; this.PT[i] = this.rng.R(3, 6); }
           } else if (rising) this.PS[i] = 0;
-          if (this.surfRun > 0 && this.fx && Math.random() < dt * 0.4 && this.P[j + 1] > cap - this.SC[i] * 0.2) this.fx.emit(this.P[j] + Math.sin(this.YAW[i]) * this.SC[i] * 0.25, this.P[j + 2] + Math.cos(this.YAW[i]) * this.SC[i] * 0.25, this.SC[i], 0, 0);   // the blow of an orca at the surface
+          if (this.surfRun > 0 && this.fx && this.rng() < dt * 0.4 && this.P[j + 1] > cap - this.SC[i] * 0.2) this.fx.emit(this.P[j] + Math.sin(this.YAW[i]) * this.SC[i] * 0.25, this.P[j + 2] + Math.cos(this.YAW[i]) * this.SC[i] * 0.25, this.SC[i], 0, 0);   // the blow of an orca at the surface
         }
         const vx = this.P[j] - px, vy = this.P[j + 1] - py, vz = this.P[j + 2] - pz, h = Math.hypot(vx, vz);
         if (h > 1e-4) {   // heading follows the member's own motion, within 0.5 rad of the leader's and eased
@@ -705,17 +733,17 @@ class Pod {
     if (this.bState === 1) {
       this.bT += dt; const tY = Math.max(wl - this.bD, gA + L * 0.8 + 1);
       if (this.pos.y <= tY + 2) {
-        const i = 1 + Math.floor(Math.random() * (this.n - 1)); this.brI = i;
-        this.br.start(this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2], this.yaw, this.SC[i], Math.max(8, wl - this.P[i * 3 + 1]), this.v ?? this.speed, 0.45, 0.8); this.bState = 2;
+        const i = 1 + Math.floor(this.rng() * (this.n - 1)); this.brI = i;
+        this.br.start(this.rng, this.P[i * 3], this.P[i * 3 + 1], this.P[i * 3 + 2], this.yaw, this.SC[i], Math.max(8, wl - this.P[i * 3 + 1]), this.v ?? this.speed, 0.45, 0.8); this.bState = 2;
       } else if (this.bT > 60) { this.bState = 0; this.bPlan = -1; }
       return tY;
     }
     if (this.bState === 2) return wantY;
-    if (this.surfRun > 0) { this.surfRun -= dt; if (this.surfRun <= 0) this.sT = R(30, 60); return wl - L * 0.12 - 0.35; }
-    if ((this.sT -= dt) <= 0 && dSub < 170 && this.fear < 0.2) this.surfRun = R(8, 13);
+    if (this.surfRun > 0) { this.surfRun -= dt; if (this.surfRun <= 0) this.sT = this.rng.R(30, 60); return wl - L * 0.12 - 0.35; }
+    if ((this.sT -= dt) <= 0 && dSub < 170 && this.fear < 0.2) this.surfRun = this.rng.R(8, 13);
     return wantY;
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = this.o.next(); this.fear = 0; this.cur = 0; this.v = undefined; this.rp = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0); resetBend(this.mesh); if (this.HD) this.HD.fill(0);
+  despawn() { this.active = false; this.mesh.count = 0; this.fear = 0; this.cur = 0; this.v = undefined; this.rp = 0; this.calm = 1; this.nAg = 0; if (this.RM) this.RM.fill(0); resetBend(this.mesh); if (this.HD) this.HD.fill(0);
     this.AIR.fill(0); this.PS.fill(0); this.PVY.fill(0); this.leaping = this.breaching = false; this.brI = -1; this.bState = 0; this.br.phase = 0; this.surfRun = 0; }
   /** a steady cruise nearby arms the ride: speed 2.5 to 6 m/s, no boost, slow heading and pitch change, clear of the seabed and the surface; held for 2.5 s with the pod within 60 m */
   rideCheck(dt, field, sub) {
@@ -728,17 +756,17 @@ class Pod {
   }
   /** 2 to 4 of the members nearest to the sub swing in to slots 1.5 to 3 m ahead of its nose, left and right, slightly below; the others trail behind */
   rideStart(sub) {
-    const n = this.n, nR = Math.min(n - 1, 2 + Math.floor(Math.random() * 3)), P = this.P, idx = [];
+    const rng = this.rng, n = this.n, nR = Math.min(n - 1, 2 + Math.floor(rng() * 3)), P = this.P, idx = [];
     for (let i = 0; i < n; i++) idx.push(i);
     const d2 = (i) => (P[i * 3] - sub.pos.x) ** 2 + (P[i * 3 + 1] - sub.pos.y) ** 2 + (P[i * 3 + 2] - sub.pos.z) ** 2;
     idx.sort((a, b) => d2(a) - d2(b));
-    const nose = sub.radius * 1.6, s0 = Math.random() < 0.5 ? 1 : -1;
+    const nose = sub.radius * 1.6, s0 = rng.sign();
     for (let k = 0; k < nR; k++) {
       const i = idx[k], row = k >> 1, side = k % 2 ? -s0 : s0;
       this.RM[i] = 1; this.RV[i] = this.v ?? this.speed; this.RA[i] = 0; this.RYR[i] = this.yawRate; this.RW[i] = 0; this.RPH[i] = this.PH[i]; this.RTM[i] = 0;
-      this.RAL[i] = Math.min(nose + 3, nose + 1.7 + Math.random() * 0.8 + row * 0.4); this.RLT[i] = side * (1 + row * 0.9 + Math.random() * 0.3); this.RDY[i] = -0.5 - row * 0.2 - Math.random() * 0.15;
+      this.RAL[i] = Math.min(nose + 3, nose + 1.7 + rng() * 0.8 + row * 0.4); this.RLT[i] = side * (1 + row * 0.9 + rng() * 0.3); this.RDY[i] = -0.5 - row * 0.2 - rng() * 0.15;
     }
-    this.rp = 1; this.rt = 0; this.rjt = 0; this.rarr = false; this.rcancel = false; this.rdur = R(20, 45); this.rside = -s0; this.rsub = sub; this.nAg = nR; this.steadyT = 0;
+    this.rp = 1; this.rt = 0; this.rjt = 0; this.rarr = false; this.rcancel = false; this.rdur = rng.R(20, 45); this.rside = -s0; this.rsub = sub; this.nAg = nR; this.steadyT = 0;
   }
   /** ride bookkeeping: calm returns after it ends, cancel (flee) / end (peel off) decisions */
   rideTick(dt, field, sub) {
@@ -834,6 +862,7 @@ class Pod {
 export class Fauna {
   constructor(scene, field, quality = 1) {
     this.field = field; this.frame = 0;
+    const plan = this.plan = PLAN = new SpawnPlan(field.seed);   // what spawns where: a pure function of (seed, cell, time window), see spawnplan.js
     const fishGeos = new Map(FISH.map((sp) => sp.shape).filter((sh, i, a) => a.indexOf(sh) === i).map((sh) => [sh, fishGeometry(sh)]));   // one shared geometry per body shape
     this.swarms = [];
     const n = Math.round(14 * quality);
@@ -842,21 +871,30 @@ export class Fauna {
     const qg = squidGeometry();
     for (let i = 0; i < 2; i++) this.swarms.push(new Swarm(scene, qg, SQUID));
     this.cruisers = [
-      new Cruiser(scene, mantaGeometry(), MANTAS, { kind: 'manta', shy: 1.2, burst: 6, acc: 2.5, mat: { amp: 0.11, freq: 1.4, wave: 2.5, mode: 'flap' }, first: () => R(30, 90), next: () => R(70, 160),
+      new Cruiser(scene, mantaGeometry(), MANTAS, { kind: 'manta', shy: 1.2, burst: 6, acc: 2.5, mat: { amp: 0.11, freq: 1.4, wave: 2.5, mode: 'flap' },
         speed: [1.6, 2.4], alt: [3, 14], margin: 2, clear: 0.12, turn: 1.2, bank: 1.6, exotic: 0.05 }),
-      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.07, freq: 1.2, wave: 4, bend: true }, bend: [1.2, 0.8], first: () => R(60, 160), next: () => R(160, 360),
+      new Cruiser(scene, giantSquidGeometry(), GIANT_SQUID, { kind: 'giantsquid', shy: 1.5, burst: 8, acc: 5, mat: { amp: 0.07, freq: 1.2, wave: 4, bend: true }, bend: [1.2, 0.8],
         speed: [1.2, 2], alt: [3, 12], margin: 3, clear: 0.1, turn: 0.8, bank: 0.5, exotic: 0.05, pulse: true }),
     ];
     this.pods = [
-      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', ride: true, bend: [0.8, 0.6], shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], first: () => R(20, 60), next: () => R(60, 150), speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
-      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: [0.7, 0.5], shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], first: () => R(90, 200), next: () => R(200, 400), speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, dolphinGeometry(), DOLPHINS, 9, { kind: 'dolphin', ride: true, bend: [0.8, 0.6], shy: 0.8, burst: 10, acc: 2.4, jerk: 2, turn: 0.7, yawAcc: 0.5, beat: [1.4, 0.3, 4.5], speed: [3.4, 4.6], alt: [4, 16], bob: 1.1, hue: 0.58, sat: 0.12 }),
+      new Pod(scene, orcaGeometry(), ORCAS, 6, { kind: 'orca', bend: [0.7, 0.5], shy: 0.7, burst: 10.5, acc: 1.8, jerk: 1.5, turn: 0.45, yawAcc: 0.3, beat: [1.2, 0.26, 3.8], speed: [3, 4], alt: [5, 18], bob: 0.7, hue: 0.6, sat: 0.04 }),
       // narwhals: the males (with the tusk) travel in their own bachelor pods, females with calves and juveniles have none, so the two groups are two pods
-      new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', pod: [2, 4], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(110, 240), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
-      new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', pod: [2, 5], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], first: () => R(150, 300), next: () => R(320, 600), speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, narwhalGeometry({ tusk: true }), NARWHALS, 4, { kind: 'narwhal', tag: 'tusk', pod: [2, 4], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
+      new Pod(scene, narwhalGeometry({ tusk: false }), NARWHALS, 5, { kind: 'narwhal', tag: 'plain', pod: [2, 5], bend: [0.7, 0.5], shy: 0.7, burst: 9.5, acc: 1.8, jerk: 1.5, turn: 0.5, yawAcc: 0.32, beat: [1.2, 0.27, 3.8], speed: [2.6, 3.6], alt: [5, 22], bob: 0.6, hue: 0.6, sat: 0.04 }),
       // belugas: curious and gregarious: a slow sub draws the pod in, they circle it and turn their heads (flexible neck) toward it
-      new Pod(scene, belugaGeometry(), BELUGAS, 8, { kind: 'beluga', pod: [3, 8], bend: [0.8, 0.6], shy: 0.35, burst: 8.5, acc: 1.8, jerk: 1.5, turn: 0.55, yawAcc: 0.34, beat: [1.2, 0.28, 3.8], first: () => R(80, 200), next: () => R(220, 480), speed: [2, 3], alt: [4, 24], bob: 0.6, hue: 0.6, sat: 0.04, calf: 0.72,
+      new Pod(scene, belugaGeometry(), BELUGAS, 8, { kind: 'beluga', pod: [3, 8], bend: [0.8, 0.6], shy: 0.35, burst: 8.5, acc: 1.8, jerk: 1.5, turn: 0.55, yawAcc: 0.34, beat: [1.2, 0.28, 3.8], speed: [2, 3], alt: [4, 24], bob: 0.6, hue: 0.6, sat: 0.04, calf: 0.72,
         curious: { speed: 2.2, range: 90, hold: 14 }, head: { pivot: BELUGA_NECK, from: 0.29, to: 0.37, yaw: 1.0, pitch: 0.45, range: 60 } }),
     ];
+    // spawn sources: schools from 95 to 135 m, single animals and pods on the old rings; `dens` = planned sites per km2 and window at rate 1 (calibrated against the timer system this replaced)
+    this.defs = {
+      fish: plan.define('fauna.fish', { dens: DENS.fish, win: FAST, cap: 1, minD: 95, maxD: 135, test: swarmTest(FISH), species: swarmSpecies(FISH) }),
+      squid: plan.define('fauna.squid', { dens: DENS.squid, win: FAST, cap: 2, minD: 95, maxD: 135, test: swarmTest(SQUID), species: swarmSpecies(SQUID) }),
+      shark: depthDef(plan, 'fauna.shark', SHARKS, 4, { dens: DENS.shark, cap: peak('shark'), minD: 100, maxD: 130, land: 8 }),
+      whale: depthDef(plan, 'fauna.whale', WHALES, 12, { dens: DENS.whale, cap: peak('whale'), minD: 140, maxD: 160, land: 14 }),
+    };
+    for (const c of this.cruisers) c.def = depthDef(plan, 'fauna.' + c.o.kind, c.list, c.o.margin, { dens: DENS[c.o.kind], cap: peak(c.o.kind), minD: 100, maxD: 130, thin: true });
+    for (const p of this.pods) p.def = depthDef(plan, 'fauna.' + p.o.kind + (p.o.tag ? '.' + p.o.tag : ''), p.list, 3, { dens: DENS[p.o.kind + (p.o.tag ? '.' + p.o.tag : '')], cap: peak(p.o.kind), minD: 110, maxD: 140, thin: true });
     const sg = Object.fromEntries(SHARKS.map((s) => [s.id, sharkGeometry(s.id)]));
     this.sharks = [0, 1, 2].map(() => new Shark(scene, sg));
     this.whale = new Whale(scene, { humpback: humpbackGeometry(), blue: blueWhaleGeometry() });
@@ -887,52 +925,59 @@ export class Fauna {
   addGroup(g) { this.groups.push(g); return g; }
   biome(x, z) { return this.field.biomeAt ? this.field.biomeAt(x, z) : DEFAULT_BIOME; }
   init(sub) {
-    for (const s of this.swarms) { s.spawn(this.field, sub); // initial: closer so the first view is alive
-      const a = Math.random() * 6.28, d = 25 + Math.random() * 85;
-      const g = this.field.heightAt(sub.pos.x + Math.sin(a) * d, sub.pos.z + Math.cos(a) * d);
-      const dx = sub.pos.x + Math.sin(a) * d - s.c.x, dz = sub.pos.z + Math.cos(a) * d - s.c.z;
-      s.c.set(sub.pos.x + Math.sin(a) * d, Math.min(-4, g + s.alt), sub.pos.z + Math.cos(a) * d);
-      s.home.copy(s.c);
-      for (let i = 0; i < s.n; i++) { s.P[i * 3] += dx; s.P[i * 3 + 1] = s.c.y + s.O[i * 3 + 1]; s.P[i * 3 + 2] += dz; }
+    // the first view is alive: the planned schools are taken from 25 m out (later ones appear on the ring from 95 m)
+    for (let i = 0; i < this.swarms.length; i++) {
+      const site = this.plan.claim(i < this.nFish ? this.defs.fish : this.defs.squid, sub, 1, this.field, this, 25, 135);
+      if (site) this.swarms[i].spawn(this.field, sub, site);
     }
-    this.sharks.forEach((s, i) => { s.timer = i === 0 ? 4 : R(25, 90); });
   }
+  /** debug / tests (`__game.fauna.spawnPlan(x, z, radius)`): every planned site of the current windows around (x, z), default the sub and 200 m: [{ id, group, key, species, x, z, state: fresh | used | rejected, need }] */
+  spawnPlan(x = this.lastSub ? this.lastSub.pos.x : 0, z = this.lastSub ? this.lastSub.pos.z : 0, radius = 200) { return this.plan.sitesNear(x, z, radius, this.field); }
   update(dt, sub, phase = 'day') {
     this.lastSub = sub;
     this.frame++; this.phase = phase;
-    const rate = this._rate; this._ph = phase;
+    const rate = this._rate, field = this.field, plan = this.plan, defs = this.defs;
+    this._ph = phase;
     const th = this.threats; th.length = 0;
     th.push({ x: sub.pos.x, y: sub.pos.y, z: sub.pos.z, r: 2 + Math.pow(sub.speed, 1.5) * 2.2 });
     for (const s of this.sharks) if (s.active) th.push({ x: s.pos.x, y: s.pos.y, z: s.pos.z, r: 16 });
     for (const p of this.pods) if (p.active) th.push({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: p.sp.id === 'orca' ? 20 : 12 });
     for (const c of this.cruisers) if (c.active && c.sp.id === 'giantsquid') th.push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 12 });
-    const schoolsK = schoolsShare(), fishOut = allOff(FISH) ? 0 : Math.round(this.nFish * (FISH_OUT[phase] ?? 1) * schoolsK), squidOut = allOff(SQUID) ? 0 : Math.round((SQUID_OUT[phase] ?? 1) * schoolsK);
+    // schools: the share of the pool that is out is the thinning of the planned sites (reef fish hide in the coral at night, squid come up at night)
+    const schoolsK = schoolsShare(), fishRate = allOff(FISH) ? 0 : schoolsK * (FISH_OUT[phase] ?? 1), squidRate = allOff(SQUID) ? 0 : schoolsK * (SQUID_OUT[phase] ?? 1);
     for (let i = 0; i < this.swarms.length; i++) {
       const sw = this.swarms[i]; sw.phase = phase;
-      const allowed = i < this.nFish ? i < fishOut : i - this.nFish < squidOut;
-      const d = sw.active ? Math.hypot(sw.c.x - sub.pos.x, sw.c.z - sub.pos.z) : 1e9;
-      if (!allowed) { if (sw.active && d > 110) sw.hide(); if (!sw.active) continue; }   // retire unseen, never pop out in view
-      else if (!sw.active || d > 165) { sw.spawn(this.field, sub); continue; }
-      sw.update(dt, this.frame, this.field, sub, th);
+      if (sw.active) {
+        if (Math.hypot(sw.c.x - sub.pos.x, sw.c.z - sub.pos.z) <= 165) { sw.update(dt, this.frame, field, sub, th); continue; }
+        sw.hide();   // out of range: the next planned site on the ring takes its place
+      }
+      if ((sw.scan -= dt) > 0) continue;
+      sw.scan = SCAN;
+      const fish = i < this.nFish, site = plan.claim(fish ? defs.fish : defs.squid, sub, fish ? fishRate : squidRate, field, this);
+      if (site) { sw.spawn(field, sub, site); sw.update(dt, this.frame, field, sub, th); }
     }
     for (const s of this.sharks) {
-      if (s.active) s.update(dt, this.field, sub);
-      else { s.timer -= dt * rate('shark'); if (s.timer <= 0) s.spawn(this.field, sub); }
+      if (s.active) { s.update(dt, field, sub); continue; }
+      if ((s.scan -= dt) > 0) continue;
+      s.scan = SCAN;
+      const site = plan.claim(defs.shark, sub, rate('shark'), field, this); if (site) s.spawn(field, sub, site);
     }
     const cp = this._cp; cp.length = 0;
     for (let i = 0; i < this.cruisers.length; i++) cp.push(this.cruisers[i]);
     for (let i = 0; i < this.pods.length; i++) cp.push(this.pods[i]);
     for (let i = 0; i < cp.length; i++) {
       const c = cp[i];
-      if (c.active) c.update(dt, this.field, sub);
-      else { c.timer -= dt * rate(c.o.kind); if (c.timer <= 0) c.spawn(this.field, sub); }
+      if (c.active) { c.update(dt, field, sub); continue; }
+      if ((c.scan -= dt) > 0) continue;
+      c.scan = SCAN;
+      const site = plan.claim(c.def, sub, rate(c.o.kind), field, this); if (site) c.spawn(field, sub, site);
     }
     const ctx = this._ctx; ctx.phase = phase; ctx.profile = this.profile; ctx.frame = this.frame; ctx.sub = sub;
     const push = this._push;
     for (const g of this.groups) { g.update(dt, sub, ctx); if (g.threats) g.threats(push); }
     const w = this.whale;
-    if (w.active) w.update(dt, this.field, sub);
-    else { w.timer -= dt * rate('whale'); if (w.timer <= 0) w.spawn(this.field, sub); }
+    if (w.active) w.update(dt, field, sub);
+    else if ((w.scan -= dt) <= 0) { w.scan = SCAN; const site = plan.claim(defs.whale, sub, rate('whale'), field, this); if (site) w.spawn(field, sub, null, site); }
     this.voices.n = 0;
     if (w.active && w.sp) this._addVoice(w, w.sp.id, w.pos);
     for (const g of this.groups) if (g.voices) g.voices(this._addVoice);
@@ -969,10 +1014,10 @@ export class Fauna {
     const p = this.pods.find((q) => q.o.kind === 'orca'); if (!p) return null;
     p.despawn(); p.spawn(this.field, sub); if (!p.active) return null;
     const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, wl = sea.waterline(x, z), g = this.field.heightAt(x, z);
-    const D = Math.max(8, Math.min(R(15, 20), -g - p.len * 0.8 - 2)), y = wl - D, dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
+    const D = Math.max(8, Math.min(p.rng.R(15, 20), -g - p.len * 0.8 - 2)), y = wl - D, dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
     p.pos.set(x, y, z); p.yaw = sub.yaw + (lat > 0 ? -1 : 1) * 1.45; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = false; p.bPlan = -1; p.porp = false;
     for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = p.yaw; p.PIT[i] = 0; }
-    const i = Math.min(1, p.n - 1); p.brI = i; p.bState = 2; p.br.start(p.P[i * 3], p.P[i * 3 + 1], p.P[i * 3 + 2], p.yaw, p.SC[i], D, p.speed, 0.45, 0.8);
+    const i = Math.min(1, p.n - 1); p.brI = i; p.bState = 2; p.br.start(p.rng, p.P[i * 3], p.P[i * 3 + 1], p.P[i * 3 + 2], p.yaw, p.SC[i], D, p.speed, 0.45, 0.8);
     return p;
   }
   /** scripted shots / tests: a dolphin pod (a bow rider unless `rider` is false) `ahead` m in front of the sub and `lat` m to the side, level with it, heading the way the sub does; null if the water is too shallow.
@@ -983,7 +1028,7 @@ export class Fauna {
     const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), x = sub.pos.x + hx * ahead + hz * lat, z = sub.pos.z + hz * ahead - hx * lat, y = porpoise ? -2.4 : Math.max(sub.pos.y, this.field.heightAt(x, z) + 6);
     const dx = x - p.pos.x, dy = y - p.pos.y, dz = z - p.pos.z;
     p.pos.set(x, y, z); p.yaw = sub.yaw; p.yawRate = 0; p.v = undefined; p.fear = 0; p.rider = rider && !porpoise; p.porp = porpoise;
-    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = sub.yaw; p.PIT[i] = 0; p.PT[i] = R(0.5, 4); }
+    for (let i = 0; i < p.n; i++) { p.P[i * 3] += dx; p.P[i * 3 + 1] += dy; p.P[i * 3 + 2] += dz; p.YAW[i] = sub.yaw; p.PIT[i] = 0; p.PT[i] = p.rng.R(0.5, 4); }
     return p;
   }
 }

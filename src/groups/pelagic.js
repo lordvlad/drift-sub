@@ -10,6 +10,8 @@ import { PELAGIC_SHEETS } from '../data/pelagic-sheets.js';
 import * as M from '../models/pelagic.js';
 import { registerModel } from '../models/registry.js';
 import { FlyingSchool } from './flyingfish.js';
+import { rngFor } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 
 /**
  * Open-ocean animals (barracuda's places) and cave / arch / wreck / reef-labyrinth animals (manta's places).
@@ -19,7 +21,6 @@ import { FlyingSchool } from './flyingfish.js';
  * All meshes are allocated once; animals are recycled when far away, so memory is bounded.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -81,6 +82,16 @@ registerSheets(PELAGIC_SHEETS);
 // spawn-rate multiplier by active submarine: the barracuda's places are open water, the manta's are caves / wrecks / reef mazes
 const PROF = { open: { barracuda: 2.3, lemon: 1, manta: 0.5, squid: 0.7 }, cave: { manta: 2.3, lemon: 1, barracuda: 0.5, squid: 0.7 } };
 
+// spawn plan (src/spawnplan.js): one definition per species, key pelagic.<id>. dens = candidate sites per km2 per 10-minute window at spawn multiplier 1, calibrated by simulation against the timer system
+// this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md); the species whose habitat filter (affinity roll, depth window, landmark snap) rejects more sites carry more sites.
+// cap = highest multiplier honoured = act max x weight / 2 x the matching sub's 2.3 (x2 for species with a second slot: both slots draw from the same sites, see update).
+const SPAWN = {
+  yellowfin: { dens: 8.38, cap: 9 }, mahi: { dens: 8.72, cap: 9 }, gbarracuda: { dens: 6.91, cap: 8 }, hammerhead: { dens: 11.4, cap: 3 }, bannerfish: { dens: 18.6, cap: 7 },
+  sailfish: { dens: 7.05, cap: 2 }, moray: { dens: 15.3, cap: 9 }, goliath: { dens: 16.7, cap: 2 }, hawksbill: { dens: 18.1, cap: 2 }, octopus: { dens: 13.7, cap: 5 },
+  moonfish: { dens: 6.47, cap: 2 }, flyingfish: { dens: 11.6, cap: 4 },
+};
+const SNAP = 100;   // how far (m) a landmark may pull a planned site toward it
+
 // ───────────────────────────── spawn sites ─────────────────────────────
 const _b = {};
 function biomeOf(f, x, z) {
@@ -94,26 +105,32 @@ function affinity(sp, f, x, z) {
   for (const k in sp.aff) s = Math.max(s, (k === 'rock' ? f.rockAt(x, z) : b[k] || 0) * sp.aff[k]);
   return s;
 }
-/** A place for a new animal 92-150 m from the sub (never in plain sight): near a matching landmark, else the best biome match on a ring ahead. */
-function findSpot(f, sub, sp, minD = 92, maxD = 150) {
-  const sx = sub.pos.x, sz = sub.pos.z;
-  if (sp.near && f.featuresNear && Math.random() < sp.nearChance) {
-    const c = f.featuresNear(sx, sz, 175).filter((ft) => sp.near.includes(ft.type) && Math.hypot(ft.x - sx, ft.z - sz) > minD && Math.hypot(ft.x - sx, ft.z - sz) < 190);
-    if (c.length) {
-      const ft = c[Math.floor(Math.random() * c.length)], a = R(0, TAU), d = Math.sqrt(Math.random()) * Math.min(ft.r * 0.6, 30);
-      const x = ft.x + Math.cos(a) * d, z = ft.z + Math.sin(a) * d, g = f.heightAt(x, z);
-      if (-g >= sp.min + 1.5 && !(sp.bottom && -g > sp.max)) return { x, z, g, feature: ft };
+/**
+ * The old spot filters, applied once to a planned site (site.x, site.z) with the stream `r` (the same stream gives the same answer, so the plan listing and the spawn agree): with probability
+ * sp.nearChance the site snaps into a matching landmark within SNAP m (the place inside it is seeded), else the seabed under it must lie in the depth window and its biome match
+ * (affinity x 0.75-1 against the species' threshold). Writes the place to site.spot ({ x, z, g, feature? }; g = seabed height) and returns true, or false when the site never spawns.
+ * `sub` (null for listings) keeps a snapped place out of plain sight (>= minD) and inside the despawn range (<= maxD + 25): otherwise the site's own place is used.
+ */
+function placeFor(sp, f, site, r, sub, minD, maxD) {
+  const x = site.x, z = site.z;
+  if (sp.near && f.featuresNear && r() < sp.nearChance) {
+    const c = f.featuresNear(x, z, SNAP); let k = 0;
+    for (let i = 0; i < c.length; i++) if (sp.near.includes(c[i].type) && Math.hypot(c[i].x - x, c[i].z - z) < SNAP) k++;
+    if (k) {
+      let pick = Math.floor(r() * k), ft = null;
+      for (let i = 0; i < c.length; i++) if (sp.near.includes(c[i].type) && Math.hypot(c[i].x - x, c[i].z - z) < SNAP && pick-- === 0) { ft = c[i]; break; }
+      const a = r.R(0, TAU), d = Math.sqrt(r()) * Math.min(ft.r * 0.6, 30), sx = ft.x + Math.cos(a) * d, sz = ft.z + Math.sin(a) * d, g = f.heightAt(sx, sz);
+      if (-g >= sp.min + 1.5 && !(sp.bottom && -g > sp.max)) {
+        const ds = sub ? Math.hypot(sx - sub.pos.x, sz - sub.pos.z) : minD;
+        if (ds >= minD && ds <= maxD + 25) { site.spot = { x: sx, z: sz, g, feature: ft }; return true; }
+      }
     }
   }
-  const head = Math.atan2(sub.fwd.x, sub.fwd.z);
-  let best = null;
-  for (let i = 0; i < 9; i++) {
-    const a = head + R(-2.4, 2.4), d = R(minD, maxD), x = sx + Math.sin(a) * d, z = sz + Math.cos(a) * d, g = f.heightAt(x, z);
-    if (-g < sp.min + 1.5 || (sp.bottom && -g > sp.max)) continue;
-    const s = affinity(sp, f, x, z) * R(0.75, 1);
-    if (!best || s > best.s) best = { x, z, g, s };
-  }
-  return best && best.s >= sp.thresh ? best : null;
+  const g = f.heightAt(x, z);
+  if (-g < sp.min + 1.5 || (sp.bottom && -g > sp.max)) return false;
+  if (affinity(sp, f, x, z) * r.R(0.75, 1) < sp.thresh) return false;
+  site.spot = { x, z, g };
+  return true;
 }
 const BAND = (sp, y, g, m) => bandY(sp, y, g, m);
 
@@ -129,16 +146,16 @@ class School {
     this.P = new Float32Array(n * 3); this.V = new Float32Array(n * 3); this.D = new Float32Array(n * 3); this.O = new Float32Array(n * 3);
     this.W = new Float32Array(n); this.PH = new Float32Array(n); this.SZ = new Float32Array(n);
     this.GH = new Float32Array(n); this.GX = new Float32Array(n); this.GZ = new Float32Array(n);   // per member: cached seabed height under it and where that was probed (see update)
-    this.sid = SID++ % 4; this.cC = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probe for the school's centre
+    this.stag = SID++ % 4; this.rng = null; this.sid = ''; this.def = null; this.mate = null; this.scanT = 0; this.cC = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // stag: probe stagger; rng / sid: the planned site's stream and stable id (set at spawn); mate: the other slot of the species; cC: cached seabed probe for the school's centre
     this.c = new THREE.Vector3(); this.vc = new THREE.Vector3(); this.home = new THREE.Vector3();
-    this.active = false; this.timer = R(1, 12); this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1;
+    this.active = false; this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1;
   }
-  spawn(spot, sub, ctx) {
-    const sp = this.sp, n = this.n = Math.floor(R(sp.count[0], sp.count[1] + 1));
+  spawn(site, sub, ctx) {
+    const spot = site.spot, rng = this.rng = site.rng, R = rng.R, sp = this.sp, n = this.n = rng.int(sp.count[0], sp.count[1]); this.sid = site.sid;
     this.size = R(sp.len[0], sp.len[1]) * sizeMul(sp);
     this.radius = clamp(sp.r0 + Math.cbrt(n) * sp.rk * (0.6 + this.size * 0.4), sp.r0, sp.rmax);
     this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0; this.hid = -1;
-    this.t = Math.random() * 100; this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
+    this.t = R(0, 100); this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
     this.depth = R(sp.depth[0], sp.depth[1]);
     this.home.set(spot.x, 0, spot.z);
     this.c.set(spot.x, this.wantY(spot.g, 0), spot.z); this.vc.set(0, 0, 0);
@@ -146,7 +163,7 @@ class School {
     const col = this.mesh.instanceColor, c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       const j = i * 3; let x, y, z; do { x = R(-1, 1); y = R(-1, 1); z = R(-1, 1); } while (x * x + y * y + z * z > 1);
-      this.O[j] = x; this.O[j + 1] = y; this.O[j + 2] = z; this.W[i] = R(0.3, 0.9) * (Math.random() < 0.5 ? -1 : 1); this.PH[i] = R(0, TAU);
+      this.O[j] = x; this.O[j + 1] = y; this.O[j + 2] = z; this.W[i] = R(0.3, 0.9) * rng.sign(); this.PH[i] = R(0, TAU);
       this.SZ[i] = this.size * R(0.88, 1.12);
       c.setScalar(R(0.9, 1.12) * (GAIN[sp.id] ?? 1)); col.setXYZ(i, c.r, c.g, c.b);
     }
@@ -173,7 +190,7 @@ class School {
    */
   centreGround(field, a, b, frame, ahead) {
     const c = this.cC, px = ahead ? this.c.x : a, pz = ahead ? this.c.z : b, dx = px - c.x, dz = pz - c.z;
-    if (!c.ok || (frame + this.sid) % 3 === 0 || dx * dx + dz * dz > clipTravel(this.c.y - c.v) || (ahead && Math.abs(Math.atan2(a, b) - c.yaw) > 0.12)) {
+    if (!c.ok || (frame + this.stag) % 3 === 0 || dx * dx + dz * dz > clipTravel(this.c.y - c.v) || (ahead && Math.abs(Math.atan2(a, b) - c.yaw) > 0.12)) {
       c.ok = true; c.x = px; c.z = pz;
       if (ahead) { c.yaw = Math.atan2(a, b); c.v = Math.max(field.heightAt(px + a * 12, pz + b * 12), field.heightAt(px + a * 26, pz + b * 26)); } else c.v = field.heightAt(a, b);
     }
@@ -263,7 +280,7 @@ class School {
     this.mat.userData.u.uFreq.value = Math.min(sp.mode === 'hover' ? 9 : 15, sp.mat.freq * (0.55 + spd / Math.max(0.5, this.cruise) * 0.35) / (0.6 + this.size * 0.3));
     if (Math.hypot(this.c.x - sub.pos.x, this.c.z - sub.pos.z) > 195) this.despawn();
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = R(25, 70); resetBend(this.mesh); }
+  despawn() { this.active = false; this.mesh.count = 0; resetBend(this.mesh); }
   threat(push) {
     const sp = this.sp; if (sp.id === 'hammerhead') push({ x: this.c.x, y: this.c.y, z: this.c.z, r: this.radius + 8 });
     else if (sp.id === 'gbarracuda') push({ x: this.c.x, y: this.c.y, z: this.c.z, r: this.radius + 5 });
@@ -291,10 +308,11 @@ class Animal {
     this.sp = sp; this.slot = slot; this.mat = makeCreatureMaterial({ ...sp.mat, bend: !!sp.bend }); if (GAIN[sp.id]) this.mat.color.setScalar(GAIN[sp.id]);
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fear = 0; this.fs = 0; this.len = 1; this.t = 0; this.active = false;
-    this.timer = R(2, 14);
-    this.sid = SID++ % 4; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cH = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probes (see stale())
+    this.stag = SID++ % 4; this.rng = null; this.sid = ''; this.def = null; this.mate = null; this.scanT = 0; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cH = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // stag: probe stagger; rng / sid: the planned site's stream and stable id (set at spawn); mate: the other slot of the species; cA / cH: cached seabed probes (see stale())
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
+  /** take the planned site: its stable id and its stream (every later decision of this animal draws from it); returns its place { x, z, g } */
+  bind(site) { this.sid = site.sid; this.rng = site.rng; return site.spot; }
   /** smoothed fear of the sub (0..1) from the point (x, y, z); returns the bearing pointing away from the sub */
   scare(sub, dt, sens, x = this.pos.x, y = this.pos.y, z = this.pos.z) {
     const f = alarm(sub, x, y, z, sens);
@@ -303,7 +321,7 @@ class Animal {
     return Math.atan2(x - sub.pos.x, z - sub.pos.z);
   }
   /**
-   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; animals are staggered by sid), at once after
+   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; animals are staggered by stag), at once after
    * the travel that could eat the animal's clearance above the cached value (see clipTravel), and when the heading turned by more than 0.12 rad since.
    */
   stale(c, yaw = c.yaw) {
@@ -312,7 +330,7 @@ class Animal {
     return mv > clipTravel(this.pos.y - c.v);
   }
   /** stamp a fresh probe c: valid for 3 frames when fast, 4 when cruising, 6 when slow (+ the animal's stagger on the first one) */
-  probed(c, v, yaw = 0) { const w = this.v ?? 0; c.f = this.group.frame + (w > 4 ? 3 : w > 1.5 ? 4 : 6) + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; return v; }
+  probed(c, v, yaw = 0) { const w = this.v ?? 0; c.f = this.group.frame + (w > 4 ? 3 : w > 1.5 ? 4 : 6) + (c.ok ? 0 : this.stag); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; return v; }
   /** highest seabed under the animal and the next few lookahead points (cached, see stale()) */
   ahead(field, ax, az, dists) {
     const c = this.cA, yaw = Math.atan2(ax, az);
@@ -323,7 +341,7 @@ class Animal {
   /** seabed height under the animal (cached, see stale()) */
   groundAt(field) { const c = this.cH; return this.stale(c) ? this.probed(c, field.heightAt(this.pos.x, this.pos.z)) : c.v; }
   ground(field, clear) { const g = this.groundAt(field) + clear; if (this.pos.y < g) this.pos.y = g; }
-  despawn() { this.active = false; this.mesh.visible = false; this.cA.ok = this.cH.ok = false; this.timer = R(40, 110); this.v = undefined; this.fs = 0; this.fear = 0; this.mat.userData.u.uBend.value.set(0, 0); }
+  despawn() { this.active = false; this.mesh.visible = false; this.cA.ok = this.cH.ok = false; this.v = undefined; this.fs = 0; this.fear = 0; this.mat.userData.u.uBend.value.set(0, 0); }
   /**
    * Body curve of a long animal (see Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate (`yr`, default this.yawRate), up / down with the pitch rate
    * (this.pitch against `pitch0`, the pitch before this frame's change). Uses the species' sp.bend = { cap } (see arcBend in bend.js).
@@ -352,16 +370,16 @@ class Animal {
 
 /** Sailfish: cruises slowly, then hunts a school at 10 m/s in bursts; tires and goes back to cruising. */
 class Sailfish extends Animal {
-  spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    this.cruise = R(1.5, 2.3); this.t = Math.random() * 50; this.hunt = 0; this.rest = R(8, 25); this.prey = null; this.v = undefined;
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+    this.cruise = R(1.5, 2.3); this.t = R(0, 50); this.hunt = 0; this.rest = R(8, 25); this.prey = null; this.v = undefined;
     this.depth = R(5, 20);
     this.pos.set(spot.x, BAND(sp, -this.depth, spot.g, 3), spot.z);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-0.8, 0.8); this.pitch = 0; this.roll = 0; this.yawRate = 0;
     this.active = true; this.mesh.visible = true; this.place();
   }
   update(dt, sub, ctx) {
-    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp;
+    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp, R = this.rng.R;
     const away = this.scare(sub, dt, 0.9);
     let want = this.yaw + 0.25 * Math.sin(t * 0.17) * 3 + 0.12 * Math.sin(t * 0.43 + 1) * 3, drive = this.fs, wantDepth = this.depth + 4 * Math.sin(t * 0.05);
     if (this.hunt > 0) {
@@ -399,7 +417,7 @@ class Sailfish extends Animal {
     if (this.distTo(sub) > 200) this.despawn();
   }
   startHunt(ctx) {
-    let best = null, bd = 120;
+    const R = this.rng.R; let best = null, bd = 120;
     const near = (s) => { const d = Math.hypot(s.c.x - this.pos.x, s.c.z - this.pos.z); if (d < bd && d > 12) { bd = d; best = s; } };
     for (const s of this.group.schools) if (s.active && s.sp.id !== 'hammerhead' && s.sp.id !== 'gbarracuda') near(s);
     if (this.group.fauna) for (const s of this.group.fauna.swarms) if (s.active) near(s);
@@ -411,9 +429,9 @@ class Sailfish extends Animal {
 
 /** Goliath grouper: hangs near a wreck / cave / reef, turns to face a slow sub, and retreats (with a short burst) from a fast one. */
 class Grouper extends Animal {
-  spawn(spot, sub, ctx) {
-    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    this.t = Math.random() * 50; this.v = undefined;
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+    this.t = R(0, 50); this.v = undefined;
     this.home = new THREE.Vector3(spot.x, 0, spot.z); this.alt = R(1.3, 3.2);
     let y = BAND(sp, spot.g + this.alt + this.len * 0.2, spot.g, this.len * 0.3);
     this.pos.set(spot.x, y, spot.z); this.yaw = R(0, TAU); this.pitch = 0; this.roll = 0; this.yawRate = 0; this.cruise = R(0.15, 0.35);
@@ -451,9 +469,9 @@ class Grouper extends Animal {
 
 /** Moonfish (opah): a deep, round, slow disc that hangs in the blue and rows itself along with its pectoral fins; flees in a short sprint. */
 class Moonfish extends Animal {
-  spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    this.t = Math.random() * 50; this.v = undefined; this.cruise = R(0.45, 0.8); this.depth = R(28, 52);
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+    this.t = R(0, 50); this.v = undefined; this.cruise = R(0.45, 0.8); this.depth = R(28, 52);
     this.pos.set(spot.x, BAND(sp, -this.depth, spot.g, this.len * 0.6 + 2), spot.z);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0;
     this.active = true; this.mesh.visible = true; this.place();
@@ -484,15 +502,15 @@ class Moonfish extends Animal {
 
 /** Hawksbill: glides over reefs and ledges, now and then swimming up for a breath at the shallowest edge of its band. */
 class Hawksbill extends Animal {
-  spawn(spot, sub, ctx) {
-    const sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
-    this.t = Math.random() * 50; this.v = undefined; this.cruise = R(0.65, 1.0); this.alt = R(2.5, 7); this.air = R(40, 100); this.breath = 0;
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+    this.t = R(0, 50); this.v = undefined; this.cruise = R(0.65, 1.0); this.alt = R(2.5, 7); this.air = R(40, 100); this.breath = 0;
     this.pos.set(spot.x, BAND(sp, spot.g + this.alt, spot.g, this.len * 0.4), spot.z);
     this.yaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2); this.pitch = 0; this.roll = 0; this.yawRate = 0;
     this.active = true; this.mesh.visible = true; this.place();
   }
   update(dt, sub, ctx) {
-    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp, L = this.len;
+    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp, L = this.len, R = this.rng.R;
     const away = this.scare(sub, dt, 0.7);
     if (this.breath > 0) this.breath -= dt; else { this.air -= dt; if (this.air <= 0) { this.breath = R(14, 22); this.air = R(60, 130); } }
     const up = this.breath > 6;   // rising for the first part of a breath, hanging at the top, then drifting down again
@@ -527,8 +545,8 @@ class Moray extends Animal {
     this.rock = new THREE.Mesh(DEN_GEO[0] ||= M.denRockGeometry({ seed: 3 }), this.rockMat); this.rock.frustumCulled = false; this.rock.visible = false; scene.add(this.rock);
     this.hole = new THREE.Vector3(); this.dir = new THREE.Vector3(); this.rockPos = new THREE.Vector3();
   }
-  spawn(spot, sub, ctx) {
-    const sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp, f = ctx.field; this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(this.len);
     const rs = this.rs = R(0.55, 0.8) * (this.len / 1.7);
     // the den opens toward the sub's side of the ledge; the rock sits on the lowest ground under it, with the hole kept above the ground at its mouth
     this.denYaw = Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2);
@@ -539,7 +557,7 @@ class Moray extends Animal {
     this.rock.position.copy(this.rockPos); this.rock.rotation.set(0, this.denYaw, 0); this.rock.scale.set(rs, rs, rs);
     this.rock.visible = true;
     this.dir.set(dx, 0, dz); this.hole.set(hx, holeY, hz);
-    this.state = 'den'; this.p = 0; this.t = Math.random() * 50; this.v = undefined; this.cool = R(10, 40);
+    this.state = 'den'; this.p = 0; this.t = R(0, 50); this.v = undefined; this.cool = R(10, 40);
     this.yaw = this.denYaw; this.pitch = 0; this.roll = 0; this.yawRate = 0;
     this.active = true; this.mesh.visible = true; this.den();
   }
@@ -551,7 +569,7 @@ class Moray extends Animal {
   }
   head() { const L = this.len, cp = Math.cos(this.pitch); return [this.pos.x + Math.sin(this.yaw) * cp * 0.5 * L, this.pos.y, this.pos.z + Math.cos(this.yaw) * cp * 0.5 * L]; }
   update(dt, sub, ctx) {
-    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp, L = this.len, u = this.mat.userData.u;
+    this.t += dt; const t = this.t, field = ctx.field, sp = this.sp, L = this.len, u = this.mat.userData.u, R = this.rng.R;
     const [hx, hy, hz] = this.head();
     const away = this.scare(sub, dt, 0.75, hx, hy, hz);
     const night = ctx.phase === 'night', dusk = ctx.phase === 'dawn' || ctx.phase === 'evening';
@@ -561,7 +579,7 @@ class Moray extends Animal {
       this.cool -= dt;
       if (this.cool <= 0 && this.fs < 0.05 && this.p > 0.2) {
         this.cool = R(20, 60);
-        if (Math.random() < (night ? 0.8 : dusk ? 0.35 : 0.05)) this.go(ctx);
+        if (this.rng.chance(night ? 0.8 : dusk ? 0.35 : 0.05)) this.go(ctx);
       }
       this.den(); u.uAmp.value = 0.012 + 0.012 * Math.sin(t * 2.2); this.bendBody(dt, 0, this.pitch, 0);   // in the hole the body is straight (no turn)
     } else {
@@ -596,10 +614,10 @@ class Moray extends Animal {
     this.place();
     if (this.distTo(sub) > 200) this.despawn();
   }
-  go(ctx) { this.state = 'out'; this.leg = R(10, 22); this.wp = this.pickWp(ctx.field); this.v = undefined; this.fs = 0; }
+  go(ctx) { const R = this.rng.R; this.state = 'out'; this.leg = R(10, 22); this.wp = this.pickWp(ctx.field); this.v = undefined; this.fs = 0; }
   /** a waypoint within the depth band, around the den */
   pickWp(field) {
-    let x = this.hole.x, z = this.hole.z;
+    const R = this.rng.R; let x = this.hole.x, z = this.hole.z;
     for (let i = 0; i < 6; i++) { const a = R(0, TAU), d = R(6, 18), px = this.hole.x + Math.cos(a) * d, pz = this.hole.z + Math.sin(a) * d, g = -field.heightAt(px, pz); x = px; z = pz; if (g > this.sp.min + 1 && g < this.sp.max - 2) break; }
     return { x, z };
   }
@@ -653,8 +671,8 @@ class Octopus extends Animal {
     d.centre.set(x, holeY - rs * 0.04, z); d.rock.position.copy(d.centre); d.rock.rotation.set(0, yaw, 0); d.rock.scale.set(rs, rs, rs); d.rock.visible = true;
     d.dir.set(dx, 0, dz); d.hole.set(hx, holeY, hz); d.yaw = yaw; d.on = true;
   }
-  spawn(spot, sub, ctx) {
-    const sp = this.sp, f = ctx.field, L = this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(L);
+  spawn(site, sub, ctx) {
+    const spot = this.bind(site), R = this.rng.R, sp = this.sp, f = ctx.field, L = this.len = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.mesh.scale.setScalar(L);
     this.rs = L * DEN_R;
     this.setDen(this.dens[0], spot.x, spot.z, Math.atan2(sub.pos.x - spot.x, sub.pos.z - spot.z) + R(-1.2, 1.2), f);
     this.dens[1].on = false; this.dens[1].rock.visible = false;
@@ -663,7 +681,7 @@ class Octopus extends Animal {
       if (depth > sp.min + 1 && depth < sp.max - 2 && sl < 2.6) this.setDen(this.dens[1], x, z, Math.atan2(spot.x - x, spot.z - z) + R(-1, 1), f);
     }
     this.cur = 0; this.state = 'den'; this.p = R(0.08, 0.2); this.cool = R(4, 25); this.leaving = false; this.route = []; this.pause = 0; this.leg = 0;
-    this.t = Math.random() * 50; this.v = 0; this.cruise = R(0.3, 0.5); this.watchCool = R(0, 10); this.hop = R(20, 60); this.watchT = 0;
+    this.t = R(0, 50); this.v = 0; this.cruise = R(0.3, 0.5); this.watchCool = R(0, 10); this.hop = R(20, 60); this.watchT = 0;
     this.yaw = this.dens[0].yaw; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fs = 0; this.cO.ok = false;
     Object.assign(this.sk, newSkinState(), { tuck: 1, cam: 0.8 }); this.u.uSeed.value.set(R(0, 60), R(0, 60), R(0, 60)); this.bgT = -1;
     this.active = true; this.mesh.visible = true; this.denPlace(); this.paint(0, f);
@@ -683,9 +701,9 @@ class Octopus extends Animal {
   }
   /** a walk: one or two places to feel around, then a den (the other one if there is one) */
   plan(f, nearest) {
-    const r = [], n = this.dens[1].on ? 1 - this.cur : this.cur, tgt = nearest ?? (Math.random() < 0.75 ? n : this.cur);
+    const R = this.rng.R, r = [], n = this.dens[1].on ? 1 - this.cur : this.cur, tgt = nearest ?? (this.rng.chance(0.75) ? n : this.cur);
     const cx = this.dens[this.cur].hole.x, cz = this.dens[this.cur].hole.z;
-    for (let i = nearest === undefined || nearest === null ? 1 + (Math.random() < 0.6 ? 1 : 0) : 0; i > 0; i--) for (let k = 0; k < 6; k++) {
+    for (let i = nearest === undefined || nearest === null ? 1 + (this.rng.chance(0.6) ? 1 : 0) : 0; i > 0; i--) for (let k = 0; k < 6; k++) {
       const a = R(0, TAU), d = R(3, 9), x = (r.length ? r[r.length - 1].x : this.pos.x) + Math.sin(a) * d, z = (r.length ? r[r.length - 1].z : this.pos.z) + Math.cos(a) * d, depth = -f.heightAt(x, z);
       if (depth > this.sp.min + 0.8 && depth < this.sp.max - 1.5 && Math.hypot(x - cx, z - cz) < 26) { r.push({ x, z, den: -1 }); break; }
     }
@@ -712,13 +730,13 @@ class Octopus extends Animal {
     else this.startJet(away, false, f);
   }
   inDen(dt, sub, ctx, dist3) {
-    const night = ctx.phase === 'night', dusk = ctx.phase === 'dawn' || ctx.phase === 'evening';
+    const night = ctx.phase === 'night', dusk = ctx.phase === 'dawn' || ctx.phase === 'evening', R = this.rng.R;
     const calmNear = this.fs < 0.12 && dist3 < 30 && sub.speed < 2.2;
     const want = this.fs > 0.2 ? 0 : this.leaving ? 1 : calmNear ? 0.4 + 0.05 * Math.sin(this.t * 0.7) : 0.14;
     this.p += clamp(want - this.p, -1.6 * dt, (this.leaving ? 0.3 : 0.22) * dt);
     this.cool -= dt;
     if (this.leaving && this.fs > 0.3) this.leaving = false;
-    if (!this.leaving && this.cool <= 0 && this.fs < 0.05 && this.p > 0.1) { this.cool = R(15, 45); if (Math.random() < (night ? 0.75 : dusk ? 0.5 : 0.25)) this.leaving = true; }
+    if (!this.leaving && this.cool <= 0 && this.fs < 0.05 && this.p > 0.1) { this.cool = R(15, 45); if (this.rng.chance(night ? 0.75 : dusk ? 0.5 : 0.25)) this.leaving = true; }
     this.v = 0;
     if (this.leaving && this.p > 0.96) { this.leaving = false; this.state = 'roam'; this.pause = 0; this.watchCool = R(4, 14); this.route = this.plan(ctx.field); this.yawRate = 0; }
     this.denPlace(ctx.field);
@@ -727,11 +745,11 @@ class Octopus extends Animal {
     const d = this.dens[this.cur], k = 1 - Math.exp(-dt * 2.5), L = this.len, tx = d.hole.x + d.dir.x * (0.2 * 0.9 * L - 0.12 * L), tz = d.hole.z + d.dir.z * (0.2 * 0.9 * L - 0.12 * L);
     this.pos.x += (tx - this.pos.x) * k; this.pos.z += (tz - this.pos.z) * k; this.pos.y += (d.hole.y - this.pos.y) * k;
     this.yawRate = 0; this.yaw += angDiff(this.yaw, d.yaw) * k; this.pitch *= 1 - k; this.roll *= 1 - k; this.v = 0.2; this.cO.ok = false;
-    if (Math.hypot(tx - this.pos.x, tz - this.pos.z) < 0.05 * L) { this.state = 'den'; this.p = 0.2; this.cool = R(12, 40); this.leaving = false; }
+    if (Math.hypot(tx - this.pos.x, tz - this.pos.z) < 0.05 * L) { this.state = 'den'; this.p = 0.2; this.cool = this.rng.R(12, 40); this.leaving = false; }
   }
   /** roam / watch / dash: crawl toward the first stop of the route (or hold still and watch) */
   crawling(dt, sub, f, toSub, dist3) {
-    const L = this.len, st = this.state, e1 = (k) => 1 - Math.exp(-dt * k);
+    const L = this.len, st = this.state, R = this.rng.R, e1 = (k) => 1 - Math.exp(-dt * k);
     let want = this.yaw, tgtV = 0, turn = 1.8, acc = 0.9;
     if (st === 'watch') {
       want = toSub; this.watchT -= dt;
@@ -754,7 +772,7 @@ class Octopus extends Animal {
       }
       if (st === 'roam') {
         if (this.watchCool <= 0 && this.pause <= 0 && dist3 < 18 && sub.speed < 2.4 && this.fs < 0.1) { this.state = 'watch'; this.watchT = R(8, 18); }
-        else if (this.hop <= 0 && this.pause <= 0 && this.fs < 0.1 && d > 6) { this.hop = R(30, 80); if (Math.random() < 0.4) { this.startJet(Math.atan2(dx, dz) + Math.PI, true, f); return; } }
+        else if (this.hop <= 0 && this.pause <= 0 && this.fs < 0.1 && d > 6) { this.hop = R(30, 80); if (this.rng.chance(0.4)) { this.startJet(Math.atan2(dx, dz) + Math.PI, true, f); return; } }
       }
     }
     this.v += clamp(tgtV - this.v, -acc * 1.6 * dt, acc * dt);
@@ -770,7 +788,7 @@ class Octopus extends Animal {
     const L = this.len, co = this.cO, odx = this.pos.x - co.x, odz = this.pos.z - co.z;
     if (!co.ok || this.group.frame >= co.f || odx * odx + odz * odz > 0.09 || Math.abs(this.yaw - co.yaw) > 0.2) {
       const e = 0.5 * L, ax = Math.sin(this.yaw), az = Math.cos(this.yaw), x = this.pos.x, z = this.pos.z;
-      co.f = this.group.frame + 8 + (co.ok ? 0 : this.sid); co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = f.heightAt(x, z);
+      co.f = this.group.frame + 8 + (co.ok ? 0 : this.stag); co.ok = true; co.x = x; co.z = z; co.yaw = this.yaw; co.g = f.heightAt(x, z);
       co.sf = f.heightAt(x + ax * e, z + az * e) - f.heightAt(x - ax * e, z - az * e); co.sr = f.heightAt(x + az * e, z - ax * e) - f.heightAt(x - az * e, z + ax * e);
     }
     const g = co.g, e = 0.5 * L;
@@ -784,8 +802,8 @@ class Octopus extends Animal {
    * startled octopus (calm = false) also inks; a calm one hops toward its next stop.
    */
   startJet(heading, calm, f) {
-    this.state = 'jet'; this.jetT = 0; this.calm = calm; this.jetDur = calm ? R(2.0, 2.8) : R(2.4, 3.1); this.jv = calm ? R(2.3, 3.0) : R(3.2, 4.0);
-    this.pulse = 1; this.mv = calm ? heading + Math.PI : heading + R(-0.45, 0.45); this.mvRate = R(0.25, 0.6) * (Math.random() < 0.5 ? -1 : 1); this.v = 0; this.yawRate = 0; this.leaving = false;
+    const R = this.rng.R; this.state = 'jet'; this.jetT = 0; this.calm = calm; this.jetDur = calm ? R(2.0, 2.8) : R(2.4, 3.1); this.jv = calm ? R(2.3, 3.0) : R(3.2, 4.0);
+    this.pulse = 1; this.mv = calm ? heading + Math.PI : heading + R(-0.45, 0.45); this.mvRate = R(0.25, 0.6) * this.rng.sign(); this.v = 0; this.yawRate = 0; this.leaving = false;
     if (!calm) {
       this.group.ink.emit(this.pos.x, this.pos.y + 0.15 * this.len, this.pos.z, 0.5 + 0.55 * this.len, 9); this.sk.start = Math.max(this.sk.start, 0.8);
     }
@@ -806,7 +824,7 @@ class Octopus extends Animal {
     const bad = -g > this.sp.max - 0.3 || -g < this.sp.min + 0.2;
     if (bad) { this.pos.x = ox; this.pos.z = oz; }
     if (this.jetT >= this.jetDur || bad || this.v < 0.15 && k > 0.5) {   // landed: on to the nearest den (after a hop: the rest of the route)
-      this.state = 'roam'; this.v = 0; this.pause = this.calm ? R(1, 3) : R(2, 5); this.watchCool = Math.max(this.watchCool, 12);
+      this.state = 'roam'; this.v = 0; this.pause = this.calm ? this.rng.R(1, 3) : this.rng.R(2, 5); this.watchCool = Math.max(this.watchCool, 12);
       if (!this.calm || !this.route.length) { const [i] = this.nearestDen(); this.route = [this.mouth(i)]; }
     }
   }
@@ -865,18 +883,28 @@ const GEOS = { yellowfin: () => M.tunaGeometry(), mahi: () => M.mahiGeometry(), 
   sailfish: () => M.sailfishGeometry(), moray: () => M.morayGeometry(), goliath: () => M.grouperGeometry(), hawksbill: () => M.hawksbillGeometry(), moonfish: () => M.moonfishGeometry(), octopus: () => M.octopusGeometry(), flyingfish: () => M.flyingfishGeometry() };
 
 class PelagicGroup {
-  constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.frame = 0; this.extras = []; }
+  constructor() { this.id = 'pelagic'; this.slots = []; this.schools = []; this.singles = []; this.fauna = null; this.plan = null; this.frame = 0; this.extras = []; }
   init(game) {
-    this.fauna = game.fauna; this.game = game; const scene = game.scene, geos = {}; this.ink = new Ink(scene);   // the octopus' ink clouds
+    this.fauna = game.fauna; this.game = game; this.plan = game.fauna.plan; const scene = game.scene, geos = {}; this.ink = new Ink(scene);   // the octopus' ink clouds
     for (const sp of PELAGIC) {
-      const geo = geos[sp.id] ||= GEOS[sp.id]();
+      const geo = geos[sp.id] ||= GEOS[sp.id](), def = this.defineSpawn(sp), first = this.slots.length;
       for (let slot = 0; slot < (sp.second ? 2 : 1); slot++) {
         const a = sp.cls === 'school' ? new School(scene, sp, geo, slot) : new CLASSES[sp.cls](scene, sp, geo, slot);
-        a.group = this; this.slots.push(a); (sp.cls === 'school' ? this.schools : this.singles).push(a);
+        a.group = this; a.def = def; a.scanT = 0.07 * this.slots.length; this.slots.push(a); (sp.cls === 'school' ? this.schools : this.singles).push(a);
       }
+      if (sp.second) { const a = this.slots[first], b = this.slots[first + 1]; a.mate = b; b.mate = a; }
     }
     this.geos = geos;
     game.fauna.addGroup(this);
+  }
+  /** the spawn-plan definition of a species (the slots of a species share it): the old ring around the sub, the old spot filters as test(), the species for the plan listing */
+  defineSpawn(sp) {
+    const plan = this.plan, { dens, cap } = SPAWN[sp.id], [minD, maxD] = sp.spawnD || [92, 150];
+    return plan.define(`pelagic.${sp.id}`, {
+      dens, win: FAST, cap, minD, maxD,
+      test: (site, rng, f, ctx) => placeFor(sp, f, site, rngFor(plan.seed, site.sid, 'pl'), ctx.sub, minD, maxD),   // its own stream: the animal's stream stays untouched by the placement
+      species: (site, f) => (placeFor(sp, f, { x: site.x, z: site.z, spot: null }, rngFor(plan.seed, site.sid, 'pl'), null, minD, maxD) ? sp.id : null),
+    });
   }
   /** spawn-rate multiplier for a slot: the sub's places, time of day, species weight; the second slot only runs for the matching submarine */
   rate(a, ctx) {
@@ -889,10 +917,11 @@ class PelagicGroup {
     for (const a of this.slots) {
       if (a.active) { a instanceof School ? a.update(dt, ctx.frame, sub, ctx) : a.update(dt, sub, ctx); continue; }
       if (a.sp.cls === 'flyingfish' && sub.pos.y < -14) continue;   // surface animals are only spawned while the sub is near the surface: no work when deep
-      a.timer -= dt * this.rate(a, ctx);
-      if (a.timer > 0) continue;
-      const spot = findSpot(ctx.field, sub, a.sp, ...(a.sp.spawnD || [92, 150]));
-      if (spot) { a.spawn(spot, sub, ctx); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); else if (a instanceof FlyingSchool) a.update(1e-4, sub, ctx); } else a.timer = R(3, 9);   // (first update writes the instance matrices)
+      a.scanT -= dt; if (a.scanT > 0) continue; a.scanT = 0.5;
+      let rate = this.rate(a, ctx);
+      if (rate > 0 && a.mate && this.rate(a.mate, ctx) > 0) rate *= 2;   // both slots of a species run: they draw from the same sites, which must supply twice the animals
+      const site = this.plan.claim(a.def, sub, rate, ctx.field, ctx);
+      if (site) { a.spawn(site, sub, ctx); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); else if (a instanceof FlyingSchool) a.update(1e-4, sub, ctx); }   // (first update writes the instance matrices)
     }
   }
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }
@@ -904,11 +933,11 @@ class PelagicGroup {
    * (the octopus then has its den under it). Returns the animal, or null if no such seabed was found.
    */
   spawnNear(id = 'octopus', dist = 10, yawOff = 0, sub = this.game.sub) {
-    const f = this.game.field, a = this.singles.find((s) => s.sp.id === id), sp = a.sp, head = Math.atan2(sub.fwd.x, sub.fwd.z);
+    const f = this.game.field, a = this.singles.find((s) => s.sp.id === id), sp = a.sp, head = Math.atan2(sub.fwd.x, sub.fwd.z), R = this.plan.debugSite().rng.R;
     if (a.active) a.despawn();
     for (let k = 0; k < 40; k++) {
       const ang = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(ang) * d, z = sub.pos.z + Math.cos(ang) * d, g = f.heightAt(x, z);
-      if (-g >= sp.min + 1.5 && (-g <= sp.max || sp.cls === 'flyingfish')) { a.spawn({ x, z, g }, sub, { field: f }); if (a instanceof FlyingSchool) a.update(1e-4, sub, { field: f }); return a; }   // (surface schools live over any deep water)
+      if (-g >= sp.min + 1.5 && (-g <= sp.max || sp.cls === 'flyingfish')) { const site = this.plan.debugSite(x, z); site.spot = { x, z, g }; a.spawn(site, sub, { field: f }); if (a instanceof FlyingSchool) a.update(1e-4, sub, { field: f }); return a; }   // (surface schools live over any deep water)
     }
     return null;
   }
@@ -918,5 +947,4 @@ class PelagicGroup {
 for (const sp of PELAGIC) registerModel(sp.id, { geometry: GEOS[sp.id], tint: sp.id === 'octopus' ? new THREE.Color(0xe6e0d1) : new THREE.Color().setScalar(GAIN[sp.id] ?? 1), kind: sp.cls === 'school' || sp.cls === 'flyingfish' ? 'school-member' : 'single' });
 
 export const pelagic = new PelagicGroup();
-export { findSpot };
 export default { name: 'pelagic', init(game) { pelagic.init(game); game.pelagic = pelagic; } };

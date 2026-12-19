@@ -5,7 +5,6 @@ import { sizeMul } from '../species.js';
 import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
@@ -26,15 +25,16 @@ export class FlyingSchool {
     this.P = new Float32Array(n * 3); this.O = new Float32Array(n * 3); this.YAW = new Float32Array(n); this.PIT = new Float32Array(n); this.SZ = new Float32Array(n); this.PH = new Float32Array(n);
     this.ST = new Uint8Array(n); this.TT = new Float32Array(n); this.TD = new Float32Array(n); this.DL = new Float32Array(n); this.HG = new Float32Array(n); this.VG = new Float32Array(n); this.Y0 = new Float32Array(n);
     this.c = new THREE.Vector3(); this.yaw = 0; this.cruise = 3.5; this.n = 0; this.t = 0; this.fs = 0; this.fear = 0; this.burst = false; this.cool = 0;
-    this.active = false; this.timer = R(4, 20); this.leaping = false; this.breaching = false; this.nAir = 0;
+    this.active = false; this.leaping = false; this.breaching = false; this.nAir = 0;
+    this.rng = null; this.sid = ''; this.def = null; this.mate = null; this.scanT = 0;   // the planned site's stream and stable id, set at spawn (see spawn); scanT paces the claim in pelagic.js
   }
-  spawn(spot, sub, ctx) {
-    const sp = this.sp, n = this.n = Math.floor(R(sp.count[0], sp.count[1] + 1)), wl = sea.waterline(spot.x, spot.z);
-    this.size = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.cruise = R(3, 4.2); this.c.set(spot.x, wl, spot.z); this.fs = 0; this.fear = 0; this.burst = false; this.cool = R(0, 2); this.t = Math.random() * 100;
+  spawn(site, sub, ctx) {
+    const spot = site.spot, rng = this.rng = site.rng, R = rng.R, sp = this.sp, n = this.n = rng.int(sp.count[0], sp.count[1]), wl = sea.waterline(spot.x, spot.z); this.sid = site.sid;
+    this.size = R(sp.len[0], sp.len[1]) * sizeMul(sp); this.cruise = R(3, 4.2); this.c.set(spot.x, wl, spot.z); this.fs = 0; this.fear = 0; this.burst = false; this.cool = R(0, 2); this.t = R(0, 100);
     this.yaw = Math.atan2(sub.pos.x - spot.x + R(-35, 35), sub.pos.z - spot.z + R(-35, 35));
     const col = this.mesh.instanceColor, c = new THREE.Color(), r = Math.min(7, 2 + Math.sqrt(n) * 1.1);
     for (let i = 0; i < n; i++) {
-      const j = i * 3, a = R(0, TAU), d = Math.sqrt(Math.random()) * r;
+      const j = i * 3, a = R(0, TAU), d = Math.sqrt(rng()) * r;
       this.O[j] = Math.cos(a) * d; this.O[j + 1] = R(0.5, 1.7); this.O[j + 2] = Math.sin(a) * d * 1.4;   // across, depth under the waves, along
       this.SZ[i] = this.size * R(0.88, 1.12); this.PH[i] = R(0, TAU); this.ST[i] = 0; this.DL[i] = -1; this.YAW[i] = this.yaw; this.PIT[i] = 0;
       c.setScalar(R(0.92, 1.1) * (this.sp.gain ?? 1)); col.setXYZ(i, c.r, c.g, c.b);
@@ -68,7 +68,7 @@ export class FlyingSchool {
         this.P[j] = x; this.P[j + 2] = z; this.P[j + 1] = y;
         this.PIT[i] += (clamp(Math.atan2((y - py) / Math.max(dt, 1e-3), v), -0.5, 0.5) - this.PIT[i]) * (1 - Math.exp(-dt * 8));
         roll = 0.12 * Math.sin(tt * 2.2 + this.PH[i]);
-        if (p >= 1) { this.ST[i] = 2; this.TT[i] = 0; this.P[j + 1] = wl; splash(x, wl, z, 0.14 + 0.1 * Math.random(), 'in', -2); }
+        if (p >= 1) { this.ST[i] = 2; this.TT[i] = 0; this.P[j + 1] = wl; splash(x, wl, z, 0.14 + 0.1 * Math.random(), 'in', -2); }   // cosmetic, unseeded on purpose (splash power)
         nAir++; nBusy++;
       } else if (st === 2) {   // landed: swims on along its heading until the whole burst is over (then the school re-forms where the fish are)
         const tt = this.TT[i] += dt;
@@ -91,7 +91,7 @@ export class FlyingSchool {
     this.nAir = nAir; this.leaping = nAir > 0;
     const u = this.mat.userData.u; u.uAmp.value += ((nAir > n * 0.4 ? 0.02 : sp.mat.amp) - u.uAmp.value) * (1 - Math.exp(-dt * 6));
     if (this.burst && nBusy === 0) {   // everyone is down: the school re-forms where the fish landed
-      this.burst = false; this.cool = R(2.5, 6);
+      this.burst = false; this.cool = this.rng.R(2.5, 6);
       let mx = 0, mz = 0; for (let i = 0; i < n; i++) { mx += this.P[i * 3]; mz += this.P[i * 3 + 2]; } mx /= n; mz /= n;
       this.c.set(mx, sea.waterline(mx, mz), mz);
       for (let i = 0; i < n; i++) { const j = i * 3, dx = this.P[j] - mx, dz = this.P[j + 2] - mz, ca2 = Math.cos(this.yaw), sa2 = Math.sin(this.yaw); this.O[j] = clamp(dx * ca2 - dz * sa2, -7, 7); this.O[j + 2] = clamp(dx * sa2 + dz * ca2, -9, 9); this.ST[i] = 0; this.DL[i] = -1; }
@@ -100,15 +100,15 @@ export class FlyingSchool {
   }
   /** the burst: each fish launches after its own delay (0-0.8 s), away from the sub with a spread */
   startBurst(sub) {
-    this.burst = true; const away = Math.atan2(this.c.x - sub.pos.x, this.c.z - sub.pos.z);
+    this.burst = true; const away = Math.atan2(this.c.x - sub.pos.x, this.c.z - sub.pos.z), R = this.rng.R;
     for (let i = 0; i < this.n; i++) { if (this.ST[i] !== 0) continue; this.DL[i] = R(0, 0.8); this.TT[i] = away + R(-0.55, 0.55); }   // TT holds the launch heading until launch() resets it to a timer
   }
   launch(i, sub) {
-    const j = i * 3, x = this.P[j], z = this.P[j + 2], wl = sea.waterline(x, z), L = R(20, 50), v = R(9, 12);
+    const j = i * 3, x = this.P[j], z = this.P[j + 2], wl = sea.waterline(x, z), R = this.rng.R, L = R(20, 50), v = R(9, 12);
     this.YAW[i] = this.TT[i]; this.ST[i] = 1; this.TT[i] = 0; this.VG[i] = v; this.TD[i] = L / v; this.HG[i] = R(0.4, 1.2); this.Y0[i] = this.P[j + 1]; this.DL[i] = -1;
-    splash(x, wl, z, 0.12 + 0.1 * Math.random(), 'out', 3);
+    splash(x, wl, z, 0.12 + 0.1 * Math.random(), 'out', 3);   // cosmetic, unseeded on purpose (splash power)
   }
-  despawn() { this.active = false; this.mesh.count = 0; this.timer = R(35, 90); this.leaping = false; this.nAir = 0; this.burst = false; }
+  despawn() { this.active = false; this.mesh.count = 0; this.leaping = false; this.nAir = 0; this.burst = false; }
   threat() {}
   sights(emit) {
     if (emit.occluded(this.c.x, this.c.y, this.c.z)) return;

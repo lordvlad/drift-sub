@@ -8,6 +8,8 @@ import { DEEP_SHEETS } from '../data/deep-sheets.js';
 import * as M from '../models/deep.js';
 import { registerModel } from '../models/registry.js';
 import { enableBend, bendInstance, resetBend, arcBend } from '../bend.js';
+import { hashStr } from '../rng.js';
+import { FAST } from '../spawnplan.js';
 
 /**
  * The dark sea (squid submarine places): deep-water animals, trench-edge dwellers and the fauna of hydrothermal vents.
@@ -16,11 +18,19 @@ import { enableBend, bendInstance, resetBend, arcBend } from '../bend.js';
  * cluster at field.featuresNear() vents. All memory is fixed at construction; world content only exists in a 5x5 chunk window.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const DEF_BIOME = { reef: 0, open: 1, deep: 0, vent: 0, magma: 0, cave: 0, trench: 0 };
+const VENT_ONLY = ['vent'], VENT_MAGMA = ['vent', 'magma'];
+/**
+ * Cell sources (spawn plan, src/spawnplan.js): candidate sites per km2 and 10-minute window at spawn multiplier 1. Calibrated by simulation against the timer system this replaced
+ * (a cruising sub, 20 minutes, spawn counts per species; see CONTRIBUTING.md): these are the numbers to change. Sites that fail the biome / depth roll never spawn, so they exceed the
+ * old standing population per km2 by the share rejected.
+ * Vent dwellers (shrimp, yeti crabs, vent octopus) are entity sources instead: one roll per vent site and window (cap 1: the rate is a share, profile x user multiplier x `k`, the calibrated share).
+ */
+const DENS = { angler: 109, gulper: 30.2, vampire: 30.2, dumbo: 83.5, oarfish: 16.1, spermwhale: 10.4, isopod: 124, lantern: 61.6, atolla: 41.9 };
+const VENT_K = { shrimp: 0.81, yeti: 0.807, ventoctopus: 0.715 };
 
 // ───────────────────────────── species tables ─────────────────────────────
 // `shy` / speeds are metres per second; profile = spawn multiplier per submarine kind (squid sees the dark sea at full density).
@@ -128,7 +138,7 @@ class Halos {
     for (const l of lights || []) {
       const m = new THREE.SpriteMaterial({ map: haloTexture(), color: new THREE.Color(l.c[0], l.c[1], l.c[2]), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false, opacity: 0.7 });
       const s = new THREE.Sprite(m); s.scale.setScalar(l.size); s.position.set(...l.p); s.renderOrder = 5;
-      mesh.add(s); this.items.push({ s, l, ph: R(0, 6.28) });
+      mesh.add(s); this.items.push({ s, l, ph: Math.random() * 6.28 });   // cosmetic, unseeded on purpose (glow flicker phase)
     }
   }
   update(t, camDist) {
@@ -160,8 +170,6 @@ const _cur = { x: 0, z: 0 };
 /** squared travel (m) after which a cached seabed value may be wrong by the clearance `cl` the animal keeps above it (terrain slope up to about 1.5); 0 when it has no clearance left */
 const clipTravel = (cl) => (cl > 0 ? Math.min(2.25, cl * cl * 0.44) : 0);
 const profMul = (def, ctx) => def.profile[ctx.profile] ?? def.profile.other;
-/** a spawn attempt succeeds with probability ~ (biome affinity)^3: dense in its own biome, a faint tail elsewhere */
-const accept = (sp) => !!sp && Math.random() < Math.pow(Math.min(1, sp.w * 1.1), 3);
 /** Highest seabed under a body of length L centred at (x, z) heading (ax, az) */
 const FU_STEPS = [-2, -1, 1, 2], AHEAD_K = [0.5, 1, 2, 3], SUP_L = [-0.5, -0.25, 0.25, 0.5], SUP_R = [-0.3, 0.3];
 function floorUnder(field, x, z, ax, az, L, pitch = 0) {
@@ -171,35 +179,37 @@ function floorUnder(field, x, z, ax, az, L, pitch = 0) {
   return h + L * 0.5 * Math.abs(Math.sin(pitch));   // a pitched body hangs lower at one end
 }
 
-/** Spawn weight of a species at a map point: biome affinity x submarine multiplier, 0 if the sea there cannot hold the species */
-function spawnWeight(def, ctx, x, z, g, benthic) {
+/** Biome weight of a species at a map point (seabed height g): affinity x biome, 0 if the sea there cannot hold the species. Time-of-day activity is not in it: it thins the sites through the spawn rate */
+function biomeWeight(def, ctx, x, z, g, benthic) {
   const depth = -g;
   if (benthic ? depth < def.min || depth > def.max + 2 : depth < def.min + 6 + def.len[1] * 0.5) return 0;
   const b = ctx.biome(x, z) || DEF_BIOME;
   let w = 0; for (const k in def.aff) w += (b[k] || 0) * def.aff[k];
-  return Math.min(1.6, w) * (def.act[ctx.phase] ?? 1);
+  return Math.min(1.6, w);
 }
-/** Best of a few random points on a ring around the sub, biased ahead */
-function findSpot(def, field, sub, ctx, benthic, tries = 7) {
-  const dir = Math.atan2(sub.fwd.x, sub.fwd.z); let best = null;
-  for (let i = 0; i < tries; i++) {
-    const a = dir + R(-1.6, 1.6), d = R(95, 140), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d, g = field.heightAt(x, z);
-    const w = spawnWeight(def, ctx, x, z, g, benthic);
-    if (!best || w > best.w) best = { x, z, g, w, a };
-  }
-  return best;
+/**
+ * The cell source of an open-water / benthic species (shared with groups/jellies.js): the old spot filters run once per planned site: the depth window and the biome weight, and the old
+ * "attempt succeeds with probability ~ (biome affinity)^3: dense in its own biome, a faint tail elsewhere" as a roll of the site's own stream. Ring 95-140 m like the old findSpot.
+ */
+export function defineCell(game, key, def, { dens, cap = 3, benthic = false, minD = 95, maxD = 140 }) {
+  const bctx = { biome: (x, z) => game.fauna.biome(x, z) };
+  return game.fauna.plan.define(key, {
+    dens, win: FAST, cap, minD, maxD,
+    test: (s, rng, field, ctx) => rng() < Math.pow(Math.min(1, biomeWeight(def, ctx, s.x, s.z, field.heightAt(s.x, s.z), benthic) * 1.1), 3),
+    species: (s, field) => (biomeWeight(def, bctx, s.x, s.z, field.heightAt(s.x, s.z), benthic) > 0 ? def.id : null),
+  });
 }
 
 // ───────────────────────────── vent sites ─────────────────────────────
 /** Vents / magma / volcanoes near the sub (field.featuresNear), with a biome-grid fallback while the terrain has no landmark list. */
 class Sites {
-  constructor() { this.list = []; this.t = 0; this.claims = new Map(); }
+  constructor() { this.list = []; this.t = 0; this.claims = new Map(); this.ent = null; }
   refresh(dt, field, sub, ctx) {
     this.t -= dt; if (this.t > 0) return; this.t = 1.2;
     const out = [], px = sub.pos.x, pz = sub.pos.z;
     if (field.featuresNear) {
       const near = (x, z) => Math.hypot(x - px, z - pz) < 200;
-      const add = (key, type, x, z, r) => { const g = field.heightAt(x, z); out.push({ key, type, x, z, y: g, g, r }); };
+      const add = (key, type, x, z, r) => { const g = field.heightAt(x, z); out.push({ key, type, x, z, y: g, g, r, h: hashStr(key) }); };   // h: the key's integer id for the plan's per-site rolls
       for (const f of field.featuresNear(px, pz, 200) || []) {
         if (f.type !== 'vent' && f.type !== 'magma' && f.type !== 'volcano') continue;
         const raw = f.f;   // internal landmark data: chimneys (x, z, scale, template, yaw) of a vent field, polylines of a magma rift
@@ -214,44 +224,48 @@ class Sites {
       for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
         const x = (Math.round(px / 45) + i) * 45, z = (Math.round(pz / 45) + j) * 45, b = ctx.biome(x, z) || DEF_BIOME, v = (b.vent || 0) + (b.magma || 0) * 0.7;
         if (v < 0.35) continue;
-        const g = field.heightAt(x, z); out.push({ key: `grid:${x},${z}`, type: 'vent', x, z, y: g, g, r: 4 });
+        const g = field.heightAt(x, z), key = `grid:${x},${z}`; out.push({ key, type: 'vent', x, z, y: g, g, r: 4, h: hashStr(key) });
       }
     }
     this.list = out;
     for (const [k, c] of this.claims) if (!out.some((s) => k.endsWith('|' + s.key)) || !c.active) this.claims.delete(k);
   }
-  /** an unclaimed site 85..180 m from the sub inside the depth band, of an allowed type */
-  pick(sub, def, types, prefer) {
-    const c = [];
+  /**
+   * The first unclaimed site of an allowed type 85..180 m from the sub inside the depth band that this window's entity roll admits at `rate` (plan.entity: one stable roll per site and
+   * window, so the same vent hosts the same animals on every device); marks the roll used and leaves it in this.ent (its stream is ready: plan.rngOf).
+   */
+  pick(sub, def, pdef, plan, rate, types) {
     for (const s of this.list) {
-      if (this.claims.has(def.id + '|' + s.key) || !types.includes(s.type)) continue;
+      if (!types.includes(s.type)) continue;
       const d = Math.hypot(s.x - sub.pos.x, s.z - sub.pos.z), depth = -s.g;
       if (d < 85 || d > 180 || depth < def.min || depth > def.max + 2) continue;
-      c.push(s);
+      const e = plan.entity(pdef, s.h, 0);
+      if (!plan.admit(e, rate) || this.claims.has(def.id + '|' + s.key)) continue;
+      this.ent = plan.use(e); plan.rngOf(e);
+      return s;
     }
-    if (!c.length) return null;
-    return prefer ? c.sort((a, b) => Math.hypot(a.x - prefer.x, a.z - prefer.z) - Math.hypot(b.x - prefer.x, b.z - prefer.z))[0] : c[(Math.random() * c.length) | 0];
+    return null;
   }
 }
 
 // ───────────────────────────── single animals ─────────────────────────────
 /** Per-species behaviour. mode: 'swim' (pelagic / hovering) or 'crawl' (follows the seabed). */
 const BEH = {
-  angler:      { mode: 'swim', mat: { mode: 'wave', freq: 2.2, amp: 0.1, wave: 7, axis: [1, 0, 0], pulse: 0.3 }, cruise: [0.15, 0.32], burst: 2.2, acc: 1.4, shy: 0.75, turn: 0.5, alt: [3, 14], yAmp: 4, clear: 0.3, bank: 0.5, margin: 3, first: [20, 60], next: [40, 100], kind: 'fish', fr: 0.9, maxDist: 90, freqK: 1.2 },
-  gulper:      { mode: 'swim', mat: { mode: 'wave', freq: 2.4, amp: 0.2, wave: 9, axis: [1, 0, 0], pulse: 0.35 }, bend: { cap: [0.9, 0.6] }, cruise: [0.25, 0.5], burst: 2.8, acc: 1.5, shy: 0.85, turn: 0.7, alt: [4, 18], yAmp: 5, clear: 0.2, bank: 0.3, margin: 3, first: [40, 120], next: [80, 200], kind: 'fish', fr: 0.9, maxDist: 100, freqK: 1.0 },
-  vampire:     { mode: 'swim', mat: { mode: 'flap', freq: 2.6, amp: 0.1, wave: 6, axis: [0, 1, 0], pulse: 0.3 }, cruise: [0.2, 0.42], burst: 3.4, acc: 3, shy: 0.85, turn: 0.6, alt: [3, 14], yAmp: 5, clear: 0.3, bank: 0.3, margin: 3, first: [40, 120], next: [80, 200], kind: 'fish', fr: 0.9, maxDist: 80, freqK: 1.5, pulse: true },
-  dumbo:       { mode: 'swim', mat: { mode: 'flap', freq: 3.2, amp: 0.1, wave: 5, axis: [0, 1, 0], pulse: 0 }, cruise: [0.25, 0.5], burst: 2.4, acc: 2, shy: 0.7, turn: 0.7, alt: [0.8, 4], yAmp: 0.8, clear: 0.2, bank: 0.2, margin: 1.4, first: [25, 80], next: [50, 130], kind: 'fish', fr: 1.0, maxDist: 80, freqK: 2.2, hover: true },
-  oarfish:     { mode: 'swim', mat: { mode: 'wave', freq: 2.0, amp: 0.05, wave: 12, axis: [1, 0, 0], pulse: 0 }, bend: { cap: [1.2, 0.6] }, cruise: [0.5, 0.9], burst: 2.6, acc: 0.9, shy: 1.2, turn: 0.4, alt: [6, 26], yAmp: 8, clear: 0.15, bank: 0.35, margin: 4, first: [80, 200], next: [200, 420], kind: 'big', fr: 0.8, maxDist: 150, freqK: 1.4 },
-  spermwhale:  { mode: 'swim', mat: { mode: 'wave', freq: 1.0, amp: 0.05, wave: 3, axis: [0, 1, 0], pulse: 0 }, bend: { cap: [0.6, 0.4] }, cruise: [1.6, 2.4], burst: 3.4, acc: 0.4, jerk: 0.2, maxTurn: 0.2, maxPitch: 0.08, shy: 0.8, turn: 0.3, alt: [10, 40], yAmp: 14, clear: 0.12, bank: 0.2, margin: 6, first: [90, 220], next: [260, 520], kind: 'big', fr: 1.0, maxDist: 220, freqK: 0.2 },
-  isopod:      { mode: 'crawl', mat: { mode: 'wave', freq: 7, amp: 0.045, wave: 30, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.28], burst: 1.1, acc: 2, shy: 0.8, turn: 0.4, lift: 0.07, first: [20, 60], next: [30, 80], kind: 'fish', fr: 0.9, maxDist: 70, freqK: 6 },
-  ventoctopus: { mode: 'crawl', mat: { mode: 'wave', freq: 3.2, amp: 0.06, wave: 12, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.3], burst: 2.4, acc: 3, shy: 0.9, turn: 0.5, lift: 0.1, leash: 14, jet: true, first: [20, 70], next: [60, 140], kind: 'fish', fr: 1.0, maxDist: 70, freqK: 3 },
+  angler:      { mode: 'swim', mat: { mode: 'wave', freq: 2.2, amp: 0.1, wave: 7, axis: [1, 0, 0], pulse: 0.3 }, cruise: [0.15, 0.32], burst: 2.2, acc: 1.4, shy: 0.75, turn: 0.5, alt: [3, 14], yAmp: 4, clear: 0.3, bank: 0.5, margin: 3, kind: 'fish', fr: 0.9, maxDist: 90, freqK: 1.2 },
+  gulper:      { mode: 'swim', mat: { mode: 'wave', freq: 2.4, amp: 0.2, wave: 9, axis: [1, 0, 0], pulse: 0.35 }, bend: { cap: [0.9, 0.6] }, cruise: [0.25, 0.5], burst: 2.8, acc: 1.5, shy: 0.85, turn: 0.7, alt: [4, 18], yAmp: 5, clear: 0.2, bank: 0.3, margin: 3, kind: 'fish', fr: 0.9, maxDist: 100, freqK: 1.0 },
+  vampire:     { mode: 'swim', mat: { mode: 'flap', freq: 2.6, amp: 0.1, wave: 6, axis: [0, 1, 0], pulse: 0.3 }, cruise: [0.2, 0.42], burst: 3.4, acc: 3, shy: 0.85, turn: 0.6, alt: [3, 14], yAmp: 5, clear: 0.3, bank: 0.3, margin: 3, kind: 'fish', fr: 0.9, maxDist: 80, freqK: 1.5, pulse: true },
+  dumbo:       { mode: 'swim', mat: { mode: 'flap', freq: 3.2, amp: 0.1, wave: 5, axis: [0, 1, 0], pulse: 0 }, cruise: [0.25, 0.5], burst: 2.4, acc: 2, shy: 0.7, turn: 0.7, alt: [0.8, 4], yAmp: 0.8, clear: 0.2, bank: 0.2, margin: 1.4, kind: 'fish', fr: 1.0, maxDist: 80, freqK: 2.2, hover: true },
+  oarfish:     { mode: 'swim', mat: { mode: 'wave', freq: 2.0, amp: 0.05, wave: 12, axis: [1, 0, 0], pulse: 0 }, bend: { cap: [1.2, 0.6] }, cruise: [0.5, 0.9], burst: 2.6, acc: 0.9, shy: 1.2, turn: 0.4, alt: [6, 26], yAmp: 8, clear: 0.15, bank: 0.35, margin: 4, kind: 'big', fr: 0.8, maxDist: 150, freqK: 1.4 },
+  spermwhale:  { mode: 'swim', mat: { mode: 'wave', freq: 1.0, amp: 0.05, wave: 3, axis: [0, 1, 0], pulse: 0 }, bend: { cap: [0.6, 0.4] }, cruise: [1.6, 2.4], burst: 3.4, acc: 0.4, jerk: 0.2, maxTurn: 0.2, maxPitch: 0.08, shy: 0.8, turn: 0.3, alt: [10, 40], yAmp: 14, clear: 0.12, bank: 0.2, margin: 6, kind: 'big', fr: 1.0, maxDist: 220, freqK: 0.2 },
+  isopod:      { mode: 'crawl', mat: { mode: 'wave', freq: 7, amp: 0.045, wave: 30, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.28], burst: 1.1, acc: 2, shy: 0.8, turn: 0.4, lift: 0.07, kind: 'fish', fr: 0.9, maxDist: 70, freqK: 6 },
+  ventoctopus: { mode: 'crawl', mat: { mode: 'wave', freq: 3.2, amp: 0.06, wave: 12, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.3], burst: 2.4, acc: 3, shy: 0.9, turn: 0.5, lift: 0.1, leash: 14, jet: true, kind: 'fish', fr: 1.0, maxDist: 70, freqK: 3 },
 };
 const SLOTS = { angler: 2, gulper: 1, vampire: 1, dumbo: 2, oarfish: 1, spermwhale: 1, isopod: 3, ventoctopus: 1 };
 const TINT = { angler: [0.9, 1.15], gulper: [0.85, 1.2], vampire: [0.85, 1.2], dumbo: [0.9, 1.1], oarfish: [0.9, 1.1], spermwhale: [0.85, 1.12], isopod: [0.85, 1.12], ventoctopus: [0.9, 1.08] };
 // sperm whale body as spheres along the spine: [z, radius] in units of body length (nose = +0.5)
 const WHALE_SPINE = [0.34, 0.13, 0.2, 0.14, 0.04, 0.12, -0.12, 0.09, -0.3, 0.05];
 
-let SID = 0;
+let STAG = 0;   // probe stagger counter (spreads the cached-probe refreshes of many animals over the frames)
 class Critter {
   constructor(scene, def) {
     this.def = def; this.o = BEH[def.id]; this.id = def.id;
@@ -260,14 +274,15 @@ class Critter {
     scene.add(this.mesh);
     this.halos = new Halos(this.mesh, this.mesh.geometry.userData.lights, this.mat);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0;
-    this.active = false; this.frozen = false; this.timer = R(this.o.first[0], this.o.first[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined;
+    this.active = false; this.frozen = false; this.t = 0; this.fear = 0; this.v = undefined;
     this.len = 1; this.speed = 0.3; this.y0 = -60; this.home = null; this.lift = 0; this.pause = 0;
+    this.sid = ''; this.rng = null; this.ps = null; this.vent = null; this.plan = null; this.pdef = null; this.scanT = 0.1 + 0.1 * (STAG % 5);   // stable id + stream of the planned site, set at spawn
     // cached seabed probes (see stale()): floor under the body, highest ground along the heading, depth ahead; crawlers cache a whole set (see crawlProbe)
-    this.fr = 0; this.sid = SID++ % 4; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cD = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 };
+    this.fr = 0; this.stag = STAG++ % 4; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 }; this.cD = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0 };
     this.cc = { ok: false, f: 0, x: 0, z: 0, yaw: 0, gH: 0, gA: 0, top: 0, pitch: 0, roll: 0, sh: new Float64Array(6), so: new Float64Array(6) };
   }
   place() { this.mesh.position.copy(this.pos); this.mesh.rotation.set(-this.pitch, this.yaw, this.roll); }
-  deactivate(retry) { this.active = false; this.cF.ok = this.cA.ok = this.cD.ok = this.cc.ok = false; this.mesh.visible = false; this.timer = retry ?? R(this.o.next[0], this.o.next[1]); this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; this.mat.userData.u.uBend.value.set(0, 0); }
+  deactivate() { this.active = false; this.cF.ok = this.cA.ok = this.cD.ok = this.cc.ok = false; this.mesh.visible = false; this.fear = 0; this.v = undefined; this.frozen = false; this.home = null; this.mat.userData.u.uBend.value.set(0, 0); if (this.vent) { this.plan.release(this.ps); this.vent = null; } }   // a vent dweller is a view-distance cache of its vent: the site is free again
   /** Body curve of a long animal (as Big.bendBody in fauna.js): the tail trails along the arc, sideways with the yaw rate, up / down with the pitch rate (this.pitch against pitch0, the pitch before this frame's change). o.bend = { k, cap } */
   bendBody(dt, spd, pitch0) { arcBend(this.mat.userData.u.uBend.value, dt, this.yawRate, (this.pitch - pitch0) / Math.max(dt, 1e-3), spd, this.len || 1, this.o.bend.cap); }
   /** smoothed fear of the sub; returns the bearing pointing away from it */
@@ -276,22 +291,23 @@ class Critter {
     this.fear += (f - this.fear) * (1 - Math.exp(-dt * (f > this.fear ? 3 : 0.4)));
     return Math.atan2(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
   }
-  tryNext(dt, field, sub, ctx) {
-    this.timer -= dt * (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, 'deep');
-    if (this.timer <= 0) this.spawn(field, sub, ctx);
+  /** a free slot asks the plan for the next site of its species in the spawn ring (twice a second) */
+  scan(dt, field, sub, ctx) {
+    this.scanT -= dt; if (this.scanT > 0) return; this.scanT = 0.5;
+    const ps = this.plan.claim(this.pdef, sub, (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, 'deep'), field, ctx);
+    if (ps) this.spawn(field, sub, ctx, ps);
   }
-  spawn(field, sub, ctx, site, at) {
-    const o = this.o, def = this.def, benthic = o.mode === 'crawl' || o.hover;
-    let x, z, g;
-    if (at) { x = at.x; z = at.z; g = field.heightAt(x, z); }
-    else if (site) { const sr = Math.min(site.r, 6); x = site.x + R(-1, 1) * sr; z = site.z + R(-1, 1) * sr; g = field.heightAt(x, z); }
-    else {
-      const sp = findSpot(def, field, sub, ctx, benthic);
-      if (!accept(sp)) { this.timer = R(2.5, 6); return false; }
-      ({ x, z, g } = sp);
-    }
+  /** ps: the plan site (place of a cell source; stream and id of every one); vent: the vent site (Sites) of a vent dweller; at: test pose { x, y, z, yaw } */
+  spawn(field, sub, ctx, ps, vent, at) {
+    const o = this.o, def = this.def, rng = this.rng = ps.rng, R = rng.R;
+    this.sid = ps.sid; this.ps = ps; this.vent = vent || null;
+    let x, z;
+    if (at) { x = at.x; z = at.z; }
+    else if (vent) { const sr = Math.min(vent.r, 6); x = vent.x + R(-1, 1) * sr; z = vent.z + R(-1, 1) * sr; }
+    else { x = ps.x; z = ps.z; }
+    const g = field.heightAt(x, z), tn = TINT[def.id];
     this.len = R(def.len[0], def.len[1]) * sizeMul(def); this.mesh.scale.setScalar(this.len);
-    this.mat.color.setScalar(R(...TINT[def.id]));
+    this.mat.color.setScalar(R(tn[0], tn[1]));
     this.speed = R(o.cruise[0], o.cruise[1]); this.t = R(0, 50); this.fear = 0; this.v = undefined; this.yawRate = 0; this.pitch = 0; this.roll = 0; this.lift = 0; this.pause = 0; this.mat.userData.u.uBend.value.set(0, 0);
     let y;
     if (at) y = at.y;
@@ -303,7 +319,7 @@ class Critter {
     this.yaw = at && at.yaw !== undefined ? at.yaw : Math.atan2(sub.pos.x - x, sub.pos.z - z) + R(-0.9, 0.9);
     if (o.mode === 'crawl' && !at) { const k = this.len * 0.6; this.pos.y = Math.max(g, field.heightAt(x + k, z), field.heightAt(x - k, z), field.heightAt(x, z + k), field.heightAt(x, z - k)) + 0.2 + this.len * o.lift; }
     else if (o.mode === 'swim') this.pos.y = Math.max(this.pos.y, floorUnder(field, x, z, Math.sin(this.yaw), Math.cos(this.yaw), this.len) + this.len * o.clear + o.margin * 0.5);
-    this.home = o.leash && site ? { x: site.x, z: site.z, r: o.leash } : null;
+    this.home = o.leash && vent ? { x: vent.x, z: vent.z, r: o.leash } : null;
     this.cF.ok = this.cA.ok = this.cD.ok = this.cc.ok = false; this.active = true; this.mesh.visible = true; this.place(); this.halos.update(this.t, 0);
     return true;
   }
@@ -316,7 +332,7 @@ class Critter {
     if (!this.frozen && Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z) > 200) this.deactivate();
   }
   /**
-   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; staggered by sid), at once
+   * Is the cached seabed probe c (value c.v at c.x, c.z) out of date? Probes are re-taken every 3-6 frames (faster movers more often; staggered by stag), at once
    * after the travel that could eat the animal's clearance above its floor level (c.v + clear, see clipTravel), when the heading turned by more than 0.12 rad or the pitch by more than 0.1 rad since.
    */
   stale(c, yaw, pitch, clear = 0) {
@@ -324,7 +340,7 @@ class Critter {
     const dx = this.pos.x - c.x, dz = this.pos.z - c.z, mv = dx * dx + dz * dz;
     return mv > clipTravel(this.pos.y - c.v - clear);
   }
-  probed(c, v, yaw, pitch) { const w = this.v ?? 0; c.f = this.fr + (w > 2 ? 3 : w > 0.8 ? 4 : 6) + (c.ok ? 0 : this.sid); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; c.pit = pitch; return v; }
+  probed(c, v, yaw, pitch) { const w = this.v ?? 0; c.f = this.fr + (w > 2 ? 3 : w > 0.8 ? 4 : 6) + (c.ok ? 0 : this.stag); c.ok = true; c.x = this.pos.x; c.z = this.pos.z; c.v = v; c.yaw = yaw; c.pit = pitch; return v; }
   /** highest seabed under the body (floorUnder), cached */
   floorC(field, ax, az) {
     const c = this.cF, o = this.o, yaw = this.yaw;
@@ -394,7 +410,7 @@ class Critter {
     let n = 0;
     for (const m of SUP_L) { c.sh[n] = field.heightAt(x + sx * cp * L * m, z + sz * cp * L * m); c.so[n] = sp * L * m; n++; }
     for (const m of SUP_R) { c.sh[n] = field.heightAt(x + rx * cr * L * m, z + rz * cr * L * m); c.so[n] = sr * L * m; n++; }
-    c.x = x; c.z = z; c.yaw = yaw; c.f = this.fr + ((this.v ?? 0) > 0.8 ? 3 : 6) + (c.ok ? 0 : this.sid); c.ok = true;
+    c.x = x; c.z = z; c.yaw = yaw; c.f = this.fr + ((this.v ?? 0) > 0.8 ? 3 : 6) + (c.ok ? 0 : this.stag); c.ok = true;
   }
   /** seabed crawler: follows the ground, pitch / roll from the slope, wanders and pauses; scuttles (or jets, for the octopus) when scared */
   crawl(dt, field, sub) {
@@ -402,7 +418,7 @@ class Critter {
     const away = this.scare(sub, dt);
     if (!cc.ok) this.crawlProbe(field);
     if (!this.frozen) {
-      if (this.pause > 0) this.pause -= dt; else if (Math.random() < dt * 0.05) this.pause = R(3, 12);
+      if (this.pause > 0) this.pause -= dt; else if (this.rng() < dt * 0.05) this.pause = this.rng.R(3, 12);
       let want = this.yaw + 0.5 * Math.sin(t * 0.15 + this.y0) + 0.3 * Math.sin(t * 0.37);
       if (this.home) { const hd = Math.hypot(this.home.x - this.pos.x, this.home.z - this.pos.z); if (hd > this.home.r) want = Math.atan2(this.home.x - this.pos.x, this.home.z - this.pos.z); }
       const d1 = -cc.gA, slope = (cc.gA - cc.gH) / 3;
@@ -460,8 +476,9 @@ class Cluster {
     this.P = new Float32Array(cap * 3); this.V = new Float32Array(cap * 3); this.O = new Float32Array(cap * 3);
     this.PH = new Float32Array(cap); this.SZ = new Float32Array(cap); this.YAW = new Float32Array(cap); this.PIT = new Float32Array(cap); this.FL = new Float32Array(cap);
     this.FX = new Float32Array(cap); this.FZ = new Float32Array(cap);   // where each member's cached seabed value (FL, or CH for crabs) was probed
-    this.sid = SID++ % 4; this.cC = { ok: false, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probe under the cluster's centre
-    this.active = false; this.n = 0; this.t = 0; this.fear = 0; this.timer = R(10, 40); this.c = new THREE.Vector3(); this.radius = 3; this.site = null; this.frozen = false;
+    this.stag = STAG++ % 4; this.cC = { ok: false, x: 0, z: 0, v: 0, yaw: 0 };   // cached seabed probe under the cluster's centre
+    this.active = false; this.n = 0; this.t = 0; this.fear = 0; this.c = new THREE.Vector3(); this.radius = 3; this.site = null; this.frozen = false;
+    this.sid = ''; this.rng = null; this.ps = null; this.plan = null; this.pdef = null; this.grp = 'deep'; this.scanT = 0.5 + 0.2 * this.stag;   // stable id + stream of the planned site, set at spawn
   }
   fearOf(dt, threats, radiusBase) {
     let f = 0;
@@ -470,29 +487,35 @@ class Cluster {
     return this.fear;
   }
   tint(i, c) { this.mesh.setColorAt(i, c); }
-  hide() { this.active = false; this.mesh.count = 0; if (this.site) { this.site = null; } this.frozen = false; resetBend(this.mesh); }
+  /** a free drifter asks the plan for the next site of its source in the spawn ring (twice a second); the claimed site goes to spawn(field, sub, ctx, site) */
+  scan(dt, field, sub, ctx) {
+    this.scanT -= dt; if (this.scanT > 0) return; this.scanT = 0.5;
+    const ps = this.plan.claim(this.pdef, sub, (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, this.grp), field, ctx);
+    if (ps) this.spawn(field, sub, ctx, ps);
+  }
+  hide() { this.active = false; this.mesh.count = 0; if (this.site) { this.plan.release(this.ps); this.site = null; } this.frozen = false; resetBend(this.mesh); }   // a vent cluster is a view-distance cache of its vent: the site is free again
 }
 
 /** School of lanternfish: a loose ball of members following a wandering centre; rises toward the surface at night. */
 class School extends Cluster {
   constructor(scene, def) { super(scene, def, geo('lantern'), 80, { mode: 'wave', freq: 9, amp: 0.1, wave: 6, axis: [1, 0, 0], pulse: 0.5 }, { cap: [0.8, 0.5] }); this.D = new Float32Array(80 * 3); this.W = new Float32Array(80); this.vc = new THREE.Vector3(); this.yaw = 0; this.speed = 1; this.spread = 1; }
-  spawn(field, sub, ctx, at) {
-    const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
-    if (!accept(sp)) { this.timer = R(3, 8); return false; }
+  spawn(field, sub, ctx, ps, at) {
+    const def = this.def, rng = this.rng = ps.rng, R = rng.R; this.sid = ps.sid; this.ps = ps;
+    const px = ps.x, pz = ps.z, pg = field.heightAt(px, pz);
     this.n = at && at.n ? Math.min(this.cap, at.n) : Math.floor(R(22, 76)); this.size = R(def.len[0], def.len[1]) * sizeMul(def); this.radius = clamp(1.5 + Math.cbrt(this.n) * R(0.9, 1.5), 2, 8);
-    this.speed = R(0.9, 1.8); this.t = R(0, 100); this.seed = [R(0, 6), R(0, 6), R(0, 6)]; this.depthPref = Math.random();
+    this.speed = R(0.9, 1.8); this.t = R(0, 100); this.seed = [R(0, 6), R(0, 6), R(0, 6)]; this.depthPref = rng();
     const top = ctx.phase === 'night' ? 8 : def.min;
     const y = at ? at.y : clamp(sub.pos.y + R(-10, 10), -def.max, -top);
-    this.c.set(sp.x, Math.max(y, sp.g + 4), sp.z); this.yaw = at ? at.yaw ?? 0 : R(0, 6.28); this.fear = 0; this.spread = 1;
+    this.c.set(px, Math.max(y, pg + 4), pz); this.yaw = at ? at.yaw ?? 0 : R(0, 6.28); this.fear = 0; this.spread = 1;
     const c1 = new THREE.Color(), c2 = new THREE.Color();
     c1.setHSL(R(0.58, 0.64), 0.35, 0.8); c2.setHSL(R(0.55, 0.62), 0.25, 0.65);
     const col = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
       const j = i * 3; let x, y2, z; do { x = R(-1, 1); y2 = R(-1, 1); z = R(-1, 1); } while (x * x + y2 * y2 + z * z > 1);
-      this.O[j] = x; this.O[j + 1] = y2; this.O[j + 2] = z; this.W[i] = R(0.25, 0.8) * (Math.random() < 0.5 ? -1 : 1); this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.85, 1.15);
+      this.O[j] = x; this.O[j + 1] = y2; this.O[j + 2] = z; this.W[i] = R(0.25, 0.8) * rng.sign(); this.PH[i] = R(0, 6.28); this.SZ[i] = this.size * R(0.85, 1.15);
       this.P[j] = this.c.x + x * this.radius; this.P[j + 1] = this.c.y + y2 * this.radius * 0.5; this.P[j + 2] = this.c.z + z * this.radius; this.V[j] = this.V[j + 1] = this.V[j + 2] = 0;
       this.D[j] = Math.sin(this.yaw); this.D[j + 1] = 0; this.D[j + 2] = Math.cos(this.yaw); this.FL[i] = field.heightAt(this.P[j], this.P[j + 2]) + 0.9; this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2]; if (this.P[j + 1] < this.FL[i]) this.P[j + 1] = this.FL[i];
-      this.tint(i, col.copy(c1).lerp(c2, Math.random()).multiplyScalar(R(0.8, 1.05)));
+      this.tint(i, col.copy(c1).lerp(c2, rng()).multiplyScalar(R(0.8, 1.05)));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cC.ok = false; this.vc.set(0, 0, 0);
     return true;
@@ -509,7 +532,7 @@ class School extends Cluster {
       if (this.fear > 0.05) yr += clamp(angDiff(this.yaw, Math.atan2(fx, fz)), -1, 1) * 1.4 * this.fear;
       this.yaw += yr * dt;
       const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), v = this.speed * boost, cg = this.cC, gx = this.c.x - cg.x, gz = this.c.z - cg.z;
-      if (!cg.ok || (frame + this.sid) % 3 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v) || Math.abs(this.yaw - cg.yaw) > 0.12) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.yaw = this.yaw; cg.v = field.heightAt(this.c.x + ax * 12, this.c.z + az * 12); }   // the seabed 12 m ahead: every 3 frames, at once after the travel that could eat the school's clearance or a turn
+      if (!cg.ok || (frame + this.stag) % 3 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v) || Math.abs(this.yaw - cg.yaw) > 0.12) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.yaw = this.yaw; cg.v = field.heightAt(this.c.x + ax * 12, this.c.z + az * 12); }   // the seabed 12 m ahead: every 3 frames, at once after the travel that could eat the school's clearance or a turn
       const gA = cg.v;
       this.vc.x = ax * v; this.vc.z = az * v;
       const top = ctx.phase === 'night' ? 8 : def.min, wantY = clamp(-(top + (def.max - top) * 0.55 * this.depthPref + 4 * Math.sin(t * 0.07 + s[2])), -def.max, -top);
@@ -550,11 +573,11 @@ class School extends Cluster {
 /** A bloom of drifting crown jellies: carried by the current, pulsing, rising and sinking a little. */
 class Bloom extends Cluster {
   constructor(scene, def) { super(scene, def, geo('atolla'), 10, { mode: 'pulse', freq: 1.5, amp: 0.2, wave: 4, axis: [0, 1, 0], pulse: 0.45 }); this.sink = new Float32Array(10); }
-  spawn(field, sub, ctx, at) {
-    const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
-    if (!accept(sp)) { this.timer = R(3, 8); return false; }
+  spawn(field, sub, ctx, ps, at) {
+    const def = this.def, rng = this.rng = ps.rng, R = rng.R; this.sid = ps.sid; this.ps = ps;
+    const px = ps.x, pz = ps.z, pg = field.heightAt(px, pz);
     this.n = at && at.n ? Math.min(this.cap, at.n) : Math.floor(R(1, 7)); this.radius = this.n > 1 ? R(4, 9) : 1; this.t = R(0, 100); this.fear = 0;
-    this.c.set(sp.x, Math.max(at ? at.y : clamp(sub.pos.y + R(-12, 12), -def.max, -def.min), sp.g + 5), sp.z); this.y0 = this.c.y;
+    this.c.set(px, Math.max(at ? at.y : clamp(sub.pos.y + R(-12, 12), -def.max, -def.min), pg + 5), pz); this.y0 = this.c.y;
     const col = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
       const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.6, 0.6); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * sizeMul(def); this.YAW[i] = R(0, 6.28);
@@ -574,7 +597,7 @@ class Bloom extends Cluster {
       this.c.x += _cur.x * dt; this.c.z += _cur.z * dt;
       if (f > 0.02) { const dx = this.c.x - sub.pos.x, dz = this.c.z - sub.pos.z, d = Math.hypot(dx, dz) + 0.1; this.c.x += dx / d * f * 1.2 * dt; this.c.z += dz / d * f * 1.2 * dt; }
       const cg = this.cC, gx = this.c.x - cg.x, gz = this.c.z - cg.z;   // the centre's seabed: every 6 frames, at once after the drift that could eat its clearance (see clipTravel)
-      if (!cg.ok || (frame + this.sid) % 6 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v)) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.v = field.heightAt(cg.x, cg.z); }
+      if (!cg.ok || (frame + this.stag) % 6 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v)) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.v = field.heightAt(cg.x, cg.z); }
       const gC = cg.v, wantY = Math.max(clamp(this.y0 + 5 * Math.sin(t * 0.03), -def.max, -def.min), gC + 5);
       this.c.y += (wantY - this.c.y) * (1 - Math.exp(-dt * 0.4));
     }
@@ -599,13 +622,13 @@ class Bloom extends Cluster {
 /** Swarm of vent shrimp pinned to a chimney: members hold a home inside the warm plume, jitter, and scatter from a fast sub. */
 class ShrimpCloud extends Cluster {
   constructor(scene, def) { super(scene, def, geo('shrimp'), 90, { mode: 'wave', freq: 16, amp: 0.2, wave: 8, axis: [0, 1, 0], pulse: 0 }); this.D = new Float32Array(90 * 3); }
-  spawn(field, sub, ctx, site, count) {
-    const def = this.def; this.site = site; this.n = Math.min(this.cap, count); this.t = R(0, 50); this.fear = 0;
+  spawn(field, sub, ctx, site, ps, count) {   // site: the vent (Sites); ps: its plan roll (stream, id)
+    const def = this.def, rng = this.rng = ps.rng, R = rng.R; this.sid = ps.sid; this.ps = ps; this.site = site; this.n = Math.min(this.cap, count ?? Math.floor(R(45, 91))); this.t = R(0, 50); this.fear = 0;
     this.radius = clamp(site.r * 0.7 + 1.2, 2, 5);
     this.c.set(site.x, site.y + 1.5, site.z);
     const col = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
-      const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(Math.random()), h = R(0.2, 3.2) * (1 - 0.5 * r / this.radius);
+      const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(rng()), h = R(0.2, 3.2) * (1 - 0.5 * r / this.radius);
       const hx = site.x + Math.cos(a) * r, hz = site.z + Math.sin(a) * r, g = field.heightAt(hx, hz);
       this.O[j] = hx; this.O[j + 1] = Math.max(g + 0.25 + h * 0.6, Math.min(site.y + h, g + 4)); this.O[j + 2] = hz;
       this.P[j] = hx; this.P[j + 1] = this.O[j + 1]; this.P[j + 2] = hz; this.V[j] = this.V[j + 1] = this.V[j + 2] = 0;
@@ -643,12 +666,12 @@ class ShrimpCloud extends Cluster {
 /** Clump of yeti crabs on the warm rock around a vent: slow shufflers with waving claws; they scuttle off from a fast sub. */
 class CrabClump extends Cluster {
   constructor(scene, def) { super(scene, def, geo('yeti'), 16, { mode: 'wave', freq: 2.4, amp: 0.16, wave: 6, axis: [0, 1, 0], pulse: 0 }); this.T = new Float32Array(16 * 2); this.PAUSE = new Float32Array(16); this.CH = new Float32Array(16 * 4); this.FY = new Float32Array(16); }
-  spawn(field, sub, ctx, site, count) {
-    this.site = site; this.n = Math.min(this.cap, count); this.t = R(0, 50); this.fear = 0; this.radius = clamp(site.r * 0.9 + 1.5, 2.5, 6);
+  spawn(field, sub, ctx, site, ps, count) {   // site: the vent (Sites); ps: its plan roll (stream, id)
+    const rng = this.rng = ps.rng, R = rng.R; this.sid = ps.sid; this.ps = ps; this.site = site; this.n = Math.min(this.cap, count ?? Math.floor(R(5, 15))); this.t = R(0, 50); this.fear = 0; this.radius = clamp(site.r * 0.9 + 1.5, 2.5, 6);
     this.c.set(site.x, site.y, site.z);
     const col = new THREE.Color();
     for (let i = 0; i < this.n; i++) {
-      const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(Math.random()), x = site.x + Math.cos(a) * r, z = site.z + Math.sin(a) * r;
+      const j = i * 3, a = R(0, 6.283), r = this.radius * Math.sqrt(rng()), x = site.x + Math.cos(a) * r, z = site.z + Math.sin(a) * r;
       this.P[j] = x; this.P[j + 2] = z; this.P[j + 1] = field.heightAt(x, z) + 0.1; this.T[i * 2] = x; this.T[i * 2 + 1] = z;
       this.PH[i] = R(0, 6.28); this.SZ[i] = R(this.def.len[0], this.def.len[1]) * sizeMul(this.def); this.YAW[i] = R(0, 6.28); this.PIT[i] = 0; this.FX[i] = Infinity; this.PAUSE[i] = R(0, 6); this.V[j] = 0;
       this.tint(i, col.setHSL(R(0.06, 0.11), R(0.08, 0.3), R(0.82, 0.96)));
@@ -656,7 +679,7 @@ class CrabClump extends Cluster {
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true;
   }
   update(dt, frame, field, sub, ctx) {
-    this.t += dt; const t = this.t, site = this.site;
+    this.t += dt; const t = this.t, site = this.site, rng = this.rng, R = rng.R;
     const fearR = 3 + Math.pow(sub.speed, 1.4) * 2.5;
     let f = 0;
     for (let i = 0; i < this.n; i++) {
@@ -667,7 +690,7 @@ class CrabClump extends Cluster {
         const away = Math.atan2(dxs, dzs); this.YAW[i] += angDiff(this.YAW[i], away) * Math.min(1, dt * 5); spd = 0.35 + scared * 1.6;
       } else {
         this.PAUSE[i] -= dt;
-        if (this.PAUSE[i] < 0) { this.PAUSE[i] = R(2, 9); const a = R(0, 6.283), r = this.radius * Math.sqrt(Math.random()); this.T[i * 2] = site.x + Math.cos(a) * r; this.T[i * 2 + 1] = site.z + Math.sin(a) * r; }
+        if (this.PAUSE[i] < 0) { this.PAUSE[i] = R(2, 9); const a = R(0, 6.283), r = this.radius * Math.sqrt(rng()); this.T[i * 2] = site.x + Math.cos(a) * r; this.T[i * 2 + 1] = site.z + Math.sin(a) * r; }
         const tx = this.T[i * 2] - x, tz = this.T[i * 2 + 1] - z, td = Math.hypot(tx, tz);
         if (td > 0.3) { this.YAW[i] += angDiff(this.YAW[i], Math.atan2(tx, tz)) * Math.min(1, dt * 2); spd = Math.min(0.14, td * 0.3); }
       }
@@ -696,15 +719,24 @@ class CrabClump extends Cluster {
 // ───────────────────────────── the group ─────────────────────────────
 class DeepGroup {
   constructor(game) {
-    this.id = 'deep'; this.game = game; const scene = game.scene;
+    this.id = 'deep'; this.game = game; const scene = game.scene, plan = this.plan = game.fauna.plan;
     this.critters = []; this.sites = new Sites();
-    for (const [id, n] of Object.entries(SLOTS)) for (let i = 0; i < n; i++) this.critters.push(new Critter(scene, BY_ID[id]));
+    // one cell source per species (its slots share it); the vent dwellers draw one entity roll per vent site and window
+    const cell = {}, vent = {};
+    for (const id in DENS) { const o = BEH[id]; cell[id] = defineCell(game, `deep.${id}`, BY_ID[id], { dens: DENS[id], benthic: !!o && (o.mode === 'crawl' || !!o.hover) }); }
+    for (const id of ['shrimp', 'yeti', 'ventoctopus']) vent[id] = plan.define(`deep.${id}`, { dens: 0, cap: 1, k: VENT_K[id] });
+    for (const [id, n] of Object.entries(SLOTS)) for (let i = 0; i < n; i++) { const c = new Critter(scene, BY_ID[id]); c.pdef = cell[id] || vent[id]; this.critters.push(c); }
     this.schools = [new School(scene, BY_ID.lantern), new School(scene, BY_ID.lantern)];
+    for (const s of this.schools) s.pdef = cell.lantern;
     this.blooms = [new Bloom(scene, BY_ID.atolla)];
+    for (const b of this.blooms) b.pdef = cell.atolla;
     this.shrimp = [new ShrimpCloud(scene, BY_ID.shrimp), new ShrimpCloud(scene, BY_ID.shrimp)];
+    for (const s of this.shrimp) s.pdef = vent.shrimp;
     this.crabs = [new CrabClump(scene, BY_ID.yeti), new CrabClump(scene, BY_ID.yeti)];
+    for (const c of this.crabs) c.pdef = vent.yeti;
     this.frame = 0;
     this.drifters = [...this.schools, ...this.blooms]; this.vents = [this.shrimp, this.crabs]; this.clusters = [...this.drifters, ...this.shrimp, ...this.crabs];
+    for (const g of this.all()) g.plan = plan;
   }
   *all() { yield* this.critters; yield* this.schools; yield* this.blooms; yield* this.shrimp; yield* this.crabs; }
   update(dt, sub, ctx) {
@@ -713,42 +745,41 @@ class DeepGroup {
     for (const c of this.critters) {
       if (c.active) { c.update(dt, field, sub, ctx); continue; }
       if (c.o.mode === 'crawl' && c.o.leash) { this.ventOctopus(c, dt, field, sub, ctx); continue; }
-      c.tryNext(dt, field, sub, ctx);
+      c.scan(dt, field, sub, ctx);
     }
     for (const g of this.drifters) {
       if (g.active) {
         const d = Math.hypot(g.c.x - sub.pos.x, g.c.z - sub.pos.z);
-        if (d > 175 && !g.frozen) { g.hide(); g.timer = R(20, 60); continue; }
+        if (d > 175 && !g.frozen) { g.hide(); continue; }   // (its site stays used for the rest of the window)
         g.update(dt, this.frame, field, sub, ctx);
-      } else { g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx) * spawnMul(g.def, 'deep'); if (g.timer <= 0) { if (!g.spawn(field, sub, ctx)) continue; g.timer = R(30, 80); } }
+      } else g.scan(dt, field, sub, ctx);
     }
     for (const pool of this.vents) for (const g of pool) {
       if (g.active) {
         const d = Math.hypot(g.site.x - sub.pos.x, g.site.z - sub.pos.z);
-        if (d > 200 && !g.frozen) { this.sites.claims.delete(g.def.id + '|' + g.site.key); g.hide(); g.timer = R(10, 30); continue; }
+        if (d > 200 && !g.frozen) { this.sites.claims.delete(g.def.id + '|' + g.site.key); g.hide(); continue; }
         g.update(dt, this.frame, field, sub, ctx);
       } else {
-        g.timer -= dt * spawnMul(g.def, 'deep'); if (g.timer > 0) continue;
-        const crab = pool === this.crabs, def = g.def, prof = def.profile[ctx.profile] ?? def.profile.other;
-        const site = this.sites.pick(sub, def, crab ? ['vent'] : ['vent', 'magma']);
-        if (!site || Math.random() > prof) { g.timer = R(4, 10); continue; }
+        g.scanT -= dt; if (g.scanT > 0) continue; g.scanT = 0.5;
+        const def = g.def, site = this.sites.pick(sub, def, g.pdef, this.plan, profMul(def, ctx) * spawnMul(def, 'deep'), pool === this.crabs ? VENT_ONLY : VENT_MAGMA);
+        if (!site) continue;
         this.sites.claims.set(def.id + '|' + site.key, g);
-        g.spawn(field, sub, ctx, site, crab ? Math.floor(R(5, 15)) : Math.floor(R(45, 91)));
+        g.spawn(field, sub, ctx, site, this.sites.ent);
       }
     }
   }
   /** the vent octopus lives at a vent: it appears near an unclaimed site and keeps close to it */
   ventOctopus(c, dt, field, sub, ctx) {
-    c.timer -= dt * spawnMul(c.def, 'deep'); if (c.timer > 0) return;
-    const prof = c.def.profile[ctx.profile] ?? c.def.profile.other, site = this.sites.pick(sub, c.def, ['vent', 'magma']);
-    if (!site || Math.random() > prof) { c.timer = R(4, 10); return; }
-    this.sites.claims.set(c.def.id + '|' + site.key, c); c.site = site;
-    c.spawn(field, sub, ctx, site);
+    c.scanT -= dt; if (c.scanT > 0) return; c.scanT = 0.5;
+    const site = this.sites.pick(sub, c.def, c.pdef, this.plan, profMul(c.def, ctx) * spawnMul(c.def, 'deep'), VENT_MAGMA);
+    if (!site) return;
+    this.sites.claims.set(c.def.id + '|' + site.key, c);
+    c.spawn(field, sub, ctx, this.sites.ent, site);
   }
   threats(push) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 18 }); }
   voices(add) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') add(c, c.id, c.pos); }   // whale song (src/whalesong.js)
   collide(pos, vel, radius) { let best = 0; for (const c of this.critters) if (c.active && c.id === 'spermwhale') best = Math.max(best, c.hit(pos, vel, radius)); return best; }
-  hideAll() { for (const g of this.all()) { if (g.deactivate) g.deactivate(R(10, 40)); else g.hide(); } this.sites.claims.clear(); }
+  hideAll() { for (const g of this.all()) { if (g.deactivate) g.deactivate(); else g.hide(); g.scanT = 15; } this.sites.claims.clear(); }
   sightings(emit) {
     for (const c of this.critters) {
       if (!c.active) continue;
@@ -769,15 +800,15 @@ class DeepGroup {
   // ---- test / debug API (window.__game.deep) ----
   /** place a species in front of the sub, side-on, frozen in place (screenshots). Returns the animal / cluster. */
   pose(id, { dist = 6, dy = 0, yawOff = Math.PI / 2, count } = {}) {
-    const sub = this.game.sub, field = this.game.field, def = BY_ID[id], ctx = this.ctx;
+    const sub = this.game.sub, field = this.game.field, def = BY_ID[id], ctx = this.ctx, plan = this.plan;
     const x = sub.pos.x + Math.sin(sub.yaw) * dist, z = sub.pos.z + Math.cos(sub.yaw) * dist, y = sub.pos.y + dy;
-    for (const x of this.all()) if (x.frozen) { if (x.deactivate) x.deactivate(1e9); else x.hide(); }
+    for (const x of this.all()) if (x.frozen) { if (x.deactivate) { x.deactivate(); x.scanT = 1e9; } else x.hide(); }
     const list = [...this.all()].filter((g) => g.def === def);
-    for (const g of list) { if (g.deactivate) g.deactivate(1e9); else g.hide(); }
-    const g = list[0], at = { x, y, z, yaw: sub.yaw + yawOff, n: count };
-    if (g instanceof Critter) g.spawn(field, sub, ctx, null, at);
-    else if (g instanceof School || g instanceof Bloom) g.spawn(field, sub, ctx, at);
-    else { const h = field.heightAt(x, z), site = { key: 'pose', type: 'vent', x, z, y: h, g: h, r: 3 }; g.spawn(field, sub, ctx, site, count || (g instanceof CrabClump ? 8 : 60)); }
+    for (const g of list) { if (g.deactivate) { g.deactivate(); g.scanT = 1e9; } else g.hide(); }
+    const g = list[0], at = { x, y, z, yaw: sub.yaw + yawOff, n: count }, ps = plan.debugSite(x, z);   // a debug site: never one of the plan's cell sites
+    if (g instanceof Critter) g.spawn(field, sub, ctx, ps, null, at);
+    else if (g instanceof School || g instanceof Bloom) g.spawn(field, sub, ctx, ps, at);
+    else { const h = field.heightAt(x, z), site = { key: 'pose', type: 'vent', x, z, y: h, g: h, r: 3 }; g.spawn(field, sub, ctx, site, ps, count || (g instanceof CrabClump ? 8 : 60)); }
     g.frozen = true; if (g instanceof Bloom) g.radius = g.n > 1 ? 2.2 : 0.5; if (g instanceof CrabClump) g.holdY = y;
     return g;
   }
@@ -797,4 +828,4 @@ const feature = {
   init(game) { game.deep = game.fauna.addGroup(new DeepGroup(game)); },
 };
 export default feature;
-export { clipTravel, DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial, Cluster, setInst, current, findSpot, accept, profMul };
+export { clipTravel, DeepGroup, Critter, School, Bloom, ShrimpCloud, CrabClump, makeDeepMaterial, Cluster, setInst, current, profMul };

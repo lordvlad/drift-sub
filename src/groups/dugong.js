@@ -5,6 +5,8 @@ import { DUGONG_SHEETS } from '../data/dugong-sheets.js';
 import { dugongGeometry } from '../models/dugong.js';
 import { registerModel } from '../models/registry.js';
 import { Member } from './pinnipeds.js';
+import { rngFor } from '../rng.js';
+import { DEFER, FAST } from '../spawnplan.js';
 
 /**
  * Dugong (Dugong dugon): a calm seagrass grazer, alone or as mother + calf (the "dugong" fauna group, one party at a time).
@@ -14,21 +16,20 @@ import { Member } from './pinnipeds.js';
  * `Member`s of the pinnipeds (src/groups/pinnipeds.js): body bend, tail beat (up-down here), flipper stroke, seabed probes. All meshes are allocated once.
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const TAU = Math.PI * 2;
 
 // sMin / sMax: seabed depth window for spawning and grazing; graze / travel [m/s]: speed while grazing and while moving between places; shy: alarm sensitivity (1 = reefs' fish);
 // probes: [z, y, margin?] points on the underside (model units, nose +z) that must stay above the seabed (the muzzle gets a tiny margin: it touches the sand while grazing);
 // chain: sphere-chain collision body [z, r]; mat: creature material (the tail beats up and down: axis y); f0 / f1: beat rate (rad/s) = f0 + f1 * speed; fl / fx: flipper stroke
-// (see pinnipedMaterial); fallback: chance per attempt that a dugong turns up on plain sand when no meadow is near
+// (see pinnipedMaterial)
 export const DUGONGS = [
   { id: 'dugong', name: 'Dugong', cls: 'dugong', min: 2, max: 20, value: 140, weight: 1, len: [2.4, 3.0], calf: [1.1, 1.3], sMin: 3, sMax: 20,
     graze: [0.14, 0.3], travel: 1.1, cruise: [0.5, 1.0], burst: 2.4, acc: 0.5, dec: 0.5, turn: 0.6, bank: 0.5, shy: 0.6, ceil: 0.6, clear: 0.12,
     probes: [[0.49, -0.185, 0.02], [0.43, -0.165, 0.06], [0.3, -0.11], [0.1, -0.095], [-0.12, -0.088], [-0.3, -0.055], [-0.5, 0, 0.12]],
     chain: [[0.44, 0.07], [0.32, 0.09], [0.15, 0.1], [-0.05, 0.1], [-0.25, 0.07], [-0.4, 0.035]],
     mat: { amp: 0.04, freq: 1.5, wave: 2.6, axis: [0, 1, 0], from: 0 }, f0: 1.0, f1: 1.3, fl: 0.4, fx: 0.104, bend: { cap: [0.7, 0.6] },
-    first: [30, 90], next: [150, 330], fallback: 0.05, act: { night: 0.6, dawn: 1, morning: 1.1, day: 1.1, evening: 1 } },
+    act: { night: 0.6, dawn: 1, morning: 1.1, day: 1.1, evening: 1 } },
 ];
 const SP = DUGONGS[0];
 const GAIN = 1.6;   // the vertex colours are authored for the model preview; the sea is darker
@@ -46,29 +47,28 @@ function sandy(f, x, z) {
 }
 const inWindow = (f, x, z) => { const d = -f.heightAt(x, z); return d >= SP.sMin && d <= SP.sMax; };
 
-/** A spot inside a meadow 50-165 m from the sub (not in plain sight), seabed inside the depth window, on a dense patch of the meadow. */
-function meadowSpot(f, sub) {
-  let best = null;
-  for (const m of f.featuresNear(sub.pos.x, sub.pos.z, 150)) {
-    if (m.type !== 'meadow') continue;
-    for (let k = 0; k < 6; k++) {
-      const a = R(0, TAU), d = Math.sqrt(Math.random()) * m.r * 0.75, x = m.x + Math.sin(a) * d, z = m.z + Math.cos(a) * d;
-      const ds = Math.hypot(x - sub.pos.x, z - sub.pos.z), dens = f.meadowAt(x, z);
-      if (ds < 50 || ds > 165 || dens < 0.3 || !inWindow(f, x, z)) continue;
-      const s = dens * R(0.8, 1);
-      if (!best || s > best.s) best = { x, z, s, area: { x: m.x, z: m.z, r: m.r * 0.85 }, grass: true };
-    }
-  }
-  return best;
+// Planned sites per km2 and 10-minute window at multiplier 1, calibrated by simulation against the timer system this replaced: a sub cruising past four meadows (radius 30-55 m each)
+// met 2.2 parties in 20 minutes on average; meadows are a tiny share of the ground, so MEADOW_DENS is large per km2 of ground. SAND: the rare party on plain sand when no meadow is near (the old 1 in 20
+// attempts every ~14 s with a quiet sub), not measurable in a short run: kept at the estimate.
+const MEADOW_DENS = 170, SAND_DENS = 2.3;
+/** a site on a dense patch of a meadow, seabed inside the depth window; the old "densest of 6 samples" (density x R(0.8, 1)) becomes the chance that the site is taken: a stable roll of the site (pure) */
+function meadowOk(plan, f, site) {
+  const d = f.meadowAt(site.x, site.z);
+  if (d < 0.3 || !inWindow(f, site.x, site.z)) return false;
+  const r = rngFor(plan.seed, site.sid, 'acc');
+  return r() < d * r.R(0.8, 1);
 }
-/** A spot of plain sandy seabed 60-130 m from the sub (the rare fallback without meadows). */
-function sandSpot(f, sub) {
-  const head = Math.atan2(sub.fwd.x, sub.fwd.z);
-  for (let i = 0; i < 8; i++) {
-    const a = head + R(-2.2, 2.2), d = R(60, 130), x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
-    if (inWindow(f, x, z) && sandy(f, x, z)) return { x, z, area: { x, z, r: 22 }, grass: false };
+/** plain sandy seabed inside the depth window (the rare fallback) */
+const sandOk = (f, site) => inWindow(f, site.x, site.z) && sandy(f, site.x, site.z);
+/** the grazing area of a meadow site: the meadow whose disc holds it (the meadow's centre and 0.85 of its radius), else a patch around the site */
+function meadowArea(f, site) {
+  let best = null, bk = 2;
+  for (const m of f.featuresNear(site.x, site.z, 0)) {
+    if (m.type !== 'meadow') continue;
+    const k = Math.hypot(site.x - m.x, site.z - m.z) / (m.r || 1);
+    if (k < bk) { bk = k; best = m; }
   }
-  return null;
+  return best ? { x: best.x, z: best.z, r: best.r * 0.85 } : { x: site.x, z: site.z, r: 35 };
 }
 
 // ───────────────────────────── the party ─────────────────────────────
@@ -76,19 +76,20 @@ class DugongParty {
   constructor(group, scene, geo) {
     this.group = group; this.sp = SP; this.id = SP.id;
     this.members = [new Member(scene, SP, geo), new Member(scene, SP, geo)];
-    this.n = 0; this.active = false; this.timer = R(SP.first[0], SP.first[1]);
+    this.n = 0; this.active = false; this.rng = null; this.sid = ''; this.scan = 1.3;
     this.state = 'graze'; this.t = 0; this.st = 0; this.look = 0; this.air = 0; this.wp = null; this.wpT = 0; this.pickT = 0; this.area = { x: 0, z: 0, r: 20 }; this.grass = false; this.leaveJit = 0;
   }
   get live() { return this.members.slice(0, this.n); }
-  /** put a mother (and maybe a calf) at `spot` ({ x, z, area, grass }) */
-  spawn(spot, sub, ctx, forceN) {
-    const f = ctx.field, n = forceN ?? (Math.random() < 0.4 ? 2 : 1); this.n = clamp(n, 1, 2);
-    this.state = 'graze'; this.t = R(0, 50); this.st = 0; this.look = R(8, 40); this.air = R(40, 250); this.wp = null; this.wpT = 0; this.area = { ...spot.area }; this.grass = spot.grass;
+  /** put a mother (and maybe a calf) at `site` ({ x, z, sid, rng }; scripted spawns pass a debug site) grazing over `area` ({ x, z, r }); grass: a meadow (else plain sand) */
+  spawn(site, area, grass, sub, ctx, forceN) {
+    const f = ctx.field, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
+    const n = forceN ?? (rng() < 0.4 ? 2 : 1); this.n = clamp(n, 1, 2);
+    this.state = 'graze'; this.t = R(0, 50); this.st = 0; this.look = R(8, 40); this.air = R(40, 250); this.wp = null; this.wpT = 0; this.area = { ...area }; this.grass = grass;
     const yaw = R(0, TAU);
     this.members.forEach((m, i) => {
       if (i >= this.n) { if (m.active) m.deactivate(); return; }
       m.len = (i ? R(SP.calf[0], SP.calf[1]) : R(SP.len[0], SP.len[1])) * sizeMul(SP); m.mesh.scale.setScalar(m.len);
-      const x = spot.x + (i ? Math.cos(yaw) * 1.3 : 0), z = spot.z + (i ? -Math.sin(yaw) * 1.3 : 0), g = f.heightAt(x, z);
+      const x = site.x + (i ? Math.cos(yaw) * 1.3 : 0), z = site.z + (i ? -Math.sin(yaw) * 1.3 : 0), g = f.heightAt(x, z);
       m.pos.set(x, g + 0.4 * m.len + 0.2, z);
       m.yaw = yaw + R(-0.2, 0.2); m.pitch = -0.5; m.roll = 0; m.yawRate = 0; m.v = 0.2; m.fs = 0; m.trick = null; m.phi = R(0, TAU);
       m.off = [(i % 2 ? 1 : -1) * 1.3, -0.5 * m.len * 0.5, 0];
@@ -98,7 +99,7 @@ class DugongParty {
     });
     this.active = true;
   }
-  despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); this.timer = R(SP.next[0], SP.next[1]); }
+  despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); }
   sights(emit) { for (const m of this.live) if (m.active) emit(SP, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 150, minFrac: 0.012 }); }
   threat(push, r) { for (const m of this.live) if (m.active) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); }
   collide(pos, vel, r) { let best = 0; for (const m of this.live) best = Math.max(best, m.hit(pos, vel, r)); return best; }
@@ -112,7 +113,7 @@ class DugongParty {
   }
   /** the next grazing waypoint: 6-20 m ahead (roughly) on good ground inside the grazing area; falls back to the area's middle */
   pickWp(f, lead) {
-    let best = null, bs = -1e9;
+    const R = this.rng.R; let best = null, bs = -1e9;
     for (let k = 0; k < 9; k++) {
       const a = lead.yaw + R(-1.6, 1.6), d = R(6, 20), x = lead.pos.x + Math.sin(a) * d, z = lead.pos.z + Math.cos(a) * d;
       if (Math.hypot(x - this.area.x, z - this.area.z) > this.area.r || !this.ok(f, x, z)) continue;
@@ -122,11 +123,11 @@ class DugongParty {
     this.wp = best || { x: this.area.x, z: this.area.z }; this.wpT = R(25, 60); this.pickT = best ? 0 : 0.5;   // no good ground in reach: the fallback (the area's middle) is not re-searched every frame
   }
   startLeave(lead, sub, fear) {
-    this.state = 'leave'; this.st = R(10, 18); this.leaveJit = R(-0.45, 0.45); this.burst = fear > 0.65;
+    const R = this.rng.R; this.state = 'leave'; this.st = R(10, 18); this.leaveJit = R(-0.45, 0.45); this.burst = fear > 0.65;
     for (const m of this.live) m.trick = null;
   }
   update(dt, sub, ctx) {
-    const f = ctx.field, live = this.live, lead = live[0];
+    const f = ctx.field, live = this.live, lead = live[0], R = this.rng.R;
     this.t += dt; this.st -= dt; this.look -= dt; this.wpT -= dt; this.pickT -= dt; if (this.state !== 'rise' && this.state !== 'surface') this.air -= dt;
     let fear = 0; for (const m of live) { m.scare(sub, dt, SP.shy); fear = Math.max(fear, m.fs); }
     const ds = lead.distTo(sub), calm = sub.speed < 1.6, s = this.state;
@@ -178,20 +179,30 @@ class DugongParty {
 
 // ───────────────────────────── the group ─────────────────────────────
 class DugongGroup {
-  constructor() { this.id = 'dugong'; this.party = null; this.field = null; }
+  constructor() { this.id = 'dugong'; this.party = null; this.field = null; this.plan = null; this.meadowDef = null; this.sandDef = null; }
   init(game) {
-    this.field = game.field; this.game = game;
+    this.field = game.field; this.game = game; const plan = this.plan = game.fauna.plan;
     this.party = new DugongParty(this, game.scene, dugongGeometry());
+    // meadows: 50-165 m from the sub (the old ring). sand: 60-130 m, and only while no meadow lies within 150 m of the sub (the old "no meadow spot" fallback); until the meadows are known the site waits
+    this.meadowDef = plan.define('dugong.meadow', { dens: MEADOW_DENS, win: FAST, cap: 3, minD: 50, maxD: 165, test: (site, rng, f) => meadowOk(plan, f, site), species: (site, f) => (meadowOk(plan, f, site) ? SP.id : null) });
+    this.sandDef = plan.define('dugong.sand', { dens: SAND_DENS, win: FAST, cap: 3, minD: 60, maxD: 130, test: (site, rng, f, ctx) => {
+      if (!sandOk(f, site)) return false;
+      if (ctx.sub) for (const m of f.featuresNear(ctx.sub.pos.x, ctx.sub.pos.z, 150)) if (m.type === 'meadow') return DEFER;
+      return true;
+    }, species: (site, f) => (sandOk(f, site) ? SP.id : null) });
     game.fauna.addGroup(this);
   }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1);
     const p = this.party;
     if (p.active) { p.update(dt, sub, ctx); return; }
-    p.timer -= dt * (SP.act[ctx.phase] ?? 1) * spawnMul(SP, 'dugong');
-    if (p.timer > 0) return;
-    const spot = meadowSpot(ctx.field, sub) || (Math.random() < SP.fallback ? sandSpot(ctx.field, sub) : null);
-    if (spot) p.spawn(spot, sub, ctx); else p.timer = R(8, 20);
+    if ((p.scan -= dt) > 0) return;
+    p.scan = 0.5;
+    const rate = (SP.act[ctx.phase] ?? 1) * spawnMul(SP, 'dugong'), f = ctx.field, plan = this.plan;
+    let site = plan.claim(this.meadowDef, sub, rate, f, ctx);
+    if (site) { p.spawn(site, meadowArea(f, site), true, sub, ctx); return; }
+    site = plan.claim(this.sandDef, sub, rate, f, ctx);
+    if (site) p.spawn(site, { x: site.x, z: site.z, r: 22 }, false, sub, ctx);
   }
   threats(push) { if (this.party.active) this.party.threat(push, 3); }
   collide(pos, vel, radius) { return this.party.active ? this.party.collide(pos, vel, radius) : 0; }
@@ -201,12 +212,12 @@ class DugongGroup {
    *  (on grass if there is a meadow under it, else on plain sand). Returns the party, or null if no seabed in the window was found. */
   spawnNear(id = 'dugong', dist = 24, n, yawOff = 0, sub = this.game.sub) {
     const p = this.party, f = this.field; if (p.active) p.despawn();
-    const head = Math.atan2(sub.fwd.x, sub.fwd.z), ctx = { field: f, phase: 'day', profile: 'lemon' };
+    const head = Math.atan2(sub.fwd.x, sub.fwd.z), ctx = { field: f, phase: 'day', profile: 'lemon' }, site = this.plan.debugSite(sub.pos.x, sub.pos.z), R = site.rng.R;
     for (let k = 0; k < 60; k++) {
       const a = head + yawOff + (k ? R(-2.5, 2.5) : 0), d = dist + k * 0.5, x = sub.pos.x + Math.sin(a) * d, z = sub.pos.z + Math.cos(a) * d;
       if (!inWindow(f, x, z)) continue;
       const grass = f.meadowAt(x, z) >= 0.3;
-      p.spawn({ x, z, area: { x, z, r: grass ? 35 : 22 }, grass }, sub, ctx, n); return p;
+      site.x = x; site.z = z; p.spawn(site, { x, z, r: grass ? 35 : 22 }, grass, sub, ctx, n); return p;
     }
     return null;
   }

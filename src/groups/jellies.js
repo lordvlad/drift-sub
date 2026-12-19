@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { registerSpecies, sizeMul, spawnMul } from '../species.js';
+import { registerSpecies, sizeMul } from '../species.js';
 import { registerSheets } from '../bestiary-data.js';
 import { JELLY_SHEETS } from '../data/jelly-sheets.js';
 import * as M from '../models/jellies.js';
 import { registerModel } from '../models/registry.js';
-import { Cluster, setInst, current, findSpot, accept, profMul, clipTravel } from './deep.js';
+import { Cluster, setInst, current, defineCell, clipTravel } from './deep.js';
 
 /**
  * Shallow-water jellyfish: blooms of 5-25 moon jellies / compass jellies drifting with the current between 6 and 42 m.
@@ -14,7 +14,6 @@ import { Cluster, setInst, current, findSpot, accept, profMul, clipTravel } from
  * The Manta's hidden dance game (features/dance.js) borrows the members of a bloom (`frozen`, P, SZ, mesh).
  */
 
-const R = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 export const JELLIES = [
@@ -24,6 +23,8 @@ export const JELLIES = [
     aff: { open: 0.8, deep: 0.5, reef: 0.45, bigreef: 0.6, wreck: 0.4, cave: 0.3 }, profile: { manta: 2, other: 0.8 }, act: { night: 1.4, dawn: 1.2, morning: 1, day: 0.9, evening: 1.2 } },
 ];
 const BY_ID = Object.fromEntries(JELLIES.map((s) => [s.id, s]));
+/** candidate sites per km2 and 10-minute window at spawn multiplier 1 (spawnplan.js), calibrated by simulation against the timer system this replaced (spawn counts per species, see CONTRIBUTING.md) */
+const DENS = { moonjelly: 18.9, compassjelly: 16.1 };
 registerSpecies(JELLIES);
 registerSheets(JELLY_SHEETS);
 
@@ -32,15 +33,15 @@ const GEO = {};
 const geo = (id) => (GEO[id] ||= M.MODELS[id]());
 const _cur = { x: 0, z: 0 };
 const _col = new THREE.Color();
-const TINT = {
-  moonjelly: (c) => c.setHSL(R(0.5, 0.62), R(0.1, 0.4), R(0.82, 0.95)).multiplyScalar(R(1.0, 1.15)),
-  compassjelly: (c) => c.setHSL(R(0.08, 0.12), R(0.3, 0.6), R(0.78, 0.92)).multiplyScalar(R(1.0, 1.1)),
+const TINT = {   // (colour, R): R is the bloom's own stream
+  moonjelly: (c, R) => c.setHSL(R(0.5, 0.62), R(0.1, 0.4), R(0.82, 0.95)).multiplyScalar(R(1.0, 1.15)),
+  compassjelly: (c, R) => c.setHSL(R(0.08, 0.12), R(0.3, 0.6), R(0.78, 0.92)).multiplyScalar(R(1.0, 1.1)),
 };
 
 /** A bloom of drifting jellies carried by the current, pulsing, rising and sinking a little; see-through material. */
 export class JellyBloom extends Cluster {
   constructor(scene, def) {
-    super(scene, def, geo(def.id), CAP, { mode: 'pulse', freq: 1.3, amp: 0.22, wave: 4, axis: [0, 1, 0], pulse: 0.3 });
+    super(scene, def, geo(def.id), CAP, { mode: 'pulse', freq: 1.3, amp: 0.22, wave: 4, axis: [0, 1, 0], pulse: 0.3 }); this.grp = 'jellies';
     this.mat.transparent = true; this.mat.opacity = 0.72; this.mat.depthWrite = false;
     this.sink = new Float32Array(CAP); this.y0 = 0;
     this.cG = { ok: false, f: 0, x: 0, z: 0, g: 0, gx: 0, gz: 0, m: 1 };   // cached seabed probe under the centre (and the slope there while it is shallow)
@@ -48,11 +49,11 @@ export class JellyBloom extends Cluster {
   // members keep their cached floor in this.FL (probed at this.FX / this.FZ, see Cluster)
   /** lowest y a member may take at (x, z): the tentacles hang below the bell and must stay above the seabed */
   floor(field, x, z, size) { return field.heightAt(x, z) + this.def.hang * size + 0.6; }
-  spawn(field, sub, ctx, at) {
-    const def = this.def, sp = at ? { x: at.x, z: at.z, g: field.heightAt(at.x, at.z), w: 1 } : findSpot(def, field, sub, ctx, false);
-    if (!accept(sp)) { this.timer = R(3, 8); return false; }
+  spawn(field, sub, ctx, ps, at) {
+    const def = this.def, rng = this.rng = ps.rng, R = rng.R; this.sid = ps.sid; this.ps = ps;
+    const px = ps.x, pz = ps.z, pg = field.heightAt(px, pz);
     this.n = at && at.n ? Math.min(CAP, at.n) : Math.floor(R(5, 26)); this.radius = R(3.5, 5) + this.n * 0.22; this.t = R(0, 100); this.fear = 0;
-    this.c.set(sp.x, Math.max(at ? at.y : clamp(sub.pos.y + R(-8, 8), -def.max, -def.min), sp.g + def.hang * def.len[1] * sizeMul(def) + 1.5), sp.z); this.y0 = this.c.y;
+    this.c.set(px, Math.max(at ? at.y : clamp(sub.pos.y + R(-8, 8), -def.max, -def.min), pg + def.hang * def.len[1] * sizeMul(def) + 1.5), pz); this.y0 = this.c.y;
     const tint = TINT[def.id], szK = sizeMul(def);
     for (let i = 0; i < this.n; i++) {
       const j = i * 3; this.O[j] = R(-1, 1); this.O[j + 1] = R(-0.5, 0.5); this.O[j + 2] = R(-1, 1); this.PH[i] = R(0, 6.28); this.SZ[i] = R(def.len[0], def.len[1]) * szK; this.YAW[i] = R(0, 6.28);
@@ -60,7 +61,7 @@ export class JellyBloom extends Cluster {
       this.P[j] = this.c.x + this.O[j] * this.radius; this.P[j + 2] = this.c.z + this.O[j + 2] * this.radius;
       this.FL[i] = this.floor(field, this.P[j], this.P[j + 2], this.SZ[i]); this.FX[i] = this.P[j]; this.FZ[i] = this.P[j + 2];
       this.P[j + 1] = Math.max(this.c.y + this.O[j + 1] * this.radius * 0.5, this.FL[i]);
-      this.tint(i, tint(_col));
+      this.tint(i, tint(_col, R));
     }
     this.mesh.instanceColor.needsUpdate = true; this.mesh.count = this.n; this.active = true; this.cG.ok = false;
     return true;
@@ -79,7 +80,7 @@ export class JellyBloom extends Cluster {
       // drifting into shallows: steer toward deeper water
       // the centre's seabed (and, in the shallows, the slope) is probed every 6 frames, at once after the drift that could eat its clearance
       const cg = this.cG, cx = this.c.x - cg.x, cz = this.c.z - cg.z;
-      if (!cg.ok || (frame + this.sid) % 6 === 0 || cx * cx + cz * cz > clipTravel(this.c.y - cg.g)) {
+      if (!cg.ok || (frame + this.stag) % 6 === 0 || cx * cx + cz * cz > clipTravel(this.c.y - cg.g)) {
         cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.g = field.heightAt(cg.x, cg.z); cg.gx = cg.gz = 0; cg.m = 1;
         if (-cg.g < def.min + 9) { const e = 8; cg.gx = field.heightAt(cg.x + e, cg.z) - field.heightAt(cg.x - e, cg.z); cg.gz = field.heightAt(cg.x, cg.z + e) - field.heightAt(cg.x, cg.z - e); cg.m = Math.hypot(cg.gx, cg.gz) + 1e-3; }
       }
@@ -108,23 +109,22 @@ export class JellyBloom extends Cluster {
 
 class JellyGroup {
   constructor(game) {
-    this.id = 'jellies'; this.game = game; const scene = game.scene;
+    this.id = 'jellies'; this.game = game; const scene = game.scene, plan = this.plan = game.fauna.plan;
     this.blooms = [new JellyBloom(scene, BY_ID.moonjelly), new JellyBloom(scene, BY_ID.moonjelly), new JellyBloom(scene, BY_ID.compassjelly)];
+    const cell = {}; for (const id in DENS) cell[id] = defineCell(game, `jellies.${id}`, BY_ID[id], { dens: DENS[id] });   // the two moon jelly blooms share one source
+    for (const g of this.blooms) { g.plan = plan; g.pdef = cell[g.def.id]; }
     this.frame = 0;
   }
   update(dt, sub, ctx) {
     this.frame++; const { field } = ctx;
     for (const g of this.blooms) {
       if (g.active) {
-        if (Math.hypot(g.c.x - sub.pos.x, g.c.z - sub.pos.z) > 175 && !g.frozen) { g.hide(); g.timer = R(20, 60); continue; }
+        if (Math.hypot(g.c.x - sub.pos.x, g.c.z - sub.pos.z) > 175 && !g.frozen) { g.hide(); continue; }   // (its site stays used for the rest of the window)
         g.update(dt, this.frame, field, sub, ctx);
-      } else {
-        g.timer -= dt * (g.def.act[ctx.phase] ?? 1) * profMul(g.def, ctx) * spawnMul(g.def, 'jellies');
-        if (g.timer <= 0) { if (!g.spawn(field, sub, ctx)) continue; g.timer = R(40, 90); }
-      }
+      } else g.scan(dt, field, sub, ctx);
     }
   }
-  hideAll() { for (const g of this.blooms) { g.hide(); g.timer = R(5, 20); } }
+  hideAll() { for (const g of this.blooms) { g.hide(); g.scanT = 15; } }
   sightings(emit) {
     for (const g of this.blooms) {
       if (!g.active || g.mesh.count === 0 || emit.occluded(g.c.x, g.c.y, g.c.z)) continue;
@@ -137,7 +137,7 @@ class JellyGroup {
     for (const g of this.blooms) if (g.frozen || g.def.id === id) { g.hide(); g.frozen = false; }
     const g = this.blooms.find((b) => b.def.id === id);
     const x = sub.pos.x + Math.sin(sub.yaw) * dist, z = sub.pos.z + Math.cos(sub.yaw) * dist;
-    g.spawn(field, sub, ctx, { x, z, y: sub.pos.y + dy, n: count });
+    g.spawn(field, sub, ctx, this.plan.debugSite(x, z), { x, z, y: sub.pos.y + dy, n: count });   // a debug site: never one of the plan's cell sites
     g.radius = g.n > 1 ? 2.2 : 0.5; g.frozen = true;
     for (let i = 0; i < g.n; i++) {   // a tight group: re-seat the members inside the smaller radius
       const j = i * 3; g.P[j] = g.c.x + g.O[j] * g.radius; g.P[j + 2] = g.c.z + g.O[j + 2] * g.radius;
