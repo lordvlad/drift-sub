@@ -353,7 +353,7 @@ class SunfishGroup {
     if ((p.scan -= dt) > 0) return;
     p.scan = SCAN;
     const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
-    if (site) p.spawn(site, sub, ctx.field);
+    if (site) { p.spawn(site, sub, ctx.field); this.plan.follow(site, p); }
   }
   collide(pos, vel, radius) { return this.fish.active ? this.fish.hit(pos, vel, radius) : 0; }
   /** The animal as the photo scorer sees it: its height incl. fins is the length that fills the frame. */

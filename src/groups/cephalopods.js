@@ -264,7 +264,7 @@ class CephalopodGroup {
       if (a.active) { a.update(dt, sub, ctx); continue; }
       a.scanT -= dt; if (a.scanT > 0) continue; a.scanT = 0.5;
       const site = this.plan.claim(this.defs[a.sp.id], sub, this.rate(a, ctx), ctx.field, ctx);
-      if (site) a.spawn(site, sub, ctx);
+      if (site) { a.spawn(site, sub, ctx); this.plan.follow(site, a); }
     }
   }
   collide(pos, vel, radius) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, radius)); return best; }

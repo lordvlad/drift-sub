@@ -640,7 +640,7 @@ class PinnipedGroup {
       if ((p.scan -= dt) > 0) continue;
       p.scan = SCAN;
       const site = this.plan.claim(p.def, sub, this.rate(p, ctx), ctx.field, ctx);
-      if (site) p.spawn(site, sub, ctx);
+      if (site) { p.spawn(site, sub, ctx); this.plan.follow(site, p, p.members[0].pos); }
     }
     for (const p of this.haul) if (p.active) { p.update(dt, sub, ctx); if (!p.active) this.hosting.delete(p.hostId); }
     if ((this.ht -= dt) <= 0) { this.ht = 1.5; this.scanIslands(sub, ctx); }

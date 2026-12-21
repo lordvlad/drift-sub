@@ -14,7 +14,8 @@
  * `${key}:${k1}:${k2}:${window}:0`.
  *
  * A claimed site stays claimed for the rest of its window: an animal that was spawned, then left the ring, was killed or was recycled is not spawned again, and a living one is never
- * spawned twice. Static scenery that is only a view-distance cache (shell banks, crab patches) calls `release(site)` when it is switched off by distance, so a revisit shows the same
+ * spawned twice. One exception: once the animal has swum away from its site (`follow` / `vacate`) the site may be claimed again by a different animal (generation suffix `:g1` ... on the sid), so a
+ * parked sub still meets new ones. Static scenery that is only a view-distance cache (shell banks, crab patches) calls `release(site)` when it is switched off by distance, so a revisit shows the same
  * bank again. Behaviour after the spawn is reactive (the sub, the weather and the frame rate steer it) and not deterministic.
  */
 import { rngFor, hashStr, poisson } from './rng.js';
@@ -35,8 +36,9 @@ export class SpawnPlan {
     this.clock = clock || (() => Date.now() / 1000);
     this.defs = new Map();
     this.list = [];
-    this.stats = { claimed: 0, rejected: 0, cells: 0 };
+    this.stats = { claimed: 0, rejected: 0, cells: 0, vacated: 0 };
     this._sweepAt = 0; this._dbg = 0;
+    this._fs = []; this._fo = []; this._fp = []; this._fi = []; this._fl = []; this._ft = 0;   // followed animals (see follow): site, object, position, sid at spawn, leave distance squared
   }
   /**
    * Register a spawn source. opts: group (default: the part of `key` before the dot), dens (candidate sites per km2 in force at any moment, at multiplier 1: the density of the old timer system; a window renews them, so a
@@ -104,6 +106,36 @@ export class SpawnPlan {
     }
     return null;
   }
+  /**
+   * Register the animal / school / pod / party `obj` just spawned from the claimed cell site `site`: once it has left the site (a horizontal distance of max(35 m, 2.5 x its radius or length)) the site is
+   * vacated (`vacate`), so a sub that stays put is visited by a new, different animal instead of finding the place empty for the rest of the window. `pos` is any object with x and z that the animal moves in place
+   * (default `obj.pos`; a party passes its lead's). Debug and entity sites are ignored. An animal that despawns, is recycled (its `sid` changes) or whose site was released simply drops out: its site stays consumed.
+   * Cheap: parallel arrays, no allocation after the first few animals; `sweep(dt)` (Fauna.update) checks them once a second.
+   */
+  follow(site, obj, pos = obj.pos) {
+    if (!site || !site.def || site.x !== site.x || !pos) return;
+    const L = 2.5 * (obj.radius || obj.len || 0), r = L > 35 ? L : 35;
+    this._fs.push(site); this._fo.push(obj); this._fp.push(pos); this._fi.push(site.sid); this._fl.push(r * r);
+  }
+  /** the animal has left its site: the site may be claimed again in this window, by a different animal (generation `gen`, sid `<base>:g<gen>`, a new stream, so species, size and count are rolled afresh) */
+  vacate(site) {
+    if (!site || !site.def || site.st !== USED) return;
+    if (!site.base) site.base = site.sid;
+    site.gen = (site.gen || 0) + 1; site.sid = site.base + ':g' + site.gen; site.rng = null; site.st = FRESH;
+    this.stats.claimed--; this.stats.vacated++; site.def.n--;
+  }
+  /** once a second: vacate the sites of followed animals that have left them, drop the ones that despawned or were recycled */
+  sweep(dt) {
+    if ((this._ft += dt) < 1) return;
+    this._ft = 0;
+    const S = this._fs, O = this._fo, P = this._fp, I = this._fi, L = this._fl;
+    for (let i = S.length - 1; i >= 0; i--) {
+      const o = O[i], s = S[i], sid = I[i], on = o.active !== undefined ? o.active : o.nAlive > 0;
+      let drop = !on || o.sid !== sid || s.st !== USED || s.sid !== sid;
+      if (!drop) { const p = P[i], dx = p.x - s.x, dz = p.z - s.z; if (dx * dx + dz * dz > L[i]) { this.vacate(s); drop = true; } }
+      if (drop) { const n = S.length - 1; S[i] = S[n]; O[i] = O[n]; P[i] = P[n]; I[i] = I[n]; L[i] = L[n]; S.pop(); O.pop(); P.pop(); I.pop(); L.pop(); }
+    }
+  }
   /** a view-distance cache (shell bank, crab patch) is switched off by distance: its site may be claimed again in this window */
   release(site) { if (site && site.def && site.st === USED) { site.st = FRESH; site.rng = null; this.stats.claimed--; site.def.n--; } }
 
@@ -137,7 +169,7 @@ export class SpawnPlan {
     for (const d of this.list) for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
       for (const s of this._cell(d, cx, cz, t)) {
         const dx = s.x - x, dz = s.z - z; if (dx * dx + dz * dz > r2) continue;
-        out.push({ id: s.sid, group: d.group, key: d.key, species: d.species ? d.species(s, field) : null, x: s.x, z: s.z, state: s.st === FRESH ? 'fresh' : s.st === USED ? 'used' : 'rejected', need: s.u * d.cap });
+        out.push({ id: s.sid, group: d.group, key: d.key, species: d.species ? d.species(s, field) : null, x: s.x, z: s.z, state: s.st === FRESH ? (s.gen ? 'vacated' : 'fresh') : s.st === USED ? 'used' : 'rejected', gen: s.gen || 0, need: s.u * d.cap });
       }
     }
     out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

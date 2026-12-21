@@ -326,7 +326,7 @@ class WhaleSharkGroup {
     if ((e.scan -= dt) > 0) return;
     e.scan = 0.5;
     const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
-    if (site) e.spawn(site, sub, ctx);
+    if (site) { e.spawn(site, sub, ctx); this.plan.follow(site, e, e.shark.pos); }
   }
   collide(pos, vel, radius) { return this.enc.active ? this.enc.shark.hit(pos, vel, radius) : 0; }
   sightings(emit) { if (this.enc.active) this.enc.sights(emit); }

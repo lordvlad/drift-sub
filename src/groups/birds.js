@@ -122,8 +122,10 @@ class Flock {
   /** a party of n birds around (x, z); home = [x, z] orbit centre (null: free flight); mode 'rest' | 'fly' | 'dive'; the party's stream and id come from `site` */
   spawnParty(x, z, n, home, mode, sub, site) {
     const sp = this.sp, col = this.mesh.instanceColor, c = new THREE.Color(), rng = site.rng, R = rng.R, yaw0 = R(0, TAU);
+    let first = -1;
     for (let k = 0; k < n; k++) {
       const i = this.free(); if (i < 0) break;
+      if (first < 0) first = i;
       const j = i * 3, a = R(0, TAU), d = k === 0 ? 0 : R(1.5, 7) * (mode === 'rest' ? 1 : 2.5);
       const px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, wl = sea.waterline(px, pz);
       this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1); this.RNG[i] = rng; this.SID[i] = site.sid;
@@ -139,6 +141,7 @@ class Flock {
       c.setScalar(R(0.92, 1.08) * GAIN); col.setXYZ(i, c.r, c.g, c.b);
     }
     col.needsUpdate = true; this.mesh.count = this.hi;
+    return first;   // the index of the party's first bird (-1: none could be placed)
   }
   kill(i) {
     this.ALIVE[i] = 0; this.nAlive--; this.RNG[i] = null; this.SID[i] = null; this.FOLD[i] = 0; this.FL[i] = 0; this.wing.array[i * 2] = 0; this.wing.array[i * 2 + 1] = 0;
@@ -246,6 +249,14 @@ const DENS = { browngull: 0.61, laughinggull: 0.65, booby: 0.6, albatross: 0.83 
 const ISLAND_K = { pelican: 0.0605, frigatebird: 0.139, puffin: 0.252 };
 const water = (site, rng, field) => field.heightAt(site.x, site.z) < -2.5;
 
+/** the first bird of a party as a plan.follow anchor: alive while that bird still belongs to the party, x / z read live from the flock's arrays (made once per party, nothing per frame) */
+class PartyAnchor {
+  constructor(f, i, sid) { this.f = f; this.i = i; this.sid = sid; }
+  get active() { return this.f.ALIVE[this.i] === 1 && this.f.SID[this.i] === this.sid; }
+  get x() { return this.f.P[this.i * 3]; }
+  get z() { return this.f.P[this.i * 3 + 2]; }
+}
+
 class BirdGroup {
   constructor() { this.id = 'birds'; this.flocks = []; this.game = null; this.by = {}; this.t = 0; this.isles = []; this.islT = 0; }
   init(game) {
@@ -312,7 +323,8 @@ class BirdGroup {
     } else if (sp.isl) return false;   // island-bound and no island: the species does not appear
     else if (!sp.wave) home = [x + R(-30, 30), z + R(-30, 30)];
     const n = count ?? rng.int(sp.count[0], sp.count[1]);
-    f.spawnParty(x, z, n, home, mode || (rng() < sp.rest ? 'rest' : 'fly'), sub, site);
+    const i0 = f.spawnParty(x, z, n, home, mode || (rng() < sp.rest ? 'rest' : 'fly'), sub, site);
+    if (i0 >= 0 && !it) this.fauna.plan.follow(site, new PartyAnchor(f, i0, site.sid));   // a party at a cell site: its first bird is the anchor (island parties belong to their island slot)
     return true;
   }
   sightings(emit) { for (const f of this.flocks) if (f.nAlive) f.sights(emit, this.game.active); }

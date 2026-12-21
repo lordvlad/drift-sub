@@ -360,7 +360,7 @@ class CuttlefishGroup {
       if ((p.scan -= dt) > 0) continue;
       p.scan = 0.5;
       const site = this.fauna.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
-      if (site) p.spawn(site, sub);
+      if (site) { p.spawn(site, sub); this.fauna.plan.follow(site, p, p.members[0].pos); }
     }
     this.ink.update(dt);
   }

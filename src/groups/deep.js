@@ -29,7 +29,7 @@ const VENT_ONLY = ['vent'], VENT_MAGMA = ['vent', 'magma'];
  * old standing population per km2 by the share rejected.
  * Vent dwellers (shrimp, yeti crabs, vent octopus) are entity sources instead: one roll per vent site and window (cap 1: the rate is a share, profile x user multiplier x `k`, the calibrated share).
  */
-const DENS = { angler: 109, gulper: 30.2, vampire: 30.2, dumbo: 83.5, oarfish: 16.1, spermwhale: 10.4, isopod: 124, lantern: 61.6, atolla: 41.9 };
+const DENS = { angler: 109, gulper: 30.2, vampire: 30.2, dumbo: 83.5, oarfish: 16.1, spermwhale: 10.4, isopod: 124, lantern: 52.2, atolla: 41.9 };
 const VENT_K = { shrimp: 0.81, yeti: 0.807, ventoctopus: 0.715 };
 
 // ───────────────────────────── species tables ─────────────────────────────
@@ -295,7 +295,7 @@ class Critter {
   scan(dt, field, sub, ctx) {
     this.scanT -= dt; if (this.scanT > 0) return; this.scanT = 0.5;
     const ps = this.plan.claim(this.pdef, sub, (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, 'deep'), field, ctx);
-    if (ps) this.spawn(field, sub, ctx, ps);
+    if (ps) { this.spawn(field, sub, ctx, ps); this.plan.follow(ps, this, this.pos); }
   }
   /** ps: the plan site (place of a cell source; stream and id of every one); vent: the vent site (Sites) of a vent dweller; at: test pose { x, y, z, yaw } */
   spawn(field, sub, ctx, ps, vent, at) {
@@ -491,7 +491,7 @@ class Cluster {
   scan(dt, field, sub, ctx) {
     this.scanT -= dt; if (this.scanT > 0) return; this.scanT = 0.5;
     const ps = this.plan.claim(this.pdef, sub, (this.def.act[ctx.phase] ?? 1) * profMul(this.def, ctx) * spawnMul(this.def, this.grp), field, ctx);
-    if (ps) this.spawn(field, sub, ctx, ps);
+    if (ps) { this.spawn(field, sub, ctx, ps); this.plan.follow(ps, this, this.c); }
   }
   hide() { this.active = false; this.mesh.count = 0; if (this.site) { this.plan.release(this.ps); this.site = null; } this.frozen = false; resetBend(this.mesh); }   // a vent cluster is a view-distance cache of its vent: the site is free again
 }

@@ -200,9 +200,9 @@ class DugongGroup {
     p.scan = 0.5;
     const rate = (SP.act[ctx.phase] ?? 1) * spawnMul(SP, 'dugong'), f = ctx.field, plan = this.plan;
     let site = plan.claim(this.meadowDef, sub, rate, f, ctx);
-    if (site) { p.spawn(site, meadowArea(f, site), true, sub, ctx); return; }
+    if (site) { p.spawn(site, meadowArea(f, site), true, sub, ctx); plan.follow(site, p, p.members[0].pos); return; }
     site = plan.claim(this.sandDef, sub, rate, f, ctx);
-    if (site) p.spawn(site, { x: site.x, z: site.z, r: 22 }, false, sub, ctx);
+    if (site) { p.spawn(site, { x: site.x, z: site.z, r: 22 }, false, sub, ctx); plan.follow(site, p, p.members[0].pos); }
   }
   threats(push) { if (this.party.active) this.party.threat(push, 3); }
   collide(pos, vel, radius) { return this.party.active ? this.party.collide(pos, vel, radius) : 0; }

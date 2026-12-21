@@ -21,7 +21,7 @@ import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELU
 let PLAN = null;
 const SCAN = 0.5;   // seconds between two looks of an empty slot at the planned sites around the sub
 /** planned sites per km2 and 10-minute window at spawn rate 1, per spawn source, calibrated by simulation against the timer system this replaced (a sub cruising at 4 m/s for 20 minutes: spawn counts per species, see CONTRIBUTING.md) */
-const DENS = { fish: 432, squid: 22, shark: 24.5, whale: 1.65, manta: 4.6, giantsquid: 3.4, dolphin: 5.1, orca: 2.27, 'narwhal.tusk': 1.46, 'narwhal.plain': 1.46, beluga: 1.54 };
+const DENS = { fish: 335, squid: 15.5, shark: 18, whale: 1.35, manta: 4.6, giantsquid: 3.4, dolphin: 4.77, orca: 1.94, 'narwhal.tusk': 1.27, 'narwhal.plain': 1.27, beluga: 1.54 };
 /** reef schools sit on reefs: acceptance of a reef-type school site = REEF.base + REEF.k x (reef + rock / 2) at the site (the old best-of-14 search found a reef wherever one was near) */
 const REEF = { base: 0.06, k: 3.2 };
 /** the highest natural rate multiplier of a kind (time-of-day activity): the thinning cap of its spawn definition */
@@ -928,7 +928,7 @@ export class Fauna {
     // the first view is alive: the planned schools are taken from 25 m out (later ones appear on the ring from 95 m)
     for (let i = 0; i < this.swarms.length; i++) {
       const site = this.plan.claim(i < this.nFish ? this.defs.fish : this.defs.squid, sub, 1, this.field, this, 25, 135);
-      if (site) this.swarms[i].spawn(this.field, sub, site);
+      if (site) { this.swarms[i].spawn(this.field, sub, site); this.plan.follow(site, this.swarms[i], this.swarms[i].c); }
     }
   }
   /** debug / tests (`__game.fauna.spawnPlan(x, z, radius)`): every planned site of the current windows around (x, z), default the sub and 200 m: [{ id, group, key, species, x, z, state: fresh | used | rejected, need }] */
@@ -954,13 +954,13 @@ export class Fauna {
       if ((sw.scan -= dt) > 0) continue;
       sw.scan = SCAN;
       const fish = i < this.nFish, site = plan.claim(fish ? defs.fish : defs.squid, sub, fish ? fishRate : squidRate, field, this);
-      if (site) { sw.spawn(field, sub, site); sw.update(dt, this.frame, field, sub, th); }
+      if (site) { sw.spawn(field, sub, site); plan.follow(site, sw, sw.c); sw.update(dt, this.frame, field, sub, th); }
     }
     for (const s of this.sharks) {
       if (s.active) { s.update(dt, field, sub); continue; }
       if ((s.scan -= dt) > 0) continue;
       s.scan = SCAN;
-      const site = plan.claim(defs.shark, sub, rate('shark'), field, this); if (site) s.spawn(field, sub, site);
+      const site = plan.claim(defs.shark, sub, rate('shark'), field, this); if (site) { s.spawn(field, sub, site); plan.follow(site, s); }
     }
     const cp = this._cp; cp.length = 0;
     for (let i = 0; i < this.cruisers.length; i++) cp.push(this.cruisers[i]);
@@ -970,14 +970,15 @@ export class Fauna {
       if (c.active) { c.update(dt, field, sub); continue; }
       if ((c.scan -= dt) > 0) continue;
       c.scan = SCAN;
-      const site = plan.claim(c.def, sub, rate(c.o.kind), field, this); if (site) c.spawn(field, sub, site);
+      const site = plan.claim(c.def, sub, rate(c.o.kind), field, this); if (site) { c.spawn(field, sub, site); plan.follow(site, c); }
     }
+    plan.sweep(dt);
     const ctx = this._ctx; ctx.phase = phase; ctx.profile = this.profile; ctx.frame = this.frame; ctx.sub = sub;
     const push = this._push;
     for (const g of this.groups) { g.update(dt, sub, ctx); if (g.threats) g.threats(push); }
     const w = this.whale;
     if (w.active) w.update(dt, field, sub);
-    else if ((w.scan -= dt) <= 0) { w.scan = SCAN; const site = plan.claim(defs.whale, sub, rate('whale'), field, this); if (site) w.spawn(field, sub, null, site); }
+    else if ((w.scan -= dt) <= 0) { w.scan = SCAN; const site = plan.claim(defs.whale, sub, rate('whale'), field, this); if (site) { w.spawn(field, sub, null, site); plan.follow(site, w); } }
     this.voices.n = 0;
     if (w.active && w.sp) this._addVoice(w, w.sp.id, w.pos);
     for (const g of this.groups) if (g.voices) g.voices(this._addVoice);

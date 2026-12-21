@@ -86,7 +86,7 @@ const PROF = { open: { barracuda: 2.3, lemon: 1, manta: 0.5, squid: 0.7 }, cave:
 // this replaced (spawn counts of a cruising sub, see CONTRIBUTING.md); the species whose habitat filter (affinity roll, depth window, landmark snap) rejects more sites carry more sites.
 // cap = highest multiplier honoured = act max x weight / 2 x the matching sub's 2.3 (x2 for species with a second slot: both slots draw from the same sites, see update).
 const SPAWN = {
-  yellowfin: { dens: 8.38, cap: 9 }, mahi: { dens: 8.72, cap: 9 }, gbarracuda: { dens: 6.91, cap: 8 }, hammerhead: { dens: 11.4, cap: 3 }, bannerfish: { dens: 18.6, cap: 7 },
+  yellowfin: { dens: 7.55, cap: 9 }, mahi: { dens: 8.07, cap: 9 }, gbarracuda: { dens: 6.91, cap: 8 }, hammerhead: { dens: 11.4, cap: 3 }, bannerfish: { dens: 18.6, cap: 7 },
   sailfish: { dens: 7.05, cap: 2 }, moray: { dens: 15.3, cap: 9 }, goliath: { dens: 16.7, cap: 2 }, hawksbill: { dens: 18.1, cap: 2 }, octopus: { dens: 13.7, cap: 5 },
   moonfish: { dens: 6.47, cap: 2 }, flyingfish: { dens: 11.6, cap: 4 },
 };
@@ -921,7 +921,7 @@ class PelagicGroup {
       let rate = this.rate(a, ctx);
       if (rate > 0 && a.mate && this.rate(a.mate, ctx) > 0) rate *= 2;   // both slots of a species run: they draw from the same sites, which must supply twice the animals
       const site = this.plan.claim(a.def, sub, rate, ctx.field, ctx);
-      if (site) { a.spawn(site, sub, ctx); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); else if (a instanceof FlyingSchool) a.update(1e-4, sub, ctx); }   // (first update writes the instance matrices)
+      if (site) { a.spawn(site, sub, ctx); this.plan.follow(site, a, a instanceof Animal ? a.pos : a.c); if (a instanceof School) a.update(1e-4, ctx.frame, sub, ctx); else if (a instanceof FlyingSchool) a.update(1e-4, sub, ctx); }   // (first update writes the instance matrices)
     }
   }
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }

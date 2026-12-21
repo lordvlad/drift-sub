@@ -345,7 +345,7 @@ class TurtleGroup {
       const a = this.swimmers() < TUNE.max ? this.free() : null;
       if (a) {
         const site = this.plan.claim(this.swimDef, sub, (SP.act[ctx.phase] ?? 1) * (SP.weight / 2) * spawnMul(SP, 'turtles'), f, ctx);
-        if (site) a.spawnSwim(site.x, site.z, f.heightAt(site.x, site.z), sub, site);
+        if (site) { a.spawnSwim(site.x, site.z, f.heightAt(site.x, site.z), sub, site); this.plan.follow(site, a); }
       }
     }
     // nesters: islands near the sub, at night and dawn
