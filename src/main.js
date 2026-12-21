@@ -1,3 +1,4 @@
+import './sync/boot.js';   // device sync (optional): checks the folder before any module reads saved state; one localStorage read when sync is off
 import './locales/de/index.js';   // German dictionaries: must be registered before any module builds its text
 import { AIR, AIRFOG, setHaze, airSpace, mediumClip } from './fogpatch.js';   // installs the medium-aware fog chunks: before any material is built
 import * as THREE from 'three';

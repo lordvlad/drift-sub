@@ -78,7 +78,7 @@ There is no health bar. Hard bumps damage the hull and can break the camera. A r
 
 The game is in English and German. It picks your browser language, and you can change it on the title screen.
 
-There are no ads, no accounts, no in-app purchases and no tracking. Your progress and pictures stay on your device. If you allow it, your approximate location (rounded to about 11 km) is sent to Open-Meteo to get the wind. It is not stored. The [privacy policy](https://lordvlad.github.io/drift-sub/privacy.html) has the details.
+There are no ads, no accounts, no in-app purchases and no tracking. Your progress and pictures stay on your device. If you like, the Sync button on the title screen keeps them the same on all your devices through a folder you pick yourself; any sync app you already use can carry it. If you allow it, your approximate location (rounded to about 11 km) is sent to Open-Meteo to get the wind. It is not stored. The [privacy policy](https://lordvlad.github.io/drift-sub/privacy.html) has the details.
 
 A button on the title screen opens a Ko-fi page if you want to support the developer. Nothing in the game depends on it.
 

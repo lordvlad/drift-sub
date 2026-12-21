@@ -79,7 +79,7 @@ await $`${bt}/aapt2 compile --dir res -o build/aab/res.zip`;
 await $`${bt}/aapt2 link --proto-format -I ${jar} --manifest AndroidManifest.xml -A assets --min-sdk-version ${MIN_SDK} --target-sdk-version ${TARGET_SDK} --version-code ${version} --version-name ${versionName} -o build/aab/base-proto.apk build/aab/res.zip --java build/aab/gen`;
 
 console.log("Compiling Java and dexing...");
-await $`javac --release 11 -g -cp ${jar} -d build/aab/classes src/com/github/lordvlad/drift/MainActivity.java build/aab/gen/com/github/lordvlad/drift/R.java`;
+await $`javac --release 11 -g -cp ${jar} -d build/aab/classes src/com/github/lordvlad/drift/MainActivity.java src/com/github/lordvlad/drift/SyncBridge.java build/aab/gen/com/github/lordvlad/drift/R.java`;
 const classes = (await Array.fromAsync(new Bun.Glob("com/github/lordvlad/drift/*.class").scan({ cwd: "build/aab/classes" }))).map(f => `build/aab/classes/${f}`);
 // The build-tools d8 can crash on very new JDKs, so prefer the standalone R8 jar when present.
 if (await Bun.file(`${sdk}/r8.jar`).exists()) await $`java -cp ${sdk}/r8.jar com.android.tools.r8.D8 --release --min-api ${MIN_SDK} --lib ${jar} --output build/aab ${classes}`;

@@ -3,6 +3,7 @@
  * Add yours by importing it here and listing it in FEATURES. `game` is built in main.js (see `game` there).
  */
 import donate from './features/donate.js';
+import sync from './features/sync.js';   // optional device sync: the title screen entry and its dialog (src/sync/, docs/sync-design.md)
 import logbook from './features/logbook.js';
 import wardrobe from './features/wardrobe.js';
 import submarine from './features/submarine.js';
@@ -41,4 +42,4 @@ import map from './features/map.js';   // the Map panel (key 8, Full map item), 
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
 import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
-export const FEATURES = [donate, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, navHud, map, debug];
+export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, navHud, map, debug];

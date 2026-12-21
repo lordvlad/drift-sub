@@ -22,3 +22,4 @@ import './birds.js';
 import './turtles.js';
 import './nav.js';   // navigation HUD, shop items Navigation and Full map
 import './map.js';   // Map panel
+import './sync.js';   // device sync dialog, title screen entry and messages

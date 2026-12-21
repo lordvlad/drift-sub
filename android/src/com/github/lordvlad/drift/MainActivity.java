@@ -40,6 +40,7 @@ import java.io.InputStream;
  * read canvas pixels and fetch its own files like it does on the web.
  * The page sees window.AndroidBridge: isApp(), setKeepScreenOn(bool), vibrate(ms), openUrl(httpsUrl),
  * saveImage(base64Jpeg, name) -> Pictures/Drift. The WebView may ask for the approximate location (wind-driven sea state).
+ * window.AndroidSync (SyncBridge.java) is the optional device sync folder (Storage Access Framework); the page uses it only when sync is switched on.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.drift.local";
@@ -48,6 +49,10 @@ public class MainActivity extends Activity {
     /** Touch-heavy apps (drawing, games): no long-press selection/haptics and no pinch-zoom of the page. */
     private static final boolean KIOSK_TOUCH = true;
     private WebView web;
+    /** Device sync folder (window.AndroidSync); the page only touches it when the player turns sync on. */
+    private SyncBridge sync;
+    /** Longest wait for queued sync writes when the Activity pauses / stops (onPause blocks the next screen, so most of it is in onStop). */
+    private static final long DRAIN_PAUSE_MS = 300, DRAIN_STOP_MS = 1200;
     /** Snapshot waiting for the storage permission (Android 8/9 only). */
     private byte[] pendingImage;
     private String pendingName;
@@ -123,6 +128,8 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        sync = new SyncBridge(this, web);
+        web.addJavascriptInterface(sync, "AndroidSync");
         web.loadUrl("https://" + HOST + "/index.html");
         if (IMMERSIVE) hideSystemBars();
     }
@@ -276,10 +283,25 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
-    @Override protected void onPause() { super.onPause(); if (web != null) web.onPause(); }
+    @Override protected void onPause() {
+        super.onPause();
+        if (web != null) web.onPause();
+        if (sync != null) sync.drain(DRAIN_PAUSE_MS);
+    }
+    @Override protected void onStop() {
+        super.onStop();
+        if (sync != null) sync.drain(DRAIN_STOP_MS);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (sync != null && sync.onActivityResult(requestCode, resultCode, data)) return;
+        super.onActivityResult(requestCode, resultCode, data);
+    }
 
     @Override
     protected void onDestroy() {
+        if (sync != null) { sync.detach(); sync = null; }
         if (web != null) { web.destroy(); web = null; }
         super.onDestroy();
     }

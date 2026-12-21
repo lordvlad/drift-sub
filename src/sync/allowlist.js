@@ -1,0 +1,54 @@
+/**
+ * The sync allow list (docs/sync-design.md): the ONLY persisted state that travels between devices. Everything else (language, sound, camera and
+ * minimap preferences, one-time UI hints, debug menu values, Wikipedia caches, the driver's own bookkeeping `drift-sync`) is device local and is never
+ * read or written by the sync. Pure: no DOM, imported by the unit scripts.
+ *
+ * localStorage
+ *   kv     small values synced as they are (the raw string): wallet, sold compositions, fleet + gear, wardrobe, logbook, commissions, gallery pins,
+ *          encyclopedia hints bought, the kept world seed, "has surfaced", the three hidden games' record lists, the seen-once tutorial flags,
+ *          and the per-seed keys of the KEPT seed only: `drift-beacons-<seed>` (buoys), `drift-regions-<seed>` (which sub made which cell)
+ *   enc    entry maps whose entries carry an inline JPEG data URL: `drift-bestiary` and `drift-enc-<section>`; the adapter splits every entry into
+ *          its small progress record (log) and its picture (content-addressed chunk), see state.js
+ *   a value above BIG_KV bytes becomes a chunk too (`big`), so a log line stays small
+ * IndexedDB (records may contain Blobs: those become chunks)
+ *   album   drift-album / shots     (snapshots: metadata + full image + thumbnail)
+ *   gallery drift-gallery / frames  (pinned copies: full image + thumbnail)
+ *   pursuit drift-pursuit / best    (hidden game: record pictures)
+ *   canyon  drift-canyon / best     (hidden game: record pictures)
+ *   tiles   drift-seamap / tiles    (discovered map, per seed, KEPT seed only; ~40 B each, folded into 8 x 8 tile bundles)
+ */
+export const KV_KEYS = new Set([
+  'drift-pearls', 'drift-sold', 'drift-fleet', 'drift-wardrobe', 'drift-logbook', 'drift-commissions', 'drift-gallery', 'drift-enc-hints',
+  'drift-seed', 'drift-surfaced', 'drift-pursuit', 'drift-canyon', 'drift-dance',
+  'drift-vf-hint', 'drift-mini-hint', 'drift-dmg-hint', 'drift-bow-hint',
+]);
+export const SEED_KEY = 'drift-seed';
+/** a localStorage value above this many characters is stored as a chunk instead of inline in the log */
+export const BIG_KV = 24 * 1024;
+
+/** IndexedDB domains: id -> { db, store, key (keyPath) } */
+export const IDB_DOMAINS = {
+  album: { db: 'drift-album', store: 'shots', key: 'id', auto: true },
+  gallery: { db: 'drift-gallery', store: 'frames', key: 'pid' },
+  pursuit: { db: 'drift-pursuit', store: 'best', key: 'id' },
+  canyon: { db: 'drift-canyon', store: 'best', key: 'id' },
+};
+export const SEAMAP = { db: 'drift-seamap', store: 'tiles', key: 'key' };
+/** database name -> domain id ('tiles' for the map) */
+export const DB_DOMAIN = Object.fromEntries([...Object.entries(IDB_DOMAINS).map(([id, d]) => [d.db, id]), [SEAMAP.db, 'tiles']]);
+
+const ENC_RE = /^drift-enc-(?!hints$)[a-z0-9_-]+$/;
+const SEEDED_RE = /^drift-(?:beacons|regions)-(-?\d+)$/;
+
+/**
+ * 'kv' | 'enc' | null for a localStorage key. `seed` = the kept seed (the value of `drift-seed`, a string): the per-seed keys of any other seed
+ * (a ?seed= world, an earlier world) are not synced.
+ */
+export function classifyKey(key, seed) {
+  if (KV_KEYS.has(key)) return 'kv';
+  if (key === 'drift-bestiary' || ENC_RE.test(key)) return 'enc';
+  const m = SEEDED_RE.exec(key);
+  if (m && seed != null && String(seed) !== '' && String(Number(seed) | 0) === m[1]) return 'kv';
+  return null;
+}
+export const seededKeys = (seed) => ['drift-beacons-' + seed, 'drift-regions-' + seed];
