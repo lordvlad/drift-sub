@@ -1,5 +1,5 @@
 /**
- * Region profiles: which submarine kind's terrain character made each 256 m cell of the world.
+ * Region profiles: which submarine kind's terrain character made each 256 m cell of the world (312 x 312 cells around: indices wrap, see world-size.js).
  *
  * The world is a pure function of (seed, region profiles, x, z). A cell is given the active sub's profile the first time anything looks at it
  * (together with its eight neighbours, so a cell's blend never depends on a later decision) and keeps it for good: swapping subs only changes
@@ -10,13 +10,14 @@
  * made wavy by a slow noise so it does not follow the grid). `at(x, z)` returns the profile when there is nothing to blend, else null with the
  * weights in `n` / `ids` / `ws` (valid until the next `at` call).
  */
+import { wrapCell } from './world-size.js';
 export const CELL = 256;
 const INV = 1 / CELL;
 const BAND = 60, JIT = 30;                 // blend half-width and border wobble (m); JIT + BAND <= CELL / 2 keeps the cell centres pure
-const MAX_CELLS = 40000;                   // bound of the table (~2600 km²); the oldest decisions are forgotten first
+const MAX_CELLS = 100000;                  // bound of the table: a whole world has 97,344 cells (312 x 312), so nothing is ever forgotten; the oldest decisions would go first
 const PURE = BAND + JIT;
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const ckey = (ix, iz) => (ix + 32768) * 65536 + (iz + 32768);
+const ckey = (ix, iz) => (wrapCell(ix) + 32768) * 65536 + (wrapCell(iz) + 32768);   // the world is periodic: cells one lap apart are the same cell
 
 /**
  * @param profs array of profile objects indexed by their `id`

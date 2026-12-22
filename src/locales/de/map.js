@@ -33,6 +33,7 @@ registerStrings('de', {
   'Head out: the map fills in as you explore.': 'Fahre los, die Karte füllt sich beim Erkunden.',
   'Only ground within a short reach of the sub is mapped.': 'Es wird nur der Meeresgrund in der Nähe deines Subs eingetragen.',
   'This browser cannot store the map, so there is nothing to fill. Allow site storage and it is saved between visits.': 'Dieser Browser kann die Karte nicht speichern, deshalb gibt es nichts zu füllen. Erlaube Website-Speicher, dann bleibt sie zwischen den Besuchen erhalten.',
+  '{p} % of the world discovered': '{p} % der Welt entdeckt',
   // landmark labels
   'Wreck': 'Wrack', 'Volcano': 'Vulkan', 'Vent': 'Schlot', 'Magma rift': 'Magmaspalte', 'Reef': 'Riff', 'Rock garden': 'Felsgarten', 'Seagrass meadow': 'Seegraswiese',
   'Cave': 'Höhle', 'Arch': 'Bogen', 'Rock bridge': 'Felsbrücke', 'Blue hole': 'Blaues Loch', 'Canyon': 'Canyon', 'Trench': 'Graben', 'Drop-off': 'Steilkante',

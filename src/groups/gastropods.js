@@ -9,6 +9,7 @@ import { SPECS, baseGeometry, staticGeometry, lowY } from '../models/gastropods.
 import { registerModel } from '../models/registry.js';
 import { DEFER, FAST } from '../spawnplan.js';
 import { sea } from '../sea.js';
+import { drift } from '../drift.js';
 
 /**
  * Sea slugs and snails of the seabed and the surface (the "gastropods" fauna group), eight species, all drawn larger than life like the clams and the echinoderms:
@@ -287,6 +288,7 @@ const TINT = {
   tigercowrie: (r) => _tc.setRGB(r.R(0.92, 1.06), r.R(0.9, 1.06), r.R(0.88, 1.08)),
 };
 const SWIM = { dur: [5, 8], speed: 0.32, ramp: 1.2, gap: { night: [70, 170], dawn: [90, 200], evening: [70, 170], morning: [250, 600], day: [500, 1200] } };
+const DRIFT = 1, _dp = { x: 0, y: -0.5, z: 0 };   // share of the local water flow (drift.js) that carries a blue dragon raft (it floats at the surface: the current moves it on top of the waves' direction and the wind); every other gastropod is on the seabed: 0
 
 class Patch {
   constructor(group, id) {
@@ -537,6 +539,7 @@ class Raft {
     if (this.held) return;
     const c = this.cfg, R = this.rng.R, noticed = dc - this.rad <= reach * shyK + 0.5, wind = 1 + 0.6 * sea.state.amp;
     this.cx += this.dx * dt * speedK * wind; this.cz += this.dz * dt * speedK * wind; this.pos.x = this.cx; this.pos.z = this.cz;
+    _dp.x = this.cx; _dp.z = this.cz; drift.carry(_dp, DRIFT, dt); this.cx = _dp.x; this.cz = _dp.z; this.pos.x = this.cx; this.pos.z = this.cz;
     for (let i = 0; i < this.n; i++) {
       // each one wanders a little inside the raft (a soft spring to its own spot), and breathes its cerata open and closed
       this.vx[i] += (Math.sin(now * 0.31 + this.ph[i] * 3) * 0.02 - this.ox[i] * 0.004 - this.vx[i] * 0.4) * dt; this.vz[i] += (Math.cos(now * 0.27 + this.ph[i] * 2) * 0.02 - this.oz[i] * 0.004 - this.vz[i] * 0.4) * dt;

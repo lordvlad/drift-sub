@@ -4,10 +4,12 @@
  * localStorage-like `ls` and an IndexedDB port (idbport.js in the browser, a Map based one in the unit scripts), so the same code is tested under bun.
  *
  * Item ids (what the dirty hooks mark): 'kv:<localStorage key>' · 'i:<domain>:<key>' · 'all:<domain>' (rescan one store) · 'tile:<seed>:<cx>:<cz>' · 'tiles-all:<seed>'.
+ * Map tiles travel under their CANONICAL index (state.js tileIdx): a record stored under a frame index one lap away is read and written as the same tile.
  */
 import { chunkHash, parseDataUrl, toDataUrl, crc32, utf8, fromUtf8, b64decode } from './codec.js';
 import { classifyKey, BIG_KV, IDB_DOMAINS, SEED_KEY } from './allowlist.js';
-import { stable, bundleKey, encodeBundle, decodeBundle, tileToWire } from './state.js';
+import { stable, bundleKey, encodeBundle, decodeBundle, tileToWire, tileIdx } from './state.js';
+import { mergeKv } from './merge.js';
 
 const NUMERIC = new Set(['album', 'gallery']);   // domains whose record keys are numbers
 const idKey = (d, k) => (NUMERIC.has(d) ? Number(k) : String(k));
@@ -157,8 +159,9 @@ export function createLocal({ ls, idb, hash = chunkHash }) {
     /**
      * Write operations into local storage. Heavy ones (records, tiles) go first, the localStorage keys last: a cut-off apply leaves the old kv
      * state, which still matches the old synced state. `getChunk(hash)` -> Uint8Array. `suppress(fn)` wraps every write so the dirty hooks ignore it.
+     * `merge`: a pulled kv value is combined with the local one by the rule of its key (merge.js; the progress of `drift-circ-<seed>` never goes back); a restore writes values as they are.
      */
-    async apply(ops, { getChunk, onProgress, suppress = (fn) => fn() } = {}) {
+    async apply(ops, { getChunk, onProgress, suppress = (fn) => fn(), merge = false } = {}) {
       const heavy = ops.filter((o) => o.t === 'idb' || o.t === 'tiles' || o.t === 'tbundle' || o.t === 'tseed');
       const light = ops.filter((o) => o.t === 'kv' || o.t === 'big' || o.t === 'enc');
       let done = 0; const total = heavy.length + light.length;
@@ -173,10 +176,10 @@ export function createLocal({ ls, idb, hash = chunkHash }) {
             await suppress(() => idb.put(op.d, rec));
           }
         } else if (op.t === 'tiles') {
-          await suppress(() => idb.putMany('tiles', op.a.map(([cx, cz, v, z, d]) => ({ key: op.s + ':' + cx + ':' + cz, seed: op.s, cx, cz, v, z, d: b64decode(d) }))));
+          await suppress(() => idb.putMany('tiles', op.a.map(([cx, cz, v, z, d]) => { cx = tileIdx(cx); cz = tileIdx(cz); return { key: op.s + ':' + cx + ':' + cz, seed: op.s, cx, cz, v, z, d: b64decode(d) }; })));
         } else if (op.t === 'tbundle') {
           const tiles = decodeBundle(await getChunk(op.h));
-          if (tiles) for (let o = 0; o < tiles.length; o += 400) await suppress(() => idb.putMany('tiles', tiles.slice(o, o + 400).map((t) => ({ key: op.s + ':' + t.cx + ':' + t.cz, seed: op.s, cx: t.cx, cz: t.cz, v: t.v, z: t.z, d: t.d }))));
+          if (tiles) for (let o = 0; o < tiles.length; o += 400) await suppress(() => idb.putMany('tiles', tiles.slice(o, o + 400).map((t) => { const cx = tileIdx(t.cx), cz = tileIdx(t.cz); return { key: op.s + ':' + cx + ':' + cz, seed: op.s, cx, cz, v: t.v, z: t.z, d: t.d }; })));
         } else if (op.t === 'tseed') await suppress(() => idb.deleteSeed(op.s));
         await step();
       }
@@ -192,7 +195,7 @@ export function createLocal({ ls, idb, hash = chunkHash }) {
         await step();
       }
       for (const op of light) {
-        if (op.t === 'kv') suppress(() => (op.del ? ls.removeItem(op.k) : ls.setItem(op.k, op.v)));
+        if (op.t === 'kv') suppress(() => (op.del ? ls.removeItem(op.k) : ls.setItem(op.k, merge ? mergeKv(op.k, ls.getItem(op.k), op.v) : op.v)));
         else if (op.t === 'big') suppress(() => ls.setItem(op.k, bigVals.get(op.k)));
       }
       for (const [k, list] of encByKey) {

@@ -45,6 +45,7 @@ export function decorLandmarks(c) {
     const fn = DECOR[f.type];
     if (!fn || rectDist(c, f.x, f.z) >= f.R) continue;
     if (f.type === 'bigreef') c.out.maxY = -0.6;   // a cay stands on a reef: reef growth stays under the waterline
+    c.sx = f.sx; c.sz = f.sz;   // noise in the decor samples in the canonical frame of the place (a lap away looks the same)
     fn(f, c, mulberry32(hash2(c.cx, c.cz, f.id)));
     c.out.maxY = Infinity;
   }
@@ -219,14 +220,14 @@ function lavaLine(c, rng, line, width, pinch = true, sparks = 1) {
       const t0 = (acc + len * i / n) / line.total, t1 = (acc + len * (i + 1) / n) / line.total;
       const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
       if (!inChunk(c, mx, mz)) continue;
-      const wf = (t) => width * (0.55 + 0.75 * Math.abs(nz(x0 * 0.13 + t * 7, z0 * 0.13))) * (pinch ? clamp(Math.min(t, 1 - t) * 9 + 0.15, 0, 1) : 1);
+      const wf = (t) => width * (0.55 + 0.75 * Math.abs(nz((x0 - c.sx) * 0.13 + t * 7, (z0 - c.sz) * 0.13))) * (pinch ? clamp(Math.min(t, 1 - t) * 9 + 0.15, 0, 1) : 1);
       const w0 = wf(t0), w1 = wf(t1);
       const v = (x, z, k, dy) => c.field.heightAt(x, z) + dy;
       const L0x = x0 - nxu * w0, L0z = z0 - nzu * w0, R0x = x0 + nxu * w0, R0z = z0 + nzu * w0;
       const L1x = x1 - nxu * w1, L1z = z1 - nzu * w1, R1x = x1 + nxu * w1, R1z = z1 + nzu * w1;
       const yl0 = v(L0x, L0z, 0, 0.14), ym0 = v(x0, z0, 0, 0.26), yr0 = v(R0x, R0z, 0, 0.14);
       const yl1 = v(L1x, L1z, 0, 0.14), ym1 = v(x1, z1, 0, 0.26), yr1 = v(R1x, R1z, 0, 0.14);
-      const flick = 0.85 + 0.3 * nz(mx * 0.4, mz * 0.4);
+      const flick = 0.85 + 0.3 * nz((mx - c.sx) * 0.4, (mz - c.sz) * 0.4);
       const E = [0.3 * flick, 0.06, 0.01], M = [0.55, 0.26 * flick, 0.07];
       const q = (X, Y, Z, edge) => out.v(X, Y, Z, 0, 1, 0, edge ? E[0] : M[0], edge ? E[1] : M[1], edge ? E[2] : M[2], 0, edge ? 0.55 : 1.0);
       q(L0x, yl0, L0z, 1); q(x0, ym0, z0, 0); q(x1, ym1, z1, 0);
@@ -382,7 +383,7 @@ function garden(f, c, rng) {
   for (let i = 0; i < f.sp.length; i += 6) {
     const x = f.sp[i], z = f.sp[i + 1], s = f.sp[i + 2], kind = f.sp[i + 4], yaw = f.sp[i + 5];
     if (!inChunk(c, x, z)) continue;
-    const y = c.ground(x, z), shade = 0.85 + 0.3 * nz(x * 0.2, z * 0.2);
+    const y = c.ground(x, z), shade = 0.85 + 0.3 * nz((x - c.sx) * 0.2, (z - c.sz) * 0.2);
     if (kind === 0) {
       const tpl = pickFrom(rng, L.spires), sh = s * 1.1;
       out.place(tpl, x, y - 0.5, z, yaw, sh, sh * R(rng, 0.9, 1.4), sh, c.nrm, 0.1, null, 1, shade);
@@ -406,7 +407,7 @@ function canyon(f, c, rng) {
   const L = LT(), { out, colliders } = c, places = c.field.places;
   for (let i = 0; i < 26; i++) {
     const x = c.x0 + rng() * c.CS, z = c.z0 + rng() * c.CS;
-    if (c.field.rockAt(x, z) < 0.6 || places.near(x, z).indexOf(f) < 0) continue;
+    if (c.field.rockAt(x, z) < 0.6 || !places.near(x, z).some((g) => g === f || g.id === f.id)) continue;   // (by id: the cell caches may have been rebuilt since `f` was listed)
     const y = c.ground(x, z), steep = 1 - c.nrm[1];
     if (steep < 0.18 && rng() < 0.7) continue;
     const s = R(rng, 1, 2), yaw = rng() * 6.283;
@@ -438,7 +439,7 @@ function meadow(f, c) {
     const fx = (x - x0) / gs, fz = (z - z0) / gs, i = Math.min(MEADOW_GN - 2, fx | 0), j = Math.min(MEADOW_GN - 2, fz | 0), u = fx - i, v = fz - j, o = j * MEADOW_GN + i;
     return (hg[o] * (1 - u) + hg[o + 1] * u) * (1 - v) + (hg[o + MEADOW_GN] * (1 - u) + hg[o + MEADOW_GN + 1] * u) * v;
   };
-  const gx = Math.round(x0 / MEADOW_G), gz = Math.round(z0 / MEADOW_G);
+  const gx = Math.round(c.cx * c.CS / MEADOW_G), gz = Math.round(c.cz * c.CS / MEADOW_G);   // canonical chunk indices (c.cx): the same lawn one lap later
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const rec = (i * 7 + j) % 10 === 0;
     if (out.far && !rec) continue;
@@ -447,7 +448,7 @@ function meadow(f, c) {
     if ((x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > reach * reach) continue;
     const dens = places.meadowDensity(f, x, z);
     if (u > dens * 1.5) continue;
-    const y = groundAt(x, z), s = 1.2 + rnd() * 0.4, sy = 0.9 + rnd() * 0.2, patch = nz(x * 0.045, z * 0.045) * 0.5 + 0.5;
+    const y = groundAt(x, z), s = 1.2 + rnd() * 0.4, sy = 0.9 + rnd() * 0.2, patch = nz((x - c.sx) * 0.045, (z - c.sz) * 0.045) * 0.5 + 0.5;
     out.place(variant(T.meadow, rnd()), x, y - 0.03, z, rnd() * 6.283, s, sy, s, UPN, 0.05, tints[Math.min(3, Math.floor(patch * 4))][Math.floor(rnd() * 4)]);
     if (rec) { weeds.push(x, y, z, 0.5 * sy); c.addFlora(FK.seagrass, x, y, z, 0.4 * sy); }
   }

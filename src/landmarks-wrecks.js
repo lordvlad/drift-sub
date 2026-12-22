@@ -16,7 +16,7 @@ export function rareAssembly(f) {
 
 /** quiet bubble strings from a few spots on the wreck, each owned by the chunk holding it; M is the wreck's placement matrix */
 export function rareExtras(f, c, asm, M) {
-  const rng = mulberry32(hash2(f.x | 0, f.z | 0, 4711)), v = new THREE.Vector3(), n = 3 + Math.floor(rng() * 3);
+  const rng = mulberry32(hash2((f.x - f.sx) | 0, (f.z - f.sz) | 0, 4711)), v = new THREE.Vector3(), n = 3 + Math.floor(rng() * 3);
   for (let i = 0; i < n; i++) {
     const pc = asm.pieces[Math.floor(rng() * asm.pieces.length)], k = pc.colliders[Math.floor(rng() * pc.colliders.length)];
     if (!k) continue;

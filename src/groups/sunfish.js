@@ -9,6 +9,8 @@ import { fishGeometry } from '../models/fish.js';
 import { registerModel } from '../models/registry.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { drift } from '../drift.js';
+const DRIFT = 1;   // share of the local water flow (drift.js) that carries a sunfish: the mola drifts with the water (its cleaner fish ride on its flank)
 
 /**
  * Ocean sunfish (Mola mola), one rare solitary animal (fauna.addGroup). It has no tail: it sculls by sweeping the tall dorsal and anal fins from side to side together
@@ -270,6 +272,7 @@ class Sunfish {
     this.roll += (wr - this.roll) * (1 - Math.exp(-dt * (w.rRate ?? 0.9)));
     const cp = Math.cos(this.pitch), sn = Math.sin(this.pitch);
     this.pos.x += Math.sin(this.yaw) * cp * this.v * dt; this.pos.z += Math.cos(this.yaw) * cp * this.v * dt; this.pos.y += sn * this.v * dt;
+    drift.carry(this.pos, DRIFT, dt);
     if (w.ease) this.pos.y += (w.y - this.pos.y) * Math.min(1, dt * w.ease);
     const need = this.floorY(f), d = need - this.pos.y;
     if (d > 0) this.pos.y += d > 0.5 ? d : d * Math.min(1, dt * 4);

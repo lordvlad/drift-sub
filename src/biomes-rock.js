@@ -20,7 +20,7 @@ export const ROCK_TYPES = Object.keys(ROCK_RATES);
  * @param H { site, depthAt, avgDepth, P (() => profile), base, N, sstep, clamp, mixTint, LDset? }
  */
 export function createRockPlaces(H) {
-  const { site, depthAt, avgDepth, P, base, N, sstep, clamp, mixTint } = H;
+  const { site, depthAt, avgDepth, P, base, N, N0, sstep, clamp, mixTint } = H;
   const TY = new Set(ROCK_TYPES);
   const rr = (rng, a, b) => a + rng() * (b - a);
 
@@ -94,7 +94,7 @@ export function createRockPlaces(H) {
     const dx = x - f.x, dz = z - f.z, c = Math.cos(f.ang), s = Math.sin(f.ang);
     TA = dx * c + dz * s; TB = -dx * s + dz * c;
     TQ = Math.hypot(TA / f.len, TB / f.wid);
-    const k = clamp((TA / f.len * 0.5 + 0.5) * f.n + 0.35 * N.n2(TB * 0.03 + f.o, TA * 0.012) + 0.15 * N.n1(TB * 0.09, TA * 0.05), 0, f.n);
+    const k = clamp((TA / f.len * 0.5 + 0.5) * f.n + 0.35 * N0.n2(TB * 0.03 + f.o, TA * 0.012) + 0.15 * N0.n1(TB * 0.09, TA * 0.05), 0, f.n);
     TK = Math.floor(Math.min(k, f.n - 1e-6)); TT = k - TK;
   };
   const colV = (f, x, z) => {          // basalt column field: u across stair direction
@@ -108,15 +108,15 @@ export function createRockPlaces(H) {
         const d = Math.hypot(x - f.x, z - f.z);
         if (d >= f.R) return h;
         const w = 1 - sstep(f.r * 0.55, f.r * 1.2, d);
-        return h + 2.4 * w * (0.6 + 0.4 * N.n1(x * 0.06 + f.o, z * 0.06));
+        return h + 2.4 * w * (0.6 + 0.4 * N.n1((x - f.sx) * 0.06 + f.o, (z - f.sz) * 0.06));
       }
       case 'bluehole': {
         const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz);
         if (d >= f.R) return h;
-        const th = Math.atan2(dz, dx), rho = f.r * (1 + 0.1 * N.n2(Math.cos(th) * 1.2 + f.o, Math.sin(th) * 1.2 - f.o)), u = d / rho;
+        const th = Math.atan2(dz, dx), rho = f.r * (1 + 0.1 * N0.n2(Math.cos(th) * 1.2 + f.o, Math.sin(th) * 1.2 - f.o)), u = d / rho;
         const shelf = 1 - sstep(1.1, 1.75, u), wall = 1 - sstep(0.6, 0.95, u);
         const y = h + (f.y0 - h) * shelf;
-        return y - f.depth * wall + 0.5 * Math.exp(-(((u - 1.0) / 0.12) ** 2)) + 0.4 * N.n1(x * 0.2, z * 0.2) * wall;
+        return y - f.depth * wall + 0.5 * Math.exp(-(((u - 1.0) / 0.12) ** 2)) + 0.4 * N.n1((x - f.sx) * 0.2, (z - f.sz) * 0.2) * wall;
       }
       case 'bridge': {
         const w = bridgeW(f, x, z);
@@ -130,14 +130,14 @@ export function createRockPlaces(H) {
       }
       case 'mushroom': {
         const d = Math.hypot(x - f.x, z - f.z);
-        return d >= f.R ? h : h + 0.9 * (1 - sstep(0, f.r * 1.15, d)) * (0.5 + N.n1(x * 0.07 + f.o, z * 0.07));
+        return d >= f.R ? h : h + 0.9 * (1 - sstep(0, f.r * 1.15, d)) * (0.5 + N.n1((x - f.sx) * 0.07 + f.o, (z - f.sz) * 0.07));
       }
       case 'terrace': {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
         terraceLocal(f, x, z);
-        const w = 1 - sstep(0.72, 1.12, TQ + 0.08 * N.n2(x * 0.05 + f.o, z * 0.05));
+        const w = 1 - sstep(0.72, 1.12, TQ + 0.08 * N.n2((x - f.sx) * 0.05 + f.o, (z - f.sz) * 0.05));
         if (w <= 0) return h;
-        const stair = TK + sstep(0.9, 1, TT), ht = f.y0 + f.hs * (stair / f.n - 0.4) - 0.7 * Math.sin(Math.PI * clamp(TT / 0.9, 0, 1)) + 0.15 * N.n1(x * 0.3, z * 0.3);   // concave pools behind each rim
+        const stair = TK + sstep(0.9, 1, TT), ht = f.y0 + f.hs * (stair / f.n - 0.4) - 0.7 * Math.sin(Math.PI * clamp(TT / 0.9, 0, 1)) + 0.15 * N.n1((x - f.sx) * 0.3, (z - f.sz) * 0.3);   // concave pools behind each rim
         return h + (ht - h) * w;
       }
     }
@@ -173,22 +173,22 @@ export function createRockPlaces(H) {
       case 'bluehole': {
         const dx = x - f.x, dz = z - f.z, d = Math.hypot(dx, dz);
         if (d >= f.R) return;
-        const th = Math.atan2(dz, dx), u = d / (f.r * (1 + 0.1 * N.n2(Math.cos(th) * 1.2 + f.o, Math.sin(th) * 1.2 - f.o)));
-        const m = 0.85 + 0.3 * N.n3(x * 0.6, z * 0.6);
+        const th = Math.atan2(dz, dx), u = d / (f.r * (1 + 0.1 * N0.n2(Math.cos(th) * 1.2 + f.o, Math.sin(th) * 1.2 - f.o)));
+        const m = 0.85 + 0.3 * N.n3((x - f.sx) * 0.6, (z - f.sz) * 0.6);
         mixTint(o, 0.8 * Math.exp(-(((u - 1.08) / 0.3) ** 2)), 0.88 * m, 0.9 * m, 0.78 * m);                          // pale sand rim
         mixTint(o, 0.85 * (1 - sstep(0.5, 0.95, u)), 0.13 * m, 0.24 * m, 0.38 * m);                                    // deep blue walls and floor
         break;
       }
       case 'basalt': {
         const d = Math.hypot(x - f.x, z - f.z); if (d >= f.R) return;
-        const m = 0.85 + 0.3 * N.n3(x * 0.5, z * 0.5);
+        const m = 0.85 + 0.3 * N.n3((x - f.sx) * 0.5, (z - f.sz) * 0.5);
         mixTint(o, 0.85 * (1 - sstep(f.r * 0.9, f.r * 1.4, d)), 0.2 * m, 0.2 * m, 0.22 * m);
         break;
       }
       case 'bridge': { const w = bridgeW(f, x, z); mixTint(o, w * 0.5, 0.78, 0.7, 0.5); break; }
       case 'stacks': {
         const d = Math.hypot(x - f.x, z - f.z); if (d >= f.R) return;
-        const m = 0.85 + 0.3 * N.n3(x * 0.4, z * 0.4);
+        const m = 0.85 + 0.3 * N.n3((x - f.sx) * 0.4, (z - f.sz) * 0.4);
         mixTint(o, 0.6 * (1 - sstep(f.r * 0.6, f.r * 1.2, d)), 0.62 * m, 0.55 * m, 0.4 * m);
         break;
       }
@@ -197,7 +197,7 @@ export function createRockPlaces(H) {
         terraceLocal(f, x, z);
         const w = 1 - sstep(0.75, 1.18, TQ);
         if (w <= 0) return;
-        const m = 0.85 + 0.3 * N.n3(x * 0.7, z * 0.7), pool = N.n1(x * 0.11 + f.o, z * 0.11) + 0.4 * N.n2(x * 0.35, z * 0.35);
+        const m = 0.85 + 0.3 * N.n3((x - f.sx) * 0.7, (z - f.sz) * 0.7), pool = N.n1((x - f.sx) * 0.11 + f.o, (z - f.sz) * 0.11) + 0.4 * N.n2((x - f.sx) * 0.35, (z - f.sz) * 0.35);
         if (TT > 0.88) mixTint(o, w * 0.95, 0.7 * m, 0.32 * m, 0.12 * m);                      // rust-coloured risers
         else if (pool > -0.1 && TT > 0.08 && TT < 0.84) mixTint(o, w * 0.95, 0.14 * m, 0.56 * m, 0.55 * m);   // teal pools on the treads
         else mixTint(o, w * 0.95, 0.92 * m, 0.88 * m, 0.7 * m);                                // cream travertine-like rims

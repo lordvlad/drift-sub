@@ -2,6 +2,7 @@ import { createNoise } from './noise.js';
 import { createBiomes, PROFILES, PROFILE_IDS, CELL } from './biomes.js';
 import { createRegions } from './regions.js';
 import { registerSetting } from './settings.js';
+import { blend2 } from './world-size.js';
 
 /** debug setting 'places.depthbias' (m, added to every profile's mean depth; negative = deeper; the id prefix makes biomes.js drop its caches, features/debug.js rebuilds the terrain) */
 let DEPTH_BIAS = 0;
@@ -26,7 +27,10 @@ export function createField(seed) {
     for (let i = 0; i < oct; i++) { s += n(x * f, y * f) * a; m += a; a *= 0.5; f *= 2.03; }
     return s / m;
   };
-  const R = createRegions(BY_ID, (x, z) => n5(x * 0.0061 + 13, z * 0.0061 - 5));   // which profile made each 256 m cell (regions.js)
+  // The base fields are functions of position on the infinite plane (noise is not periodic); `blend2` (world-size.js) makes each one periodic with the world: inside |x|, |z| < HALF - BLEND it is
+  // the raw field, in the band along +-HALF it cross-fades with the raw field one lap away, so the seam has neither a step nor a kink and the area around the origin is bit-identical to the endless world.
+  const wobbleRaw = (x, z) => n5(x * 0.0061 + 13, z * 0.0061 - 5);
+  const R = createRegions(BY_ID, (x, z) => blend2(wobbleRaw, x, z));   // which profile made each 256 m cell (regions.js)
   const reefRawP = (P, x, z) => sstep(0.3 - P.reef, 0.6 - P.reef, n4(x * 0.003 + 700, z * 0.003 - 200));
   const rockRawP = (P, x, z) => sstep(0.3 - P.rock, 0.7 - P.rock, n3(x * 0.0045 - 300, z * 0.0045 + 120));
   /** a per-cell quantity of the base seabed: the profile's own value, or the weighted mix over a profile border (R.at fills R.ids / R.ws) */
@@ -38,9 +42,15 @@ export function createField(seed) {
   };
   // heightAt / rockAt / reefAt / biomeAt at the same point (terrain vertices, biomeAt) share one noise evaluation each: one-entry memos
   let rkX = NaN, rkZ = NaN, rkV = 0, rfX = NaN, rfZ = NaN, rfV = 0;
-  const rockBase = (x, z) => { if (x === rkX && z === rkZ) return rkV; const v = mix(rockRawP, x, z); rkX = x; rkZ = z; rkV = v; return v; };
-  const reefBase = (x, z) => { if (x === rfX && z === rfZ) return rfV; const v = mix(reefRawP, x, z); rfX = x; rfZ = z; rfV = v; return v; };
-  const weedAt = (x, z) => sstep(0.1, 0.5, n2(x * 0.0065 + 31, z * 0.0065 + 8));
+  const rockRaw = (x, z) => { if (x === rkX && z === rkZ) return rkV; const v = mix(rockRawP, x, z); rkX = x; rkZ = z; rkV = v; return v; };
+  const reefRaw = (x, z) => { if (x === rfX && z === rfZ) return rfV; const v = mix(reefRawP, x, z); rfX = x; rfZ = z; rfV = v; return v; };
+  const weedRaw = (x, z) => sstep(0.1, 0.5, n2(x * 0.0065 + 31, z * 0.0065 + 8));
+  const rockBase = (x, z) => blend2(rockRaw, x, z);
+  const reefBase = (x, z) => blend2(reefRaw, x, z);
+  const weedAt = (x, z) => blend2(weedRaw, x, z);
+  const grainRaw = (x, z, k, ox, oz) => n1(x * k + ox, z * k + oz);
+  /** the ground-colour grain noise n1(x * k + ox, z * k + oz) made periodic with the world (a frame coordinate x, z in; `field.noise` is the raw noise on the plane) */
+  const grain = (x, z, k, ox, oz) => blend2(grainRaw, x, z, k, ox, oz);
   /** seabed of one profile without any landmark shaping; rm / reef are that profile's own rock and reef weights at (x, z) */
   function heightP(P, x, z, rm, reef) {
     let h = -64 + P.bias + DEPTH_BIAS + fbm(n1, x * 0.0021, z * 0.0021, 3) * 44 * P.amp;
@@ -55,13 +65,14 @@ export function createField(seed) {
     return Math.min(h, -6);
   }
   /** seabed without any landmark shaping: the cell's profile, or the weighted mix of the profiles within the border band */
-  function heightBase(x, z) {
+  function heightRaw(x, z) {
     const P = R.at(x, z);
-    if (P) return heightP(P, x, z, rockBase(x, z), reefBase(x, z));
+    if (P) return heightP(P, x, z, rockRaw(x, z), reefRaw(x, z));
     let h = 0;
     for (let i = 0; i < R.n; i++) { const Q = BY_ID[R.ids[i]]; h += R.ws[i] * heightP(Q, x, z, rockRawP(Q, x, z), reefRawP(Q, x, z)); }   // (no R.at inside: the weights stay valid)
     return h;
   }
+  const heightBase = (x, z) => blend2(heightRaw, x, z);
   const B = createBiomes(seed, { height: heightBase, rock: rockBase, reef: reefBase, n: { n1, n2, n3, n4, n5 }, regions: R });
   const heightAt = (x, z) => B.height(x, z, heightBase(x, z));   // biomes.js caps the seabed at -6 m except inside an island
   const rockAt = (x, z) => B.rock(x, z, rockBase(x, z));
@@ -90,7 +101,7 @@ export function createField(seed) {
   }
 
   const field = {
-    heightAt, normalAt, reefAt, rockAt, weedAt, reefBase, clearAt: (x, z) => B.clear(x, z), noise: n1, biomeAt, seed,
+    heightAt, normalAt, reefAt, rockAt, weedAt, reefBase, clearAt: (x, z) => B.clear(x, z), noise: n1, grain, biomeAt, seed,
     /** seagrass meadow density 0..1 at (x, z) (0 outside every 'meadow' place; patchy inside) */
     meadowAt: (x, z) => B.meadowAt(x, z),
     /** the profile new ground is made with (the active submarine kind) */

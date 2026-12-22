@@ -365,7 +365,7 @@ export class SyncEngine {
     }
     const ops = diffState(from, target);
     const getChunk = (h) => this.getChunk(h);
-    await this.local.apply(ops, { getChunk, suppress, onProgress: async (d, n) => { (onProgress || this.onProgress)({ phase: 'apply', done: d, total: n }); await tick(); } });
+    await this.local.apply(ops, { getChunk, suppress, merge: !wipe, onProgress: async (d, n) => { (onProgress || this.onProgress)({ phase: 'apply', done: d, total: n }); await tick(); } });
     if (wipe || dirty) await this.local.prune(target, { suppress });
     this.known = cloneState(target);
     this.needSnap = { sk: 'adopt', src: { dev: peer.dev, seq: peer.seq }, base: maxMerge(peer.base, { [peer.dev]: peer.seq }) };

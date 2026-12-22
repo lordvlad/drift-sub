@@ -3,6 +3,8 @@ import './locales/de/index.js';   // German dictionaries: must be registered bef
 import { AIR, AIRFOG, setHaze, airSpace, mediumClip } from './fogpatch.js';   // installs the medium-aware fog chunks: before any material is built
 import * as THREE from 'three';
 import { createField } from './world.js';
+import { createCurrents } from './currents.js';   // ocean currents: the water velocity field of the world (field.currents), see CONTRIBUTING.md
+import { drift } from './drift.js';
 import { persistRegions } from './regions-store.js';
 import { buildDecorTemplates } from './models/flora.js';
 import { Terrain, CS } from './terrain.js';
@@ -102,6 +104,7 @@ function resize() {
 
 // ---------- world ----------
 const field = createField(seed);
+field.currents = createCurrents(seed, field); drift.set(field.currents);   // a pure function of the seed: nothing is stored (the discovered part is src/features/currents.js)
 initNav(seed, worldKept);   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());

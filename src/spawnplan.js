@@ -1,5 +1,7 @@
 /**
  * The spawn plan: what stands where is a pure function of (world seed, 128 m cell, time window), the same on every device and on every visit within a window.
+ * The world is a torus (world-size.js): cells, cache keys, ids and streams use the canonical cell index `wrapIdx(cx, NCELL)`, so a site at frame cell cx and at cx + NCELL is the same animal (the same state: claimed
+ * once for every lap). `claim` hands out sites in the frame of the claiming sub (`site.x`, `site.z` = the canonical place `wx`, `wz` shifted by whole laps to lie around the sub); the animal lives in that frame from then on.
  *
  * Every spawn source (a fish-school pool, one pelagic species, the seal party ...) registers a *definition* `plan.define(key, opts)`. For each (definition, cell, window) the plan
  * rolls a seeded Poisson number of candidate sites with seeded positions in the cell, and a seeded `u` in [0, 1) each. A window is `WINDOW` (10 minutes, scenery and places) or `FAST` (2.5 minutes,
@@ -20,8 +22,11 @@
  */
 import { rngFor, hashStr, poisson } from './rng.js';
 import { hash2 } from './noise.js';
+import { WORLD_P, wrapIdx, shortest } from './world-size.js';
 
 export const CELL = 128, WINDOW = 600, FAST = 150;
+/** cells around the (periodic) world: every cell index of a site, cache key and sid is the canonical one, wrapIdx(cx, NCELL) */
+export const NCELL = WORLD_P / CELL;
 const CELL_KM2 = (CELL * CELL) / 1e6;
 export const FRESH = 0, USED = 1, REJECTED = 2;
 /** test() result: not decidable yet (the terrain is not built): the site stays fresh */
@@ -60,6 +65,7 @@ export class SpawnPlan {
   /** claimed sites per definition key (calibration, tests) */
   counts() { const o = {}; for (const d of this.list) o[d.key] = d.n; return o; }
 
+  /** cells are keyed by the canonical index (cx, cz in [-NCELL / 2, NCELL / 2)); `sites` carry the canonical place in wx, wz and x, z in the frame of their last claim attempt (claim / sitesNear shift them) */
   _cell(d, cx, cz, t) {
     const k = ck(cx, cz); let e = d.cells.get(k);
     if (!e) { e = { win: -1, sites: EMPTY, off: hash2(cx, cz, this.seed ^ 0x51ed) % d.win }; d.cells.set(k, e); this.stats.cells++; }
@@ -71,7 +77,7 @@ export class SpawnPlan {
     const r = rngFor(this.seed, d.hash, cx, cz, win), n = poisson(r, d.dens * d.cap * CELL_KM2);
     if (!n) return EMPTY;
     const out = new Array(n);
-    for (let i = 0; i < n; i++) out[i] = { sid: `${d.key}:${cx}:${cz}:${win}:${i}`, def: d, x: (cx + r()) * CELL, z: (cz + r()) * CELL, u: r(), st: FRESH, rng: null, win, slot: i, cx, cz };
+    for (let i = 0; i < n; i++) { const x = (cx + r()) * CELL, z = (cz + r()) * CELL; out[i] = { sid: `${d.key}:${cx}:${cz}:${win}:${i}`, def: d, x, z, wx: x, wz: z, u: r(), st: FRESH, rng: null, win, slot: i, cx, cz }; }
     d.nCand += n;
     return out;
   }
@@ -88,20 +94,24 @@ export class SpawnPlan {
     const t = this.clock(), sx = sub.pos.x, sz = sub.pos.z, lo = minD * minD, hi = maxD * maxD, cap = d.cap;
     const x0 = Math.floor((sx - maxD) / CELL), x1 = Math.floor((sx + maxD) / CELL), z0 = Math.floor((sz - maxD) / CELL), z1 = Math.floor((sz + maxD) / CELL);
     if (t >= this._sweepAt) this._sweep(t);
-    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
-      const sites = this._cell(d, cx, cz, t);
-      for (let i = 0; i < sites.length; i++) {
-        const s = sites[i];
-        if (s.st !== FRESH || s.u * cap >= rate) continue;
-        const dx = s.x - sx, dz = s.z - sz, q = dx * dx + dz * dz;
-        if (q < lo || q > hi) continue;
-        if (d.test) {
-          const r = d.test(s, this.rngOf(s), a, b);
-          if (r === DEFER) continue;
-          if (!r) { s.st = REJECTED; this.stats.rejected++; continue; }
+    for (let cz = z0; cz <= z1; cz++) {
+      const ccz = wrapIdx(cz, NCELL), oz = (cz - ccz) * CELL;
+      for (let cx = x0; cx <= x1; cx++) {
+        const ccx = wrapIdx(cx, NCELL), ox = (cx - ccx) * CELL, sites = this._cell(d, ccx, ccz, t);
+        for (let i = 0; i < sites.length; i++) {
+          const s = sites[i];
+          if (s.st !== FRESH || s.u * cap >= rate) continue;
+          const px = s.wx + ox, pz = s.wz + oz, dx = px - sx, dz = pz - sz, q = dx * dx + dz * dz;
+          if (q < lo || q > hi) continue;
+          s.x = px; s.z = pz;   // the site as the claiming sub sees it (frame of the sub); the state is shared by every frame copy
+          if (d.test) {
+            const r = d.test(s, this.rngOf(s), a, b);
+            if (r === DEFER) continue;
+            if (!r) { s.st = REJECTED; this.stats.rejected++; continue; }
+          }
+          s.st = USED; d.n++; this.stats.claimed++;
+          return s;
         }
-        s.st = USED; d.n++; this.stats.claimed++;
-        return s;
       }
     }
     return null;
@@ -132,7 +142,7 @@ export class SpawnPlan {
     for (let i = S.length - 1; i >= 0; i--) {
       const o = O[i], s = S[i], sid = I[i], on = o.active !== undefined ? o.active : o.nAlive > 0;
       let drop = !on || o.sid !== sid || s.st !== USED || s.sid !== sid;
-      if (!drop) { const p = P[i], dx = p.x - s.x, dz = p.z - s.z; if (dx * dx + dz * dz > L[i]) { this.vacate(s); drop = true; } }
+      if (!drop) { const p = P[i], dx = shortest(p.x - s.x), dz = shortest(p.z - s.z); if (dx * dx + dz * dz > L[i]) { this.vacate(s); drop = true; } }   // shortest: an animal that is a lap (or a seam) away from the frame of its site is still at the site
       if (drop) { const n = S.length - 1; S[i] = S[n]; O[i] = O[n]; P[i] = P[n]; I[i] = I[n]; L[i] = L[n]; S.pop(); O.pop(); P.pop(); I.pop(); L.pop(); }
     }
   }
@@ -162,14 +172,19 @@ export class SpawnPlan {
     }
   }
 
-  /** debug / tests: every planned cell site of every definition within `radius` of (x, z) in the current windows: { id, group, key, species, x, z, state, need (the multiplier at which it appears) } */
+  /** debug / tests: every planned cell site of every definition within `radius` of (x, z) (a frame position) in the current windows: { id, group, key, species, x, z (in the frame of the query), state, need (the multiplier at which it appears) } */
   sitesNear(x, z, radius, field = null) {
     const t = this.clock(), out = [], r2 = radius * radius;
     const x0 = Math.floor((x - radius) / CELL), x1 = Math.floor((x + radius) / CELL), z0 = Math.floor((z - radius) / CELL), z1 = Math.floor((z + radius) / CELL);
-    for (const d of this.list) for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) {
-      for (const s of this._cell(d, cx, cz, t)) {
-        const dx = s.x - x, dz = s.z - z; if (dx * dx + dz * dz > r2) continue;
-        out.push({ id: s.sid, group: d.group, key: d.key, species: d.species ? d.species(s, field) : null, x: s.x, z: s.z, state: s.st === FRESH ? (s.gen ? 'vacated' : 'fresh') : s.st === USED ? 'used' : 'rejected', gen: s.gen || 0, need: s.u * d.cap });
+    for (const d of this.list) for (let cz = z0; cz <= z1; cz++) {
+      const ccz = wrapIdx(cz, NCELL), oz = (cz - ccz) * CELL;
+      for (let cx = x0; cx <= x1; cx++) {
+        const ccx = wrapIdx(cx, NCELL), ox = (cx - ccx) * CELL;
+        for (const s of this._cell(d, ccx, ccz, t)) {
+          const px = s.wx + ox, pz = s.wz + oz, dx = px - x, dz = pz - z; if (dx * dx + dz * dz > r2) continue;
+          if (s.st !== USED) { s.x = px; s.z = pz; }
+          out.push({ id: s.sid, group: d.group, key: d.key, species: d.species ? d.species(s, field) : null, x: px, z: pz, state: s.st === FRESH ? (s.gen ? 'vacated' : 'fresh') : s.st === USED ? 'used' : 'rejected', gen: s.gen || 0, need: s.u * d.cap });
+        }
       }
     }
     out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

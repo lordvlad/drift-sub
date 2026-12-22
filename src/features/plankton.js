@@ -203,6 +203,7 @@ function step(dt, game) {
   camera.getWorldDirection(fwd);
   cen.copy(camera.position).addScaledVector(fwd, CFG.ahead);
   for (let a = 0; a < 3; a++) drift[a] = (drift[a] + dr[a] * dt) % WRAP;
+  { const fl = game.active && game.active.flow; if (fl) { drift[0] = (drift[0] + fl.x * dt) % WRAP; drift[2] = (drift[2] + fl.z * dt) % WRAP; } }   // the plankton is carried by the water: inside a current it streams past a hull that holds still (ocean currents)
   gather(game);
   wrap(sh0, cen, BOX0); u.uShift0.value.set(sh0[0], sh0[1], sh0[2]); u.uCenter0.value.copy(cen);
   // every frame refreshes one half of each layer (alternating), with the time since that half was last refreshed: half the CPU, the same glow

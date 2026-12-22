@@ -9,7 +9,9 @@ import * as M from '../models/deep.js';
 import { registerModel } from '../models/registry.js';
 import { enableBend, bendInstance, resetBend, arcBend } from '../bend.js';
 import { hashStr } from '../rng.js';
+import { wrap } from '../world-size.js';
 import { FAST } from '../spawnplan.js';
+import { drift } from '../drift.js';
 
 /**
  * The dark sea (squid submarine places): deep-water animals, trench-edge dwellers and the fauna of hydrothermal vents.
@@ -218,13 +220,13 @@ class Sites {
         } else if (f.type === 'magma' && raw && raw.lines && raw.lines[0] && raw.lines[0].pts) {
           const p = raw.lines[0].pts, n = p.length / 2, step = Math.max(1, Math.floor(n / 4));
           for (let i = 0; i < n && out.length < 40; i += step) if (near(p[i * 2], p[i * 2 + 1])) add(`magma:${f.id}:${i}`, 'magma', p[i * 2], p[i * 2 + 1], 3);
-        } else if (near(f.x, f.z)) add(`${f.type}:${Math.round(f.x)},${Math.round(f.z)}`, f.type, f.x, f.z, Math.min(f.r || 4, 6));
+        } else if (near(f.x, f.z)) add(`${f.type}:${Math.round(wrap(f.x))},${Math.round(wrap(f.z))}`, f.type, f.x, f.z, Math.min(f.r || 4, 6));   // keys by the canonical place: the same vent hosts the same animals in every lap
       }
     } else {
       for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
         const x = (Math.round(px / 45) + i) * 45, z = (Math.round(pz / 45) + j) * 45, b = ctx.biome(x, z) || DEF_BIOME, v = (b.vent || 0) + (b.magma || 0) * 0.7;
         if (v < 0.35) continue;
-        const g = field.heightAt(x, z), key = `grid:${x},${z}`; out.push({ key, type: 'vent', x, z, y: g, g, r: 4, h: hashStr(key) });
+        const g = field.heightAt(x, z), key = `grid:${wrap(x)},${wrap(z)}`; out.push({ key, type: 'vent', x, z, y: g, g, r: 4, h: hashStr(key) });
       }
     }
     this.list = out;
@@ -261,6 +263,8 @@ const BEH = {
   ventoctopus: { mode: 'crawl', mat: { mode: 'wave', freq: 3.2, amp: 0.06, wave: 12, axis: [0, 1, 0], pulse: 0 }, cruise: [0.12, 0.3], burst: 2.4, acc: 3, shy: 0.9, turn: 0.5, lift: 0.1, leash: 14, jet: true, kind: 'fish', fr: 1.0, maxDist: 70, freqK: 3 },
 };
 const SLOTS = { angler: 2, gulper: 1, vampire: 1, dumbo: 2, oarfish: 1, spermwhale: 1, isopod: 3, ventoctopus: 1 };
+/** share of the local water flow (drift.js) that carries each swimmer / school / bloom along: deep-sea fish and squid 0.5, the sperm whale 0.15, crown jellies drift with it (1); crawlers and vent dwellers (shrimp, yeti crabs, isopod, vent octopus) sit on the seabed: 0 */
+const DRIFT = { angler: 0.5, gulper: 0.5, vampire: 0.5, dumbo: 0.5, oarfish: 0.5, spermwhale: 0.15, lantern: 0.5, atolla: 1 };
 const TINT = { angler: [0.9, 1.15], gulper: [0.85, 1.2], vampire: [0.85, 1.2], dumbo: [0.9, 1.1], oarfish: [0.9, 1.1], spermwhale: [0.85, 1.12], isopod: [0.85, 1.12], ventoctopus: [0.9, 1.08] };
 // sperm whale body as spheres along the spine: [z, radius] in units of body length (nose = +0.5)
 const WHALE_SPINE = [0.34, 0.13, 0.2, 0.14, 0.04, 0.12, -0.12, 0.09, -0.3, 0.05];
@@ -389,6 +393,7 @@ class Critter {
     this.pitch += o.maxPitch ? clamp(dp, -o.maxPitch * dt, o.maxPitch * dt) : dp;
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
+    drift.carry(this.pos, DRIFT[this.id] ?? 0, dt);
     const g = this.floorC(field, ax, az) + L * o.clear + o.margin * 0.5;
     if (this.pos.y < g) this.pos.y = g;
     if (this.pos.y > -2) this.pos.y = -2;
@@ -539,6 +544,9 @@ class School extends Cluster {
       const ty = Math.max(wantY, gA + 4);
       this.vc.y += (clamp((ty - this.c.y) * 0.2, -0.5, 0.5) - this.vc.y) * (1 - Math.exp(-dt * 1.5));
       this.c.addScaledVector(this.vc, dt);
+      { const cx0 = this.c.x, cz0 = this.c.z; drift.carry(this.c, DRIFT.lantern, dt);   // the school as a whole: centre and members by the same step
+        const ddx = this.c.x - cx0, ddz = this.c.z - cz0;
+        if (ddx !== 0 || ddz !== 0) for (let i = 0; i < this.n; i++) { this.P[i * 3] += ddx; this.P[i * 3 + 2] += ddz; } }
     }
     const R0 = this.radius * this.spread, ca = Math.cos(this.yaw), sa = Math.sin(this.yaw), maxSp = this.speed * 1.5 * boost + 1.2;
     const arr = this.mesh.instanceMatrix.array, dartR = 1.2 + Math.pow(sub.speed, 1.3) * 1.4, dartK = 1.2 + sub.speed * 2;
@@ -595,6 +603,7 @@ class Bloom extends Cluster {
     if (!this.frozen) {
       current(this.c.x, this.c.z, t, _cur);
       this.c.x += _cur.x * dt; this.c.z += _cur.z * dt;
+      drift.carry(this.c, DRIFT.atolla, dt);   // the real current (currents.js) on top of the gentle ambient drift above; the members follow the centre
       if (f > 0.02) { const dx = this.c.x - sub.pos.x, dz = this.c.z - sub.pos.z, d = Math.hypot(dx, dz) + 0.1; this.c.x += dx / d * f * 1.2 * dt; this.c.z += dz / d * f * 1.2 * dt; }
       const cg = this.cC, gx = this.c.x - cg.x, gz = this.c.z - cg.z;   // the centre's seabed: every 6 frames, at once after the drift that could eat its clearance (see clipTravel)
       if (!cg.ok || (frame + this.stag) % 6 === 0 || gx * gx + gz * gz > clipTravel(this.c.y - cg.v)) { cg.ok = true; cg.x = this.c.x; cg.z = this.c.z; cg.v = field.heightAt(cg.x, cg.z); }

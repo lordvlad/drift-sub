@@ -28,6 +28,7 @@ export function LogbookView({ sub }) {
   ];
   // leaps and islands appear once the sea has a top for this player (surfaced, or a leap / island already logged)
   if (s.leaps > 0 || s.isl.length > 0 || localStorage.getItem('drift-surfaced') === '1') cells.push([t('Leaps'), s.leaps], [t('Highest leap'), s.maxLeap.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'm'], [t('Islands seen'), s.isl.length]);
+  if (s.around) cells.push([t('Sailed around the world'), new Date(s.around).toLocaleDateString(locale())]);
   const levels = []; for (let l = 2; l <= MAX_LEVEL; l++) levels.push(l);
   return (
     <>

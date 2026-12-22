@@ -27,4 +27,7 @@ registerStrings('de', {
   'Double tap: Full map': 'Doppeltippen: Gesamtkarte',
   'Hold and drag or press + and − to resize': 'Halten und ziehen oder + und − drücken: Größe ändern',
   'NE': 'NO', 'E': 'O', 'SE': 'SO',
+  'You sailed around the world': 'Du hast die Welt umrundet',
+  'You crossed the pole': 'Du hast den Pol überquert',
+  'Sailed around the world': 'Welt umrundet',
 });

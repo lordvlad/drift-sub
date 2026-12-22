@@ -234,7 +234,7 @@ function start(c) {
 function go() {
   const c = S.c, sub = G.sub;
   S.phase = 'run'; S.tau = 0; S.far = project(c, sub.pos.x, sub.pos.z).s; S.out = 0; S.stall = 0; S.dmg = sub.damage; S.hit = false; S.pn = 0;
-  sub.pinned = false; G.input.lever = 0;
+  sub.pinned = false; G.input.lever = 0; sub.calm = true;   // the water holds still for the run: no ocean current (Sub._flow)
   timerEl.hidden = false; timerEl.classList.remove('end'); paintTimer(true);
   G.say(t('Go!'), 1800); tone(1046.5, 0, 0.5, 0.05);
   G.bus.emit('canyonstart', { id: c.id });
@@ -249,7 +249,7 @@ function abort(reason = 'cancel') {
 }
 /** unlock repairs and go back to waiting for the next entrance */
 function release() {
-  S.phase = 'idle'; S.rise = 0; G.sub.forceRise = 0; G.fleet.repairLock = false;
+  S.phase = 'idle'; S.rise = 0; G.sub.forceRise = 0; G.fleet.repairLock = false; G.sub.calm = false;
 }
 /** end the current run. kind: 'done' | 'left' | 'stalled' | 'damage' (the sub is then lifted out of the canyon) | 'cancel' (no record) */
 function finish(kind) {

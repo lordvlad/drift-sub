@@ -9,6 +9,7 @@
  * features that span cells (canyons, trenches, run canyons) belong to their origin cell's profile.
  */
 import { mulberry32, hash2 } from './noise.js';
+import { wrapCell } from './world-size.js';
 import { ROCK_RATES, createRockPlaces } from './biomes-rock.js';
 import { pickRare, applyRare } from './wrecks/place.js';
 import { bus } from './bus.js';
@@ -106,7 +107,9 @@ function lineDist(L, x, z) {
  * @param base { height(x,z) (no features), rock(x,z), reef(x,z), n: {n1..n5} }
  */
 export function createBiomes(seed, base) {
-  const N = base.n;
+  // Noise inside a place is sampled in the canonical frame of the cell that made it: `(x - f.sx)`, `(z - f.sz)` where f.sx, f.sz = how far that cell's frame copy is from its canonical position (a multiple
+  // of the world size, 0 inside the old world), so a place looks the same one lap later and is smooth across the seam. Arguments already local to a place (angles, offsets from its centre) use N as is.
+  const N = base.n, N0 = N;
   const RG = base.regions;   // which profile made each cell (regions.js)
   let P = PROFILES.lemon;    // the profile of the cell whose places are being made right now (set by rawFeatures / wreckCands, restored after)
   const cells = new Map();
@@ -170,7 +173,7 @@ export function createBiomes(seed, base) {
     const saved = P; P = RG.cell(ix, iz);
     try {
       const ti = TYPE_IDS.indexOf('wreck'), p = Math.min(0.9, RATES.wreck[P.id] * CELL_KM2 * RARITY.wreck);
-      const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
+      const rng = mulberry32(hash2(wrapCell(ix) * 131 + ti, wrapCell(iz) * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
       if (rng() < p) { const f = oriented(rng, ix, iz, 'wreck'); if (f) l.push(f.x, f.z, f.R); }
     } finally { P = saved; }
     if (wreckCache.size > 2000) wreckCache.clear();
@@ -250,7 +253,7 @@ export function createBiomes(seed, base) {
     return line;
   }
 
-  const RK = createRockPlaces({ site, depthAt, avgDepth, P: () => P, base, N, sstep, clamp, mixTint: (...a) => mixTint(...a) });
+  const RK = createRockPlaces({ site, depthAt, avgDepth, P: () => P, base, N, N0, sstep, clamp, mixTint: (...a) => mixTint(...a) });
 
   // ---------------------------------------------------------------- feature makers
   const MAKE = {
@@ -316,8 +319,8 @@ export function createBiomes(seed, base) {
       // A run canyon is laid out on its own sites (own rng, shallow enough for the whole canyon to stay diveable): up to CT_TRIES are tried; when
       // none works out the cell keeps the ordinary canyon it would have had, drawn from the shared rng exactly as before run canyons existed
       // (the run attempts only ever use their own rng, so ordinary canyons stay bit-identical).
-      const run = runOnly || mulberry32(hash2(ix * 13 + 3, iz * 29 + 11, seed ^ 0xca17)) () < 0.25 * RUN_K;
-      const runRng = run ? mulberry32(hash2(ix * 13 + 5, iz * 29 + 7, seed ^ 0xca18)) : null;
+      const run = runOnly || mulberry32(hash2(wrapCell(ix) * 13 + 3, wrapCell(iz) * 29 + 11, seed ^ 0xca17)) () < 0.25 * RUN_K;
+      const runRng = run ? mulberry32(hash2(wrapCell(ix) * 13 + 5, wrapCell(iz) * 29 + 7, seed ^ 0xca18)) : null;
       const runScore = (x, z) => { const d = depthAt(x, z); return d < ctSiteMin() || d > P.reach + CT_FLOOR - ctMinDepth() ? -1 : 0.3 + base.rock(x, z) + (d < P.reach ? 0.3 : 0); };
       const sites = runOnly ? CT_RUN_SITES : 8, tries = runOnly ? CT_RUN_TRIES : CT_TRIES;
       let rs = run ? site(runRng, ix, iz, runScore, sites) : null;
@@ -414,7 +417,7 @@ export function createBiomes(seed, base) {
       Object.assign(f, { length, beam, odd: Math.floor(rng() * 1000), heel: (rng() < 0.5 ? -1 : 1) * (0.12 + rng() * 0.3), pitch: (rng() - 0.5) * 0.25, r: length * 0.5 });
       f.ox = f.x; f.oz = f.z; f.R = length * 0.5 + 10 + f.fall;
       f.y0 -= 0.2;
-      const rr = mulberry32(hash2(ix * 17 + 5, iz * 31 + 9, seed ^ 0x5eed77)), roll = [rr(), rr()], rare = pickRare(roll, Math.min(surf, lim), P.reach, P.id);
+      const rr = mulberry32(hash2(wrapCell(ix) * 17 + 5, wrapCell(iz) * 31 + 9, seed ^ 0x5eed77)), roll = [rr(), rr()], rare = pickRare(roll, Math.min(surf, lim), P.reach, P.id);
       if (rare) applyRare(f, rare, rr);   // one of the 20 real-wreck-inspired rare wrecks (src/wrecks)
     }
     return f;
@@ -439,12 +442,14 @@ export function createBiomes(seed, base) {
     try {
       for (let ti = 0; ti < TYPE_IDS.length; ti++) {
         const type = TYPE_IDS[ti], p = Math.min(0.9, RATES[type][P.id] * CELL_KM2 * RARITY[type]), pe = type === 'canyon' ? (P.runExtra || 0) * RUN_K : 0;
-        const rng = mulberry32(hash2(ix * 131 + ti, iz * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
+        const rng = mulberry32(hash2(wrapCell(ix) * 131 + ti, wrapCell(iz) * 7 + ti * 3, seed * 31 + P.id * 977 + 5));
         const v = rng();
         if (v >= p + pe) continue;
         const f = MAKE[type](rng, ix, iz, v >= p);   // v in [p, p + pe): a run-only candidate (no ordinary canyon is made there)
         if (!f) continue;
-        f.type = type; f.id = hash2(ix + ti * 1000, iz, seed ^ (P.id * 7919 + ti)); f.seed = hash2(ix, iz + ti * 77, seed + P.id);
+        const wx = wrapCell(ix), wz = wrapCell(iz);
+        f.type = type; f.id = hash2(wx + ti * 1000, wz, seed ^ (P.id * 7919 + ti)); f.seed = hash2(wx, wz + ti * 77, seed + P.id);
+        f.sx = (ix - wx) * CELL; f.sz = (iz - wz) * CELL;   // frame offset of this copy of the place (0 inside the old world)
         if (!isLine[type]) { let clash = false; for (const g of list) if (!isLine[g.type] && Math.hypot(g.x - f.x, g.z - f.z) < (g.r + f.r) * 0.9 + 8) { clash = true; break; } if (clash) continue; }
         list.push(f);
       }
@@ -566,7 +571,7 @@ export function createBiomes(seed, base) {
     const dead = lift === 0 && rng() < 0.25;   // a dead trail: the same spot, but only a lone altar at its end
     const pts = trailWalk(rng, s[0], s[1], dead ? 22 : rim, L);
     if (!pts) return null;
-    const tid = hash2(ix + 5000, iz, seed ^ 0x7a11), feats = [];
+    const wx = wrapCell(ix), wz = wrapCell(iz), tid = hash2(wx + 5000, wz, seed ^ 0x7a11), feats = [];
     // the terminus; a city deeper than the sub reaches stands on a terrace raised to just within reach (lift)
     const ea = Math.atan2(pts[1] - s[1], pts[0] - s[0]), y0 = mh + lift;
     if (dead) feats.push({ type: 'ruin', kind: 'altar', x: s[0], z: s[1], r: 7, R: 22, yaw: rng() * 6.283, v: Math.floor(rng() * 3), s: 1, y0, end: true });
@@ -589,14 +594,14 @@ export function createBiomes(seed, base) {
       const rad = { column: 4, toppled: 5, statue: 4.5, arch: 7, steps: 5, mosaic: 3.5 }[kind];
       feats.push({ type: 'ruin', kind, x, z, r: rad, R: rad + 10, yaw: rng() * 6.283, v: Math.floor(rng() * 3), s: 0.9 + rng() * 0.25, pair: rng() < 0.3, i: k, n, y0: 0 });
     }
-    for (let i = 0; i < feats.length; i++) { const f = feats[i]; f.id = hash2(ix + i * 1000 + 77, iz, seed ^ 0x7a12); f.seed = hash2(ix, iz + i * 77, seed + 91); f.trail = tid; f.dead = dead; }
+    for (let i = 0; i < feats.length; i++) { const f = feats[i]; f.id = hash2(wx + i * 1000 + 77, wz, seed ^ 0x7a12); f.seed = hash2(wx, wz + i * 77, seed + 91); f.trail = tid; f.dead = dead; f.sx = (ix - wx) * CELL; f.sz = (iz - wz) * CELL; }
     return { id: tid, ix, iz, dead, feats };
   }
   function trailAt(ix, iz) {
     const key = ckey(ix, iz);
     let t = trails.get(key);
     if (t !== undefined) return t;
-    const rng = mulberry32(hash2(ix * 131 + 71, iz * 7 + 19, seed * 31 + 0x7a11));
+    const rng = mulberry32(hash2(wrapCell(ix) * 131 + 71, wrapCell(iz) * 7 + 19, seed * 31 + 0x7a11));
     if (rng() >= Math.min(0.9, RUIN_RATE * CELL_KM2 * ruinK)) return null;
     const saved = P; P = RG.cell(ix, iz);
     try { t = makeTrail(rng, ix, iz); } finally { P = saved; }
@@ -622,7 +627,7 @@ export function createBiomes(seed, base) {
    */
   function meadowGivesWay(f, ix, iz) {
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) for (const g of rawFeatures(ix + dx, iz + dz)) {
-      if (g === f) continue;
+      if (g === f || (g.id === f.id && g.type === f.type)) continue;   // (by id as well: rawCells can be cleared while the lists are being compared, and the same place is then a new object)
       if (g.type === 'meadow') { if (g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < (f.r + g.r) + 16) return true; continue; }
       if (isLine[g.type]) {
         const reach = (g.hw ? g.hw * 3 + 12 : g.lat || 24) + f.R;
@@ -632,7 +637,7 @@ export function createBiomes(seed, base) {
     return false;
   }
   // Islands (biomes-islands.js): own rng streams per cell, outside RATES. They remove the ordinary places inside their footprint and are appended to the cell's list after everything else.
-  const IS = createIslandPlaces({ CELL, seed, RG, N, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp, mixTint: (...a) => mixTint(...a) });
+  const IS = createIslandPlaces({ CELL, seed, RG, N, N0, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp, mixTint: (...a) => mixTint(...a) });
   function cellFeatures(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
@@ -650,7 +655,7 @@ export function createBiomes(seed, base) {
         let drop = false;
         for (const g of runs) {
           if (f.run) {   // two run canyons never overlap: the one with the larger id gives way
-            if (g === f || g.id > f.id) continue;
+            if (g.id >= f.id) continue;   // (by id, not identity: the raw lists are rebuilt when the cache is cleared mid-way, so the same canyon would otherwise conflict with itself and vanish)
             const reach = (f.hw + g.hw) * 3;
             if (Math.hypot(f.x - g.x, f.z - g.z) < g.r + f.r + reach && lineLineDist(g.line.pts, f.line.pts) < reach) { drop = true; break; }
             continue;
@@ -729,7 +734,7 @@ export function createBiomes(seed, base) {
   function reefW(f, x, z) {
     const dx = x - f.x, dz = z - f.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d >= f.R) { RW = 0; return 0; }
-    const th = Math.atan2(dz, dx), rho = f.r * (1 + 0.24 * N.n2(Math.cos(th) * 1.3 + f.o, Math.sin(th) * 1.3 - f.o));
+    const th = Math.atan2(dz, dx), rho = f.r * (1 + 0.24 * N0.n2(Math.cos(th) * 1.3 + f.o, Math.sin(th) * 1.3 - f.o));
     RU = d / rho; RW = 1 - sstep(0.8, 1.16, RU);
     RLAG = f.lagoon ? 1 - sstep(0.22, 0.42, RU) : 0;
     return RW;
@@ -738,7 +743,7 @@ export function createBiomes(seed, base) {
   /** metres from the meadow's ragged rim at (x, z): negative inside, positive outside. Writes MR. */
   function meadowEdge(f, x, z) {
     const dx = x - f.x, dz = z - f.z, th = Math.atan2(dz, dx);
-    MR = f.r * (1 + 0.22 * N.n2(Math.cos(th) * 1.3 + f.o, Math.sin(th) * 1.3 - f.o));
+    MR = f.r * (1 + 0.22 * N0.n2(Math.cos(th) * 1.3 + f.o, Math.sin(th) * 1.3 - f.o));
     return Math.sqrt(dx * dx + dz * dz) - MR;
   }
   /** soft outline of a meadow's lawn: 1 inside, falling to 0 across the rim */
@@ -750,7 +755,7 @@ export function createBiomes(seed, base) {
   /** blade density 0..1 of one meadow: the outline times sand clearings (never fully bare: 0.4 at the thinnest) */
   function meadowDensity(f, x, z) {
     const w = meadowShape(f, x, z);
-    return w <= 0 ? 0 : w * (0.4 + 0.6 * sstep(-0.6, 0.05, N.n3(x * 0.07 + f.o, z * 0.07 - f.o)));
+    return w <= 0 ? 0 : w * (0.4 + 0.6 * sstep(-0.6, 0.05, N.n3((x - f.sx) * 0.07 + f.o, (z - f.sz) * 0.07 - f.o)));
   }
   function volcanoD(f, x, z) { // elliptical radial distance
     const dx = x - f.x, dz = z - f.z, c = Math.cos(f.ea), s = Math.sin(f.ea), a = dx * c + dz * s, b = -dx * s + dz * c;
@@ -787,7 +792,7 @@ export function createBiomes(seed, base) {
   }
   /** 0..1 how much the terrace holds the ground at (x, z) (d = distance from the centre) */
   function cityW(f, d, x, z) {
-    const rim = f.r * 0.8 + N.n2(x * 0.02 + (f.lay % 90), z * 0.02) * 0.1 * f.r;
+    const rim = f.r * 0.8 + N.n2((x - f.sx) * 0.02 + (f.lay % 90), (z - f.sz) * 0.02) * 0.1 * f.r;
     return 1 - sstep(rim, rim + f.S, d);
   }
   const cityK = (f, x, z) => { const d = Math.hypot(x - f.x, z - f.z); return d >= f.R ? 0 : cityW(f, d, x, z); };
@@ -799,22 +804,22 @@ export function createBiomes(seed, base) {
         const w = RW, u = RU;
         let rel;
         if (f.maze) {
-          const m = 1 - Math.abs(N.n3(x * 0.035 + f.o, z * 0.035 - f.o));
-          rel = f.amp * (0.1 + 0.9 * sstep(0.6, 0.8, m)) + 2.2 * N.n1(x * 0.12, z * 0.12) * sstep(0.6, 0.8, m);
+          const m = 1 - Math.abs(N.n3((x - f.sx) * 0.035 + f.o, (z - f.sz) * 0.035 - f.o));
+          rel = f.amp * (0.1 + 0.9 * sstep(0.6, 0.8, m)) + 2.2 * N.n1((x - f.sx) * 0.12, (z - f.sz) * 0.12) * sstep(0.6, 0.8, m);
         } else {
-          const th = Math.atan2(z - f.z, x - f.x), rg = 1 - Math.abs(N.n3(x * 0.05 + f.o, z * 0.05));
-          const sg = 0.5 + 0.5 * Math.cos(th * f.k + 2.5 * N.n2(x * 0.02, z * 0.02)), edge = sstep(0.45, 0.9, u);
+          const th = Math.atan2(z - f.z, x - f.x), rg = 1 - Math.abs(N.n3((x - f.sx) * 0.05 + f.o, (z - f.sz) * 0.05));
+          const sg = 0.5 + 0.5 * Math.cos(th * f.k + 2.5 * N.n2((x - f.sx) * 0.02, (z - f.sz) * 0.02)), edge = sstep(0.45, 0.9, u);
           rel = f.amp * (0.3 + 0.7 * sstep(0.25, 0.9, rg)) * (1 - edge * (0.8 - 0.8 * sg));
-          rel += 5 * sstep(0.72, 0.95, N.n4(x * 0.017 + f.o, z * 0.017)) * (1 - sstep(0.6, 0.9, u));
+          rel += 5 * sstep(0.72, 0.95, N.n4((x - f.sx) * 0.017 + f.o, (z - f.sz) * 0.017)) * (1 - sstep(0.6, 0.9, u));
         }
-        let ht = f.plat + rel + N.n1(x * 0.3, z * 0.3) * 0.45 * (1 - RLAG);
-        if (RLAG > 0) ht += (-18.5 + N.n2(x * 0.1, z * 0.1) * 0.3 - ht) * RLAG;
+        let ht = f.plat + rel + N.n1((x - f.sx) * 0.3, (z - f.sz) * 0.3) * 0.45 * (1 - RLAG);
+        if (RLAG > 0) ht += (-18.5 + N.n2((x - f.sx) * 0.1, (z - f.sz) * 0.1) * 0.3 - ht) * RLAG;
         return h + (ht - h) * w;
       }
       case 'vent': {
         const d = Math.hypot(x - f.x, z - f.z);
         if (d >= f.R) return h;
-        return h + f.mound * (1 - sstep(0, f.r * 1.15, d)) + N.n1(x * 0.15 + f.o, z * 0.15) * 0.5 * (1 - sstep(0, f.r, d));
+        return h + f.mound * (1 - sstep(0, f.r * 1.15, d)) + N.n1((x - f.sx) * 0.15 + f.o, (z - f.sz) * 0.15) * 0.5 * (1 - sstep(0, f.r, d));
       }
       case 'magma': {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
@@ -831,7 +836,7 @@ export function createBiomes(seed, base) {
           return yF + (yR + 0.6 - yF) * k * k;
         }
         const t = clamp((d - f.rimR) / (f.r - f.rimR), 0, 1);
-        const th = Math.atan2(z - f.z, x - f.x), gul = 1 + 0.1 * N.n3(th * 3.1 + f.o, d * 0.04) + 0.06 * N.n2(x * 0.09, z * 0.09);
+        const th = Math.atan2(z - f.z, x - f.x), gul = 1 + 0.1 * N0.n3(th * 3.1 + f.o, d * 0.04) + 0.06 * N.n2((x - f.sx) * 0.09, (z - f.sz) * 0.09);
         const g = 1 - Math.pow(1 - t, 2.1 * gul);
         return yR + (h - yR) * g + 0.7 * Math.exp(-(((d - f.rimR) / 2.4) ** 2));
       }
@@ -842,43 +847,43 @@ export function createBiomes(seed, base) {
       case 'canyon': {
         if (f.run || Math.hypot(x - f.x, z - f.z) >= f.R) return h;   // run canyons are carved last (runCarve)
         lineDist(f.line, x, z);
-        const d = LD + N.n2(x * 0.09 + f.o, z * 0.09) * 2.2, tp = taper(LT, 0.1);
+        const d = LD + N.n2((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) * 2.2, tp = taper(LT, 0.1);
         return h - f.depth * tp * (1 - sstep(f.hw * 0.5, f.hw * 2.0, d));
       }
       case 'trench': {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
         lineDist(f.line, x, z);
-        return h - f.depth * taper(LT, 0.16) * (1 - sstep(f.hw * 0.35, f.hw, LD + N.n2(x * 0.02, z * 0.02) * 6));
+        return h - f.depth * taper(LT, 0.16) * (1 - sstep(f.hw * 0.35, f.hw, LD + N.n2((x - f.sx) * 0.02, (z - f.sz) * 0.02) * 6));
       }
       case 'dropoff': {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
         lineDist(f.line, x, z);
         const side = LS * LD, lat = 1 - sstep(f.lat * 0.6, f.lat, Math.abs(side));
         // raised shelf on the +side, a sheer wall of 2*wd across the line
-        return h + f.depth * taper(LT, 0.14) * lat * sstep(-f.wd, f.wd, side + N.n2(x * 0.03, z * 0.03) * 6);
+        return h + f.depth * taper(LT, 0.14) * lat * sstep(-f.wd, f.wd, side + N.n2((x - f.sx) * 0.03, (z - f.sz) * 0.03) * 6);
       }
       case 'seamount': {
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
         lineDist(f.line, x, z);
-        const k = 1 - sstep(f.hw * 0.12, f.hw, LD + N.n2(x * 0.03 + f.o, z * 0.03) * 5);
-        return h + f.rise * taper(LT, 0.22) * k * (0.85 + 0.15 * N.n1(x * 0.05, z * 0.05));
+        const k = 1 - sstep(f.hw * 0.12, f.hw, LD + N.n2((x - f.sx) * 0.03 + f.o, (z - f.sz) * 0.03) * 5);
+        return h + f.rise * taper(LT, 0.22) * k * (0.85 + 0.15 * N.n1((x - f.sx) * 0.05, (z - f.sz) * 0.05));
       }
       case 'garden': {
         const d = Math.hypot(x - f.x, z - f.z);
-        return d >= f.R ? h : h + 1.2 * (1 - sstep(0, f.r * 1.1, d)) * (0.5 + N.n1(x * 0.05, z * 0.05));
+        return d >= f.R ? h : h + 1.2 * (1 - sstep(0, f.r * 1.1, d)) * (0.5 + N.n1((x - f.sx) * 0.05, (z - f.sz) * 0.05));
       }
       case 'meadow': {   // the shoal: sand at depth dm with a few metres of gentle undulation, eased into the ordinary seabed over the skirt S beyond the ragged rim
         if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
         const w = 1 - sstep(0, f.S, meadowEdge(f, x, z));
         if (w <= 0) return h;
-        const ht = -f.dm + 1.3 * N.n2(x * 0.03 + f.o, z * 0.03 - f.o) + 0.45 * N.n1(x * 0.09 + f.o, z * 0.09) + 0.12 * N.n3(x * 0.25 + f.o, z * 0.25 - f.o);   // swell, dune and ripple
+        const ht = -f.dm + 1.3 * N.n2((x - f.sx) * 0.03 + f.o, (z - f.sz) * 0.03 - f.o) + 0.45 * N.n1((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) + 0.12 * N.n3((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25 - f.o);   // swell, dune and ripple
         return h + (ht - h) * w;
       }
       case 'ruincity': {
         const d = Math.hypot(x - f.x, z - f.z);
         if (d >= f.R) return h;
         const w = cityW(f, d, x, z);
-        return w > 0 ? h + (cityTarget(f, x, z) + 0.12 * N.n1(x * 0.09, z * 0.09) - h) * w : h;
+        return w > 0 ? h + (cityTarget(f, x, z) + 0.12 * N.n1((x - f.sx) * 0.09, (z - f.sz) * 0.09) - h) * w : h;
       }
     }
     return RK.types.has(f.type) ? RK.shapeH(f, x, z, h) : h;
@@ -895,7 +900,7 @@ export function createBiomes(seed, base) {
     if (Math.hypot(x - f.x, z - f.z) >= f.R) return h;
     const L = f.line;
     lineDist(L, x, z);
-    const k = taper(LT, 0.1) * (1 - sstep(f.hw * 0.5, f.hw * 2.0, LD + N.n2(x * 0.09 + f.o, z * 0.09) * 2.2));
+    const k = taper(LT, 0.1) * (1 - sstep(f.hw * 0.5, f.hw * 2.0, LD + N.n2((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) * 2.2));
     if (k <= 0) return h;
     const s = LT * L.total, cum = L.cum, n = L.len.length;
     let i = 0;
@@ -943,13 +948,13 @@ export function createBiomes(seed, base) {
       case 'bigreef': {
         if (reefW(f, x, z) <= 0) return;
         const lag = RLAG; mixTint(o, lag * 0.75, 0.9, 0.86, 0.68);
-        const m = N.n1(x * 0.09 + f.o, z * 0.09) + 0.5 * N.n2(x * 0.42 + f.o, z * 0.42), m2 = 0.8 + 0.4 * N.n3(x * 0.8, z * 0.8), k = RW * 0.6 * (1 - lag * 0.9);   // coral-covered rock: saturated blotches of pink, orange, olive and teal
+        const m = N.n1((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) + 0.5 * N.n2((x - f.sx) * 0.42 + f.o, (z - f.sz) * 0.42), m2 = 0.8 + 0.4 * N.n3((x - f.sx) * 0.8, (z - f.sz) * 0.8), k = RW * 0.6 * (1 - lag * 0.9);   // coral-covered rock: saturated blotches of pink, orange, olive and teal
         if (m > 0.55) mixTint(o, k, 0.8 * m2, 0.26 * m2, 0.4 * m2); else if (m > 0.15) mixTint(o, k, 0.85 * m2, 0.5 * m2, 0.12 * m2); else if (m > -0.3) mixTint(o, k, 0.5 * m2, 0.5 * m2, 0.16 * m2); else mixTint(o, k, 0.14 * m2, 0.5 * m2, 0.42 * m2);
         break;
       }
       case 'vent': {
         const d = Math.hypot(x - f.x, z - f.z); if (d >= f.R) return;
-        const k = Math.min(1, 1.35 * (1 - sstep(f.r * 0.3, f.r * 1.25, d))), n = N.n1(x * 0.11 + f.o, z * 0.11) + 0.4 * N.n2(x * 0.4, z * 0.4), m = 0.85 + 0.3 * N.n3(x * 0.9, z * 0.9);
+        const k = Math.min(1, 1.35 * (1 - sstep(f.r * 0.3, f.r * 1.25, d))), n = N.n1((x - f.sx) * 0.11 + f.o, (z - f.sz) * 0.11) + 0.4 * N.n2((x - f.sx) * 0.4, (z - f.sz) * 0.4), m = 0.85 + 0.3 * N.n3((x - f.sx) * 0.9, (z - f.sz) * 0.9);
         if (n > 0.45) mixTint(o, k * 0.95, 0.85 * m, 0.82 * m, 0.7 * m); else if (n > 0.05) mixTint(o, k * 0.9, 0.62 * m, 0.27 * m, 0.08 * m); else if (n > -0.35) mixTint(o, k * 0.9, 0.55 * m, 0.45 * m, 0.1 * m); else mixTint(o, k * 0.9, 0.12 * m, 0.1 * m, 0.09 * m);
         break;
       }
@@ -962,7 +967,7 @@ export function createBiomes(seed, base) {
       }
       case 'volcano': {
         const d = volcanoD(f, x, z); if (d >= f.r) return;
-        const ash = 0.5 + 0.5 * N.n2(x * 0.05 + f.o, z * 0.05), v = 0.14 + ash * 0.12;
+        const ash = 0.5 + 0.5 * N.n2((x - f.sx) * 0.05 + f.o, (z - f.sz) * 0.05), v = 0.14 + ash * 0.12;
         mixTint(o, (1 - sstep(f.r * 0.8, f.r, d)) * 0.93, v, v * 0.96, v * 1.02);
         o.glow = Math.max(o.glow, 0.85 * Math.exp(-Math.max(0, d - f.craterR * 0.7) / 4) * (1 - 0.6 * sstep(0, 10, d - f.rimR)));
         let rd = 1e9; for (const L of f.rivers) { lineDist(L, x, z); if (LD < rd) rd = LD; }
@@ -984,8 +989,8 @@ export function createBiomes(seed, base) {
         const c = Math.cos(f.yaw), s = Math.sin(f.yaw), dx = x - f.x, dz = z - f.z, u = dx * c + dz * s, v = -dx * s + dz * c, B = f.B, hw = f.gw * 0.5;
         const fu = u / B - Math.floor(u / B), fv = v / B - Math.floor(v / B), su = Math.abs(fu - 0.5) * B, sv = Math.abs(fv - 0.5) * B;
         const street = (Math.abs(u) < f.fu && Math.abs(v) < f.fv) ? 1 : 1 - sstep(hw - 0.4, hw + 0.4, Math.min(su, sv));
-        const n = N.n1(x * 0.17 + f.lay, z * 0.17), cover = 0.5 + 0.5 * sstep(-0.35, 0.35, n);   // sand drifts over the paving
-        const m = 0.9 + 0.2 * N.n3(x * 0.7, z * 0.7);
+        const n = N.n1((x - f.sx) * 0.17 + f.lay, (z - f.sz) * 0.17), cover = 0.5 + 0.5 * sstep(-0.35, 0.35, n);   // sand drifts over the paving
+        const m = 0.9 + 0.2 * N.n3((x - f.sx) * 0.7, (z - f.sz) * 0.7);
         if (street > 0.05) mixTint(o, w * 0.62 * street * cover, 0.6 * m, 0.62 * m, 0.57 * m);
         mixTint(o, w * 0.32 * (1 - street), 0.62 * m, 0.6 * m, 0.46 * m);
         break;
@@ -1043,7 +1048,7 @@ export function createBiomes(seed, base) {
   }
 
   const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; IS.reset(); };
-  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
+  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands' || id === 'world.wrap') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
   return {
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
     resetCells,

@@ -49,7 +49,7 @@ function stacks(f, c, rng, L) {
     if (!inChunk(c, x, z)) continue;
     const y = c.ground(x, z), h = Math.min(h0, -4.5 - y);
     if (h < 5) continue;
-    const sy = h / STACK_H, sx = rad / STACK_R, shade = 0.9 + 0.2 * nz(x * 0.2, z * 0.2);
+    const sy = h / STACK_H, sx = rad / STACK_R, shade = 0.9 + 0.2 * nz((x - c.sx) * 0.2, (z - c.sz) * 0.2);
     out.place(T.stacks[vk], x, y, z, yaw, sx, sy, sx, UPN, 0, null, 1, shade);
     const nS = Math.max(4, Math.ceil(h / (rad * 1.0)));
     for (let k = 0; k < nS; k++) {
@@ -64,7 +64,7 @@ function stacks(f, c, rng, L) {
 export function isletStack(c, x, z, top, rad, vk, yaw) {
   const T = RT(), { out, colliders } = c, y = c.ground(x, z), h = top - y;
   if (h < 4) return;
-  const sy = h / STACK_H, sx = rad / STACK_R, shade = 0.9 + 0.2 * nz(x * 0.2, z * 0.2);
+  const sy = h / STACK_H, sx = rad / STACK_R, shade = 0.9 + 0.2 * nz((x - c.sx) * 0.2, (z - c.sz) * 0.2);
   out.place(T.stacks[vk], x, y, z, yaw, sx, sy, sx, UPN, 0, null, 1, shade);
   const nS = Math.max(4, Math.ceil(h / rad));
   for (let k = 0; k < nS; k++) {
@@ -158,7 +158,7 @@ function mushroom(f, c, rng, L) {
   for (let i = 0; i < f.sp.length; i += 6) {
     const x = f.sp[i], z = f.sp[i + 1], sc = f.sp[i + 2], vk = f.sp[i + 3], yaw = f.sp[i + 4];
     if (!inChunk(c, x, z)) continue;
-    const y = c.ground(x, z), M = MUSH[vk], shade = 0.9 + 0.2 * nz(x * 0.2, z * 0.2);
+    const y = c.ground(x, z), M = MUSH[vk], shade = 0.9 + 0.2 * nz((x - c.sx) * 0.2, (z - c.sz) * 0.2);
     if (y + sc * (M.H - 0.7) > -4) continue;
     out.place(T.mushrooms[vk], x, y, z, yaw, sc, sc, sc, UPN, 0, null, 1, shade);
     for (const t of [0.1, 0.24, 0.38, 0.52]) colliders.push(x, y + sc * (-0.7 + t * (M.H + 0.7)), z, Math.max(0.8, mushRadius(vk, t) * sc * 0.92), 1);

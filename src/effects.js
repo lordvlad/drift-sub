@@ -66,15 +66,16 @@ export class Bubbles {
     const back = _b.set(-sub.fwd.x, -sub.fwd.y, -sub.fwd.z).multiplyScalar(Math.sign(sub.omega) || 1);
     while (this.carry >= 1) { this.carry -= 1; this.emit(origin, sub.vel, back, Math.min(1, w / 30)); }
     const drag = Math.exp(-dt * 1.4);
+    const fx = sub.flow ? sub.flow.x : 0, fz = sub.flow ? sub.flow.z : 0;
     for (let i = 0; i < this.n; i++) {
       this.age[i] += dt;
       const a = this.age[i] / this.life[i], j = i * 3;
       if (a >= 1) { this.alpha[i] = 0; this.size[i] = 0; continue; }
       this.v[j] *= drag; this.v[j + 2] *= drag;
       this.v[j + 1] = this.v[j + 1] * drag + (0.9 + this.base[i] * 4) * (1 - drag);
-      this.p[j] += (this.v[j] + Math.sin(t * 3 + this.ph[i]) * 0.12) * dt;
+      this.p[j] += (this.v[j] + Math.sin(t * 3 + this.ph[i]) * 0.12 + fx) * dt;   // fx / fz: the water's own velocity at the hull (ocean currents): bubbles are carried
       this.p[j + 1] += this.v[j + 1] * dt;
-      this.p[j + 2] += (this.v[j + 2] + Math.cos(t * 2.6 + this.ph[i]) * 0.12) * dt;
+      this.p[j + 2] += (this.v[j + 2] + Math.cos(t * 2.6 + this.ph[i]) * 0.12 + fz) * dt;
       if (this.p[j + 1] > -4.5) {   // a bubble that reaches the waterline pops there (waves reach about +-3.5 m, so deeper ones need no test)
         const wl = sea.waterline(this.p[j], this.p[j + 2]);
         if (this.p[j + 1] >= wl) { this.age[i] = this.life[i]; this.alpha[i] = 0; this.size[i] = 0; if (this.onPop) this.onPop(this.p[j], wl, this.p[j + 2], this.base[i]); continue; }
@@ -94,11 +95,11 @@ export class Snow {
     for (let i = 0; i < count; i++) { pos[i * 3] = Math.random() * box; pos[i * 3 + 1] = Math.random() * box; pos[i * 3 + 2] = Math.random() * box; sz[i] = 0.5 + Math.random(); }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
-    this.u = { uCam: { value: new THREE.Vector3() }, uTime: shared.uTime, uBox: { value: box }, uScale: { value: 800 }, uBright: { value: 1 }, uMed: { value: 1 } };   // uMed: camera medium (1 underwater, 0 in the air; features/splash.js)
+    this.u = { uCam: { value: new THREE.Vector3() }, uTime: shared.uTime, uBox: { value: box }, uScale: { value: 800 }, uBright: { value: 1 }, uMed: { value: 1 }, uDrift: { value: new THREE.Vector3() } };   // uMed: camera medium (1 underwater, 0 in the air; features/splash.js); uDrift: how far the water has carried the particles (ocean currents, folded into one box)
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.u, transparent: true, depthWrite: false,
-      vertexShader: `attribute float aSize; uniform vec3 uCam; uniform float uTime, uBox, uScale, uMed; varying float vA;
-        void main(){ vec3 p=position+vec3(sin(uTime*.1+position.y),-uTime*.06,cos(uTime*.08+position.x))*1.0;
+      vertexShader: `attribute float aSize; uniform vec3 uCam; uniform vec3 uDrift; uniform float uTime, uBox, uScale, uMed; varying float vA;
+        void main(){ vec3 p=position+uDrift+vec3(sin(uTime*.1+position.y),-uTime*.06,cos(uTime*.08+position.x))*1.0;
           vec3 q=mod(p-uCam+uBox*.5,uBox)-uBox*.5; vec3 w=q+uCam; vec4 mv=viewMatrix*vec4(w,1.);
           gl_Position=projectionMatrix*mv; float d=length(q); vA=(1.-smoothstep(uBox*.25,uBox*.5,d))*smoothstep(.5,3.,d)*smoothstep(.3,-.7,w.y)*uMed;   // nothing above the water
           gl_PointSize=clamp(0.045*aSize*uScale/max(-mv.z,.1),1.,6.); }`,
@@ -108,6 +109,11 @@ export class Snow {
         }`,
     });
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; scene.add(this.points);
+  }
+  /** the water carries the snow: (fx, fz) is its velocity (m/s) at the camera; the offset is kept folded into one box so the shader's mod() stays exact */
+  advect(dt, fx, fz) {
+    const d = this.u.uDrift.value, b = this.u.uBox.value;
+    d.x = (d.x + fx * dt) % b; d.z = (d.z + fz * dt) % b;
   }
 }
 

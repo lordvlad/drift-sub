@@ -12,6 +12,8 @@ import { registerModel } from '../models/registry.js';
 import { FlyingSchool } from './flyingfish.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { wrap } from '../world-size.js';
+import { drift } from '../drift.js';
 
 /**
  * Open-ocean animals (barracuda's places) and cave / arch / wreck / reef-labyrinth animals (manta's places).
@@ -76,6 +78,8 @@ export const PELAGIC = [
 ];
 // the vertex colours are authored for the model preview; the sea is darker, so each species gets a small brightness gain
 const GAIN = { yellowfin: 1.2, mahi: 1.3, gbarracuda: 1.35, hammerhead: 1.2, bannerfish: 1.1, sailfish: 1.2, moray: 1.3, goliath: 1.4, hawksbill: 1.2, moonfish: 1.7, flyingfish: 1.1 };
+/** share of the local water flow (drift.js) that carries each species: open-water schools 0.6, reef-bound schools 0.15, hammerheads / sailfish / moonfish / hawksbill 0.25; the rest (grouper, moray, octopus: bound to a den or home; flying fish: in the air) 0 */
+const DRIFT = { yellowfin: 0.6, mahi: 0.6, gbarracuda: 0.6, hammerhead: 0.25, bannerfish: 0.15, sailfish: 0.25, moonfish: 0.25, hawksbill: 0.25 };
 registerSpecies(PELAGIC.filter((sp) => !sp.late));   // the late ones are registered by birds.js, after every other group (their pages come last)
 registerSheets(PELAGIC_SHEETS);
 
@@ -117,8 +121,14 @@ function placeFor(sp, f, site, r, sub, minD, maxD) {
     const c = f.featuresNear(x, z, SNAP); let k = 0;
     for (let i = 0; i < c.length; i++) if (sp.near.includes(c[i].type) && Math.hypot(c[i].x - x, c[i].z - z) < SNAP) k++;
     if (k) {
-      let pick = Math.floor(r() * k), ft = null;
-      for (let i = 0; i < c.length; i++) if (sp.near.includes(c[i].type) && Math.hypot(c[i].x - x, c[i].z - z) < SNAP && pick-- === 0) { ft = c[i]; break; }
+      // the pick-th matching landmark in canonical order (x, then z of its canonical place): the list is in the scan order of the query's frame, which differs on the two sides of the seam
+      const pick = Math.floor(r() * k); let ft = null;
+      for (let i = 0; i < c.length && !ft; i++) {
+        const a = c[i]; if (!sp.near.includes(a.type) || Math.hypot(a.x - x, a.z - z) >= SNAP) continue;
+        const ax = wrap(a.x), az = wrap(a.z); let rank = 0;
+        for (let j = 0; j < c.length; j++) { const b = c[j]; if (j === i || !sp.near.includes(b.type) || Math.hypot(b.x - x, b.z - z) >= SNAP) continue; const bx = wrap(b.x); if (bx < ax || (bx === ax && (wrap(b.z) < az || (wrap(b.z) === az && j < i)))) rank++; }
+        if (rank === pick) ft = a;
+      }
       const a = r.R(0, TAU), d = Math.sqrt(r()) * Math.min(ft.r * 0.6, 30), sx = ft.x + Math.cos(a) * d, sz = ft.z + Math.sin(a) * d, g = f.heightAt(sx, sz);
       if (-g >= sp.min + 1.5 && !(sp.bottom && -g > sp.max)) {
         const ds = sub ? Math.hypot(sx - sub.pos.x, sz - sub.pos.z) : minD;
@@ -139,6 +149,7 @@ let SID = 0;
 class School {
   constructor(scene, sp, geo, slot) {
     this.sp = sp; this.slot = slot; this.cap = sp.count[1];
+    this.drift = DRIFT[sp.id] ?? 0;
     this.mat = makeCreatureMaterial({ ...sp.mat, bend: !!sp.bend });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, this.cap); this.mesh.frustumCulled = false; this.mesh.count = 0; if (sp.bend) enableBend(this.mesh, this.cap);
     this.mesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.mesh);
@@ -230,6 +241,10 @@ class School {
       this.vc.y += ((wantY - this.c.y) * 0.4 - this.vc.y) * (1 - Math.exp(-dt * 1.5));
       this.c.addScaledVector(this.vc, dt);
     }
+    // --- carried by the water: the centre once, every member by the same step (the formation is kept) ---
+    { const cx0 = this.c.x, cz0 = this.c.z; drift.carry(this.c, this.drift, dt);
+      const ddx = this.c.x - cx0, ddz = this.c.z - cz0;
+      if (ddx !== 0 || ddz !== 0) for (let i = 0; i < this.n; i++) { this.P[i * 3] += ddx; this.P[i * 3 + 2] += ddz; } }
     // --- members ---
     const [sx, sy, sz] = sp.shape, R0 = this.radius * (1 + this.fs * 1.2), ca = Math.cos(this.yaw), sa = Math.sin(this.yaw);
     const mill = sp.mode === 'mill' ? t * 0.12 : 0, cm = Math.cos(mill), sm = Math.sin(mill);
@@ -306,6 +321,7 @@ class School {
 class Animal {
   constructor(scene, sp, geo, slot) {
     this.sp = sp; this.slot = slot; this.mat = makeCreatureMaterial({ ...sp.mat, bend: !!sp.bend }); if (GAIN[sp.id]) this.mat.color.setScalar(GAIN[sp.id]);
+    this.drift = DRIFT[sp.id] ?? 0;
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.fear = 0; this.fs = 0; this.len = 1; this.t = 0; this.active = false;
     this.stag = SID++ % 4; this.rng = null; this.sid = ''; this.def = null; this.mate = null; this.scanT = 0; this.cA = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 }; this.cH = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // stag: probe stagger; rng / sid: the planned site's stream and stable id (set at spawn); mate: the other slot of the species; cA / cH: cached seabed probes (see stale())
@@ -408,6 +424,7 @@ class Sailfish extends Animal {
     this.pitch += (clamp(dy / Math.max(1, spd), -0.45, 0.6) - this.pitch) * (1 - Math.exp(-dt * 1.8));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, this.drift, dt);
     this.pos.y = Math.min(this.pos.y, -Math.max(2, sp.min));
     this.ground(field, L * 0.1 + 0.8);
     this.roll += (-this.yawRate * 1.2 - this.roll) * (1 - Math.exp(-dt * 2));
@@ -490,6 +507,7 @@ class Moonfish extends Animal {
     this.pitch += (clamp((wantY - this.pos.y) * 0.18 / Math.max(0.5, spd), -0.4, 0.5) - this.pitch) * (1 - Math.exp(-dt * 1.4));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, this.drift, dt);
     this.ground(field, L * 0.45 + 0.6);
     this.roll += (-this.yawRate * 0.6 - this.roll) * (1 - Math.exp(-dt * 2));
     this.mat.userData.u.uFreq.value = Math.min(5, 2 + spd * 1.1);
@@ -526,6 +544,7 @@ class Hawksbill extends Animal {
     this.pitch += (clamp((wantY - this.pos.y) * 0.22 / Math.max(0.5, spd), -0.5, 0.6) - this.pitch) * (1 - Math.exp(-dt * 1.4));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, this.drift, dt);
     this.pos.y = Math.min(this.pos.y, -sp.min);
     this.ground(field, L * 0.25 + 0.5);
     this.roll += (-this.yawRate * 1.4 - this.roll) * (1 - Math.exp(-dt * 2));

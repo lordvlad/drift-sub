@@ -1,6 +1,6 @@
 # Drift
 
-Drift is a quiet underwater game. You steer a small submarine through an endless sea that is generated as you go, and you photograph what lives there. Nothing chases you and nothing can end the game.
+Drift is a quiet underwater game. You steer a small submarine through a sea that is generated as you go, and you photograph what lives there. The world is round: sail far enough in one direction and you come home. Nothing chases you and nothing can end the game.
 
 Play in a browser: https://lordvlad.github.io/drift-sub/
 Get the Android app: tap the download icon on the title screen of the web version for the steps (a Google Play test group, or a plain APK).
@@ -40,6 +40,8 @@ Lobsters, mantis shrimp, barnacles and krill live on the seabed and in open wate
 On the islands, seals, sea lions and walruses rest on the rocks and slide into the sea if you come too fast or too close, Sally Lightfoot crabs scuttle over the shore rocks, and green turtles crawl up the sandy beaches at night.
 
 The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm. At the surface the water ripples around your hull, a cruising sub pushes a bow wave and leaves a foamy wake, and waves that wash over the hull throw spray and leave it wet.
+
+Ocean currents flow in deep open water and carry your submarine, small drifters and marine snow along; the map marks the ones you have drifted through.
 
 At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
 

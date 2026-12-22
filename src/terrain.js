@@ -4,6 +4,7 @@ import { buildPlumes } from './plumes.js';
 import { decorLandmarks } from './landmarks.js';
 import { FLORA_SIZE, coralKind, weedKind } from './templates.js';
 import { registerSetting } from './settings.js';
+import { wrapIdx, WORLD_P } from './world-size.js';
 
 /** debug setting 'world.flora': multiplier of the background coral / seaweed patch sizes (x1 = unchanged; features/debug.js rebuilds the chunks) */
 let FLORA_K = 1;
@@ -13,6 +14,7 @@ export const CS = 64;           // chunk size (world units)
 const RES = 40;                  // cells per side
 const STEP = CS / RES;
 export const RADIUS = 2;                // chunks loaded around the sub (5x5)
+const WCH = WORLD_P / CS;      // chunks around the world (1248)
 
 const _q = new THREE.Quaternion(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _sc = new THREE.Vector3(), _n = new THREE.Vector3(), _yq = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -70,9 +72,11 @@ export class Out {
   placeM(tpl, m, tint, shade = 1, swayScale = 1) {
     this._emit(tpl, m.elements, (tint ? tint.r : 1) * shade, (tint ? tint.g : 1) * shade, (tint ? tint.b : 1) * shade, swayScale);
   }
-  geometry() {
-    const g = new THREE.BufferGeometry(), n = this.n;
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos.slice(0, n * 3), 3));
+  /** the geometry in coordinates relative to (ox, oz): the mesh is placed at that origin (its matrix is double precision), so far from the world origin (after many laps) float32 vertex positions stay small and the seabed does not shimmer */
+  geometry(ox = 0, oz = 0) {
+    const g = new THREE.BufferGeometry(), n = this.n, p = this.pos.slice(0, n * 3);
+    if (ox !== 0 || oz !== 0) for (let i = 0; i < n * 3; i += 3) { p[i] -= ox; p[i + 2] -= oz; }
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(this.nor.slice(0, n * 3), 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3));
     g.setAttribute('aSway', new THREE.BufferAttribute(this.sway.slice(0, n), 1));
@@ -84,7 +88,8 @@ export class Out {
 const tint = (hex, j = 0) => new THREE.Color(hex).multiplyScalar(1 + j); // jittered Color; reuse not possible because jitter is random
 
 function buildDecor(cx, cz, field, T, seed, far = false) {
-  const rng = mulberry32(hash2(cx, cz, seed));
+  const wcx = wrapIdx(cx, WCH), wcz = wrapIdx(cz, WCH);   // the world is periodic: a chunk one lap away is made from the same numbers
+  const rng = mulberry32(hash2(wcx, wcz, seed));
   const out = new Out(); out.far = far; const colliders = [], corals = [], weeds = [], emitters = [], heat = [], flora = [];
   /** record a plant for the Encyclopedia: kind index (templates.js FLORA), position, instance scale */
   const addFlora = (k, x, y, z, s) => flora.push(x, y, z, FLORA_SIZE[k] * s, k);
@@ -165,7 +170,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   out.maxY = Infinity;
 
   // --- landmarks: big reefs, vents, lava, volcanoes, caves, arches, wrecks, gardens ---
-  decorLandmarks({ cx, cz, x0, z0, CS, field, T, seed, out, colliders, corals, weeds, flora, addFlora, emitters, heat, ground, nrm, tint, CORAL_TINTS, WEED_TINTS, KELP_TINTS });
+  decorLandmarks({ cx: wcx, cz: wcz, x0, z0, CS, field, T, seed, out, colliders, corals, weeds, flora, addFlora, emitters, heat, ground, nrm, tint, CORAL_TINTS, WEED_TINTS, KELP_TINTS });
 
   if (isles) {
     const keep = (a, k, test) => { const r = []; for (let i = 0; i < a.length; i += k) if (test(a, i)) for (let j = 0; j < k; j++) r.push(a[j + i]); return r; };
@@ -174,7 +179,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     colliders.splice(0, colliders.length, ...keep(colliders, 5, (a, i) => !(a[i + 4] === 0.6 && a[i + 1] > -0.2)));
   }
 
-  const g = out.geometry();
+  const g = out.geometry(x0, z0);
   g.computeBoundingSphere();
   if (g.boundingSphere) g.boundingSphere.radius += 6; // sway + patch spill
   return { geometry: g, colliders, corals: new Float32Array(corals), weeds: new Float32Array(weeds), flora: new Float32Array(flora), emitters, heat: new Float32Array(heat), plumeRng: rng };
@@ -193,7 +198,7 @@ const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
 const lmix = (c, a, t) => { c.r += (a[0] - c.r) * t; c.g += (a[1] - c.g) * t; c.b += (a[2] - c.b) * t; };
 /** colour of the ground of island kind `isl` (1 islet, 2 volcanic island, 3 cay) at height h above the waterline and surface normal y `ny`, blended in over the first 0.6 m above the water */
 function landShade(c, isl, h, ny, x, z, field) {
-  const nn = field.noise(x * 0.11 + 5, z * 0.11), n2 = field.noise(x * 0.5 - 3, z * 0.5 + 8), ls = sst(-0.5, 0.25, h), lc = _lc.copy(c);
+  const nn = field.grain(x, z, 0.11, 5, 0), n2 = field.grain(x, z, 0.5, -3, 8), ls = sst(-0.5, 0.25, h), lc = _lc.copy(c);
   if (isl === 1) {
     lmix(lc, nn > 0 ? L_ROCK : L_ROCK_D, 1); lc.multiplyScalar(0.9 + 0.2 * n2);
     lmix(lc, L_SHINGLE, (1 - sst(0.5, 1.2, h)) * sst(0.8, 0.92, ny) * 0.8);
@@ -223,7 +228,7 @@ export function groundShade(c, field, x, z, h, ny) {
   field.surfaceAt(x, z, _s);
   if (_s.k > 0) { c.r += (_s.r - c.r) * _s.k; c.g += (_s.g - c.g) * _s.k; c.b += (_s.b - c.b) * _s.k; }
   if (_s.isl && h > -0.5) landShade(c, _s.isl, h, ny, x, z, field);
-  const vn = (field.noise(x * 0.35, z * 0.35) * 0.5 + field.noise(x * 1.3, z * 1.3) * 0.5) * 0.07;
+  const vn = (field.grain(x, z, 0.35, 0, 0) * 0.5 + field.grain(x, z, 1.3, 0, 0) * 0.5) * 0.07;
   c.r *= 1 + vn; c.g *= 1 + vn; c.b *= 1 + vn;
   return _s.glow;
 }
@@ -237,7 +242,7 @@ function buildTerrain(cx, cz, field, indexAttr) {
   for (let j = 0; j <= RES; j++) for (let i = 0; i <= RES; i++) {
     const v = j * (RES + 1) + i, hi = (j + 1) * W + (i + 1);
     const x = x0 + i * STEP, z = z0 + j * STEP, h = H[hi];
-    pos[v * 3] = x; pos[v * 3 + 1] = h; pos[v * 3 + 2] = z;
+    pos[v * 3] = i * STEP; pos[v * 3 + 1] = h; pos[v * 3 + 2] = j * STEP;   // local to the chunk origin (the mesh sits at x0, z0)
     const dx = H[hi + 1] - H[hi - 1], dz = H[hi + W] - H[hi - W];
     const l = Math.hypot(dx, 2 * STEP, dz);
     const nx = -dx / l, ny = 2 * STEP / l, nz = -dz / l;
@@ -279,14 +284,14 @@ export class Terrain {
   _refine(ch) {
     const d = buildDecor(ch.cx, ch.cz, this.field, this.T, this.seed, false);
     this.scene.remove(ch.dm); ch.dm.geometry.dispose();
-    ch.dm = new THREE.Mesh(d.geometry, this.decorMat); this.scene.add(ch.dm); ch.far = false;
+    ch.dm = new THREE.Mesh(d.geometry, this.decorMat); ch.dm.position.set(ch.cx * CS, 0, ch.cz * CS); this.scene.add(ch.dm); ch.far = false;
   }
   _build(cx, cz) {
     const t0 = performance.now();
     const tg = buildTerrain(cx, cz, this.field, this.index);
-    const tm = new THREE.Mesh(tg, this.terrainMat); this.scene.add(tm);
+    const tm = new THREE.Mesh(tg, this.terrainMat); tm.position.set(cx * CS, 0, cz * CS); this.scene.add(tm);
     const far = this._far(cx, cz), d = buildDecor(cx, cz, this.field, this.T, this.seed, far);
-    const dm = new THREE.Mesh(d.geometry, this.decorMat); this.scene.add(dm);
+    const dm = new THREE.Mesh(d.geometry, this.decorMat); dm.position.set(cx * CS, 0, cz * CS); this.scene.add(dm);
     const pm = d.emitters.length ? buildPlumes(d.emitters, d.plumeRng) : null;
     if (pm) this.scene.add(pm);
     this.chunks.set(this.key(cx, cz), { cx, cz, far, tm, dm, pm, colliders: d.colliders, corals: d.corals, weeds: d.weeds, flora: d.flora, emitters: d.emitters, heat: d.heat });

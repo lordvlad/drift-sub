@@ -32,6 +32,7 @@ export const DUGONGS = [
     act: { night: 0.6, dawn: 1, morning: 1.1, day: 1.1, evening: 1 } },
 ];
 const SP = DUGONGS[0];
+const DRIFT = 0.1;   // share of the local water flow (drift.js) that carries a grazing dugong (Member.drift, applied in Member.drive)
 const GAIN = 1.6;   // the vertex colours are authored for the model preview; the sea is darker
 registerSpecies(DUGONGS);
 registerSheets(DUGONG_SHEETS);
@@ -76,6 +77,7 @@ class DugongParty {
   constructor(group, scene, geo) {
     this.group = group; this.sp = SP; this.id = SP.id;
     this.members = [new Member(scene, SP, geo), new Member(scene, SP, geo)];
+    for (const m of this.members) m.drift = DRIFT;
     this.n = 0; this.active = false; this.rng = null; this.sid = ''; this.scan = 1.3;
     this.state = 'graze'; this.t = 0; this.st = 0; this.look = 0; this.air = 0; this.wp = null; this.wpT = 0; this.pickT = 0; this.area = { x: 0, z: 0, r: 20 }; this.grass = false; this.leaveJit = 0;
   }

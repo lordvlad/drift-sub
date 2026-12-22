@@ -10,6 +10,7 @@ import './dance.js';
 import './canyon.js';
 import './pinnipeds.js';
 import './dugong.js';
+import './currents.js';   // ocean currents
 import './cuttlefish.js';
 import './whaleshark.js';
 import './sunfish.js';

@@ -43,8 +43,9 @@ describe('allow list', () => {
   test('classification', () => {
     for (const k of ['drift-pearls', 'drift-fleet', 'drift-logbook', 'drift-commissions', 'drift-gallery', 'drift-seed', 'drift-pursuit', 'drift-canyon', 'drift-dance', 'drift-enc-hints']) expect(classifyKey(k, '5')).toBe('kv');
     for (const k of ['drift-bestiary', 'drift-enc-flora', 'drift-enc-wrecks', 'drift-enc-terrain']) expect(classifyKey(k, '5')).toBe('enc');
-    expect(classifyKey('drift-beacons-5', '5')).toBe('kv'); expect(classifyKey('drift-regions-5', '5')).toBe('kv');
+    expect(classifyKey('drift-beacons-5', '5')).toBe('kv'); expect(classifyKey('drift-regions-5', '5')).toBe('kv'); expect(classifyKey('drift-currents-5', '5')).toBe('kv'); expect(classifyKey('drift-currents--12', '-12')).toBe('kv');
     expect(classifyKey('drift-beacons-6', '5')).toBe(null);   // another seed
+    expect(classifyKey('drift-currents-6', '5')).toBe(null);
     expect(classifyKey('drift-beacons-5', null)).toBe(null);
     for (const k of ['drift-lang', 'drift-sound', 'drift-debug', 'drift-debug-seen', 'drift-nav-size', 'drift-nav-rail', 'drift-cam-dist', 'drift-fs-dismissed', 'drift-wikiimg', 'drift-wikide', 'drift-map-layer', 'drift-map-track', 'drift-festive-note', 'drift-sync', 'other']) expect(classifyKey(k, '5')).toBe(null);
     expect(KV_KEYS.has('drift-lang')).toBe(false);
@@ -81,6 +82,7 @@ describe('state ops', () => {
 const seedGame = async (d, { shots = 3 } = {}) => {
   d.ls.setItem('drift-seed', '777'); d.ls.setItem('drift-pearls', '1234'); d.ls.setItem('drift-fleet', JSON.stringify({ active: 'lemon', owned: ['lemon', 'orca'], items: {}, damage: {}, shared: [] }));
   d.ls.setItem('drift-beacons-777', JSON.stringify({ b: [{ id: 1, x: 3, z: 4 }], n: 2 })); d.ls.setItem('drift-beacons-5', 'other world');
+  d.ls.setItem('drift-currents-777', '1:AQIAAAAB/w=='); d.ls.setItem('drift-currents-5', 'other world');   // discovered ocean currents of the kept seed (and of another one)
   d.ls.setItem('drift-lang', 'de'); d.ls.setItem('drift-sound', 'off');
   d.ls.setItem('drift-bestiary', JSON.stringify({ orca: { t: 1, frac: 0.4, img: dataUrl(1), stars: 3, istar: 3 }, shark: { t: 2, frac: 0.2, img: dataUrl(2), stars: 1, istar: 1 }, empty: { t: 3, frac: 0, img: '', stars: 1, istar: 1 } }));
   d.ls.setItem('drift-enc-flora', JSON.stringify({ kelp: { t: 5, frac: 0.3, img: dataUrl(3) } }));
@@ -115,7 +117,7 @@ describe('two devices on one folder', () => {
     const a = await dumpSync(A), b = await dumpSync(B);
     expect(B.ls.getItem('drift-logbook')).toBe(null);   // local extras are pruned by a restore
     expect(b.ls).toEqual(a.ls); expect(b.idb).toEqual(a.idb); expect(b.tiles).toEqual(a.tiles);   // allow-listed state only; the map of the kept seed only
-    expect(B.ls.getItem('drift-beacons-5')).toBe(null); expect(B.idb.stores.tiles.has('5:1:1')).toBe(false);
+    expect(B.ls.getItem('drift-beacons-5')).toBe(null); expect(B.ls.getItem('drift-currents-777')).toBe('1:AQIAAAAB/w=='); expect(B.ls.getItem('drift-currents-5')).toBe(null); expect(B.idb.stores.tiles.has('5:1:1')).toBe(false);
     expect(B.ls.getItem('drift-lang')).toBe(null);
     expect(B.engine.seq).toBe(1); expect(B.engine.base).toEqual({ [NEW]: 1 });
     // enc entries: picture back inline, identical string; empty picture stays ''
@@ -283,7 +285,7 @@ describe('replay robustness', () => {
   test('the kept seed only: tiles and per-seed keys of other worlds never enter the folder', async () => {
     const { folder } = await setup();
     const p = await reader(folder);
-    expect(Object.keys(p.state.tb)).toEqual(['777']); expect(p.state.kv['drift-beacons-5']).toBeUndefined();
+    expect(Object.keys(p.state.tb)).toEqual(['777']); expect(p.state.kv['drift-beacons-5']).toBeUndefined(); expect(p.state.kv['drift-currents-5']).toBeUndefined(); expect(p.state.kv['drift-currents-777']).toBe('1:AQIAAAAB/w==');
   });
 });
 

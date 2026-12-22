@@ -5,6 +5,7 @@ import { JELLY_SHEETS } from '../data/jelly-sheets.js';
 import * as M from '../models/jellies.js';
 import { registerModel } from '../models/registry.js';
 import { Cluster, setInst, current, defineCell, clipTravel } from './deep.js';
+import { drift } from '../drift.js';
 
 /**
  * Shallow-water jellyfish: blooms of 5-25 moon jellies / compass jellies drifting with the current between 6 and 42 m.
@@ -15,6 +16,7 @@ import { Cluster, setInst, current, defineCell, clipTravel } from './deep.js';
  */
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const DRIFT = 1;   // share of the local water flow (drift.js) that carries a bloom: jellyfish drift with the water
 
 export const JELLIES = [
   { id: 'moonjelly', name: 'Moon jelly', min: 6, max: 40, value: 14, weight: 3, len: [0.55, 0.95], hang: 0.55,
@@ -76,6 +78,7 @@ export class JellyBloom extends Cluster {
     if (!this.frozen) {
       current(this.c.x, this.c.z, t, _cur);
       this.c.x += _cur.x * dt; this.c.z += _cur.z * dt;
+      drift.carry(this.c, DRIFT, dt);   // the real current (currents.js) on top of the gentle ambient drift above; the members follow the centre
       if (f > 0.02) { this.c.x += dx / d * f * 1.4 * dt; this.c.z += dz / d * f * 1.4 * dt; }
       // drifting into shallows: steer toward deeper water
       // the centre's seabed (and, in the shallows, the slope) is probed every 6 frames, at once after the drift that could eat its clearance

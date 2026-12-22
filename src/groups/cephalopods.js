@@ -8,6 +8,7 @@ import { nautilusGeometry, blueRingedGeometry, NAUTILUS_FRAME, BLUERING_FRAME } 
 import { registerModel } from '../models/registry.js';
 import { cephalopodSkin, setSkin, newSkinState } from '../cephalopod-skin.js';
 import { seabedTone } from '../seabed-ink.js';
+import { drift } from '../drift.js';
 
 /**
  * Two more cephalopods (the "cephalopods" fauna group, next to the common octopus in groups/pelagic.js and the cuttlefish):
@@ -38,6 +39,7 @@ export const CEPHALOPODS = [
 ];
 const SP = Object.fromEntries(CEPHALOPODS.map((s) => [s.id, s]));
 const GAIN = { nautilus: 1.35, blueringed: 1.25 };   // the vertex colours are authored for the model preview; the sea is darker
+const DRIFT = { nautilus: 0.5 };   // share of the local water flow (drift.js) that carries a nautilus (a free swimmer of deep open water, like the deep-sea fish); the blue-ringed octopus walks the seabed: 0
 registerSpecies(CEPHALOPODS);
 registerSheets(CEPHALOPOD_SHEETS);
 
@@ -114,6 +116,7 @@ class Nautilus extends Cephalopod {
     const vT = flee ? this.fv * (0.3 + 0.9 * this.pulse) * smooth(0, 1.2, this.fleeT + 0.8) : curious ? 0.02 + 0.1 * this.pulse : this.cruise * (0.2 + 1.5 * this.pulse);
     this.v += (vT - this.v) * e1(vT > this.v ? 7 : 1.3);
     this.pos.x += Math.sin(this.mv) * this.v * dt; this.pos.z += Math.cos(this.mv) * this.v * dt;
+    drift.carry(this.pos, DRIFT.nautilus, dt);
     // up and down the water column: a new depth every 30-80 s, shallower at night
     this.retarget -= dt;
     if (this.retarget <= 0) { this.retarget = R(30, 80); const night = ctx.phase === 'night'; this.depthT = R(night ? sp.min : sp.min + 12, Math.max(sp.min + 3, Math.min(room, night ? 36 : sp.max))); }

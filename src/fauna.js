@@ -15,6 +15,7 @@ import { Spouts } from './spout.js';
 import { SpawnPlan, FAST } from './spawnplan.js';
 import { rngFor } from './rng.js';
 import { registerSetting } from './settings.js';
+import { drift } from './drift.js';
 import { FISH, SHARKS, WHALES, SQUID, GIANT_SQUID, MANTAS, ORCAS, NARWHALS, BELUGAS, DOLPHINS, BESTIARY, pick, bandY, bodyTint, sizeMul, spawnMul, groupMul, allOff, schoolsShare } from './species.js';
 
 // ---- seeded spawning (src/spawnplan.js, src/rng.js): the plan is created by the Fauna constructor; scripted spawns (force*, test poses) draw a debug site from it ----
@@ -24,6 +25,8 @@ const SCAN = 0.5;   // seconds between two looks of an empty slot at the planned
 const DENS = { fish: 335, squid: 15.5, shark: 18, whale: 1.35, manta: 4.6, giantsquid: 3.4, dolphin: 4.77, orca: 1.94, 'narwhal.tusk': 1.27, 'narwhal.plain': 1.27, beluga: 1.54 };
 /** reef schools sit on reefs: acceptance of a reef-type school site = REEF.base + REEF.k x (reef + rock / 2) at the site (the old best-of-14 search found a reef wherever one was near) */
 const REEF = { base: 0.06, k: 3.2 };
+/** share of the local water flow (src/drift.js, field.currents) that carries each kind along, added after the animal's own move: open-water schools 0.6, reef schools 0.15, squid schools 0.4 (firefly squid drift: 1), sharks / manta / dolphins / orcas 0.25, giant squid 0.5, whales / narwhals / belugas 0.15 */
+const DRIFT = { open: 0.6, reef: 0.15, squid: 0.4, firefly: 1, shark: 0.25, manta: 0.25, giantsquid: 0.5, dolphin: 0.25, orca: 0.25, whale: 0.15, narwhal: 0.15, beluga: 0.15 };
 /** the highest natural rate multiplier of a kind (time-of-day activity): the thinning cap of its spawn definition */
 const peak = (k) => Math.max(...Object.values(ACTIVITY[k]));
 /** the stream that picks the species of a site: apart from the site's own stream, so the plan listing (spawnPlan) and the spawn agree whatever else is drawn */
@@ -174,6 +177,7 @@ class Swarm {
     this.n = pickCount(rng);
     this.type = cfg.type;
     const g = cfg.g, sp = this.sp = cfg.sp;
+    this.drift = this.pool === SQUID ? (sp.glow ? DRIFT.firefly : DRIFT.squid) : (this.type === 'open' ? DRIFT.open : DRIFT.reef);   // share of the water flow that carries the school
     if (sp.count) this.n = Math.floor(R(sp.count[0], sp.count[1]));
     const sg = this.geos && this.geos.get(sp.shape); if (sg && this.mesh.geometry !== sg) this.mesh.geometry = sg;
     this.mat.emissive.set(sp.glow ? sp.colors[0] : 0x000000).multiplyScalar(sp.glow ? 0.45 : 0);
@@ -245,6 +249,10 @@ class Swarm {
       this.c.x += (tx - this.c.x) * k * (1 + this.fear * 3); this.c.y += (ty - this.c.y) * k; this.c.z += (tz - this.c.z) * k * (1 + this.fear * 3);
       this.yaw = Math.atan2(this.vc.x, this.vc.z) || this.yaw;
     }
+    // --- carried by the water: the centre once, every member by the same step (the formation is kept; its own motion and decisions are untouched) ---
+    { const cx0 = this.c.x, cz0 = this.c.z; drift.carry(this.c, this.drift, dt);
+      const ddx = this.c.x - cx0, ddz = this.c.z - cz0;
+      if (ddx !== 0 || ddz !== 0) for (let i = 0; i < this.n; i++) { this.P[i * 3] += ddx; this.P[i * 3 + 2] += ddz; } }
 
     // --- fish ---
     const open = this.type === 'open';
@@ -385,6 +393,7 @@ class Shark extends Big {
     this.bendBody(dt, spd, pitch0, [0.9, 0.6]);
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, DRIFT.shark, dt);
     this.groundGuard(field, this.len * 0.2 + 0.6);
     this.roll += (-this.yawRate * 1.3 - this.roll) * (1 - Math.exp(-dt * 2));
     this.fq = easeTo(this.fq ?? 2.6, Math.min(5.5, 2.6 + spd * 0.35), dt, 1.5);   // tail beats faster when sprinting (eased, a plausible ~1 Hz)
@@ -471,6 +480,7 @@ class Whale extends Big {
     this.bendBody(dt, spd, pitch0, [0.6, 0.4]);   // a long, stiff body
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, DRIFT.whale, dt);   // the calf rides along with its mother's step (calfStep); the breach script (bState 2) owns the position while it runs
     if (this.surf && Math.abs(wantY - this.pos.y) < 1.5) this.pos.y += (wantY - this.pos.y) * (1 - Math.exp(-dt * 2.5));   // at the surface it rides the swell
     this.groundGuard(field, this.len * 0.18 + 1);
     this.roll += (Math.sin(t * 0.2) * 0.05 - this.yawRate * 0.8 - this.roll) * (1 - Math.exp(-dt * 1.5));
@@ -527,6 +537,7 @@ class Cruiser extends Big {
   constructor(scene, geo, list, o) {
     super(scene, geo, { mat: o.mat });
     this.list = list; this.o = o;
+    this.drift = DRIFT[o.kind];
   }
   spawn(field, sub, site = ringSite(field, sub, 115, 2, 2)) {
     const o = this.o, rng = this.rng = site.rng, R = rng.R; this.sid = site.sid;
@@ -555,6 +566,7 @@ class Cruiser extends Big {
     this.pitch += (clamp(dy / Math.max(0.5, sp), -0.35, 0.6) - this.pitch) * (1 - Math.exp(-dt * 1.4));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * sp * dt; this.pos.z += az * cp * sp * dt; this.pos.y += Math.sin(this.pitch) * sp * dt;
+    drift.carry(this.pos, this.drift, dt);
     this.groundGuard(field, L * o.clear + 0.6);
     this.roll += (-this.yawRate * o.bank - this.roll) * (1 - Math.exp(-dt * 1.5));
     if (o.bend) this.bendBody(dt, sp, pitch0, o.bend);   // soft body: the mantle and arms follow turns and climbs
@@ -568,6 +580,7 @@ const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.E
 class Pod {
   constructor(scene, geo, list, max, o) {
     this.list = list; this.o = o; this.max = max;
+    this.drift = DRIFT[o.kind];
     this.mat = makeCreatureMaterial({ amp: 0.06, freq: 3, wave: 2.6, axis: [0, 1, 0], bend: true, from: 0, head: o.head ? { pivot: o.head.pivot, from: o.head.from, to: o.head.to } : null });
     this.mesh = new THREE.InstancedMesh(geo, this.mat, max); this.mesh.frustumCulled = false; this.mesh.count = 0; enableBend(this.mesh, max);
     if (o.head) { enableHead(this.mesh, max); this.HD = new Float32Array(max * 2); }   // curious pods: per-member head yaw / pitch toward the sub
@@ -639,7 +652,7 @@ class Pod {
     if ((this.rp === 1 || this.rp === 2) && sub === this.rsub) {   // riding (and peeling off): the rest of the pod trails the sub 15 m behind and 7 m aside at its speed and does not flee
       const hx = Math.sin(sub.yaw), hz = Math.cos(sub.yaw), qx = sub.pos.x - hx * 15 + hz * 7 * this.rside - this.pos.x, qz = sub.pos.z - hz * 15 - hx * 7 * this.rside - this.pos.z;
       steer = clamp(angDiff(this.yaw, Math.atan2(qx, qz)), -1, 1) * 1.1;
-      cruise = clamp(Math.hypot(sub.vel.x, sub.vel.z) + clamp((qx * hx + qz * hz) * 0.15, -2, 2), 1.5, 8);
+      cruise = clamp(Math.hypot(sub.gvel.x, sub.gvel.z) + clamp((qx * hx + qz * hz) * 0.15, -2, 2), 1.5, 8);   // ground speed of the sub (the pod's position integrates in the ground frame)
     }
     // the pod cannot pivot on the spot: the leader's turn radius stays above ~1.2 x the pod's half width, so the members on the inside of a turn always swim forward
     let offR = 1; for (let i = 0; i < this.n; i++) { const q = Math.hypot(this.OFF[i * 3], this.OFF[i * 3 + 2]); if (q > offR) offR = q; }
@@ -669,7 +682,9 @@ class Pod {
     this.pitch += (clamp(dy / Math.max(1, spd), -0.35, 0.55) - this.pitch) * (1 - Math.exp(-dt * 1.0));
     const cp = Math.cos(this.pitch);
     this.pos.x += ax * cp * spd * dt; this.pos.z += az * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
-    this.avx = ax * cp * spd; this.avy = Math.sin(this.pitch) * spd; this.avz = az * cp * spd;
+    { const cx0 = this.pos.x, cz0 = this.pos.z; drift.carry(this.pos, this.drift, dt);   // carried as a whole (formation, never a rigid turn): the members follow the leader's step (dlx / dlz), the rejoining riders aim at its ground velocity
+      this.avx = ax * cp * spd; this.avy = Math.sin(this.pitch) * spd; this.avz = az * cp * spd;
+      if (this.pos.x !== cx0 || this.pos.z !== cz0) { this.avx += (this.pos.x - cx0) / dt; this.avz += (this.pos.z - cz0) / dt; } }
     // The slots turn with a formation yaw that follows the leader's heading no faster than the pod can move: a slot at radius r may sweep at most about 0.6 of the leader's speed,
     // so a pod that turns (or pivots) on the spot keeps its places instead of swinging the outer members round and backwards.
     if (this.fyaw === undefined) this.fyaw = this.yaw;
@@ -844,7 +859,7 @@ class Pod {
         let a = this.RAL[i], l = this.RLT[i], dy = this.RDY[i];
         if (m === 3) { const p = clamp(this.RTM[i] / 6, 0, 1), e = p * p * (3 - 2 * p); a -= 4 * e; l += (l < 0 ? -9 : 9) * e; dy -= 0.5 * e; }   // peel off: the slot slides out and back in a gentle arc
         tx = sub.pos.x + f.x * a + hz * l; ty = sub.pos.y + f.y * a + dy + bob; tz = sub.pos.z + f.z * a - hx * l;
-        vx = sub.vel.x; vy = sub.vel.y + bobV; vz = sub.vel.z; rel = m === 1 ? 4.5 : 3; vT = sub.speed;
+        vx = sub.gvel.x; vy = sub.gvel.y + bobV; vz = sub.gvel.z; rel = m === 1 ? 4.5 : 3; vT = sub.gspeed;   // the rider's position integrates in the ground frame: match the sub's ground velocity
       } else {
         const ax = Math.sin(this.yaw), az = Math.cos(this.yaw), ox = this.OFF[j], oz = this.OFF[j + 2];
         tx = this.pos.x + Math.cos(this.yaw) * ox + ax * oz; tz = this.pos.z - Math.sin(this.yaw) * ox + az * oz; ty = this.pos.y + this.OFF[j + 1];

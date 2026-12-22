@@ -40,7 +40,7 @@ export class MiniSub {
     const s = this.ensure();
     s.setStats({ ...STATS, maxDepth: main.maxDepth });
     s.damage = 0; s.maxDepth = main.maxDepth; s.pinned = false; s.bumped = false; s.hitCount = 0; s.hurtFlash = 0; s.scrape = 0;
-    s.pos.copy(main.pos).addScaledVector(main.fwd, MINI.reach); s.vel.set(0, 0, 0);
+    s.pos.copy(main.pos).addScaledVector(main.fwd, MINI.reach); s.vel.set(0, 0, 0); s.flow.set(0, 0, 0); s._lp.set(1e9, 0, 0);   // (it drifts with whatever water it is put in)
     s.yaw = main.yaw; s.pitch = main.pitch; s.roll = 0; s.yawRate = 0; s.pitchRate = 0; s.throttle = 0; s.latThrottle = 0; s.omega = 0; s.speed = 0; s.vf = 0;
     s.fwd.copy(main.fwd); s.trim = 0; s.trimOn = false; s.riseHold = 0; s.phi = 1; s._phiPrev = 1; s._airPrev = -99; s._in = true; s.airborne = false; s.floating = false;
     s.model.group.position.copy(s.pos); s.model.group.updateMatrixWorld(true); s.propPos.copy(s.pos);
@@ -73,7 +73,7 @@ export class MiniSub {
     if (d <= MINI.range) return;
     const k = MINI.range / d, nx = dx / d, ny = dy / d, nz = dz / d;
     s.pos.set(main.pos.x + dx * k, main.pos.y + dy * k, main.pos.z + dz * k);
-    const vo = s.vel.x * nx + s.vel.y * ny + s.vel.z * nz;
+    const vo = (s.vel.x + s.flow.x) * nx + s.vel.y * ny + (s.vel.z + s.flow.z) * nz;   // the ground velocity: a current can carry the drone into the wall, the wall holds it (the drone then swims against the water)
     if (vo > 0) s.vel.x -= nx * vo, s.vel.y -= ny * vo, s.vel.z -= nz * vo;
   }
   /** lamps (level 0..1, red filter mode) and the blinking beacon */

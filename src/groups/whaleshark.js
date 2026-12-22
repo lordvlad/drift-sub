@@ -10,6 +10,8 @@ import { registerModel } from '../models/registry.js';
 import { arcBend } from '../bend.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { drift } from '../drift.js';
+const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a whale shark (its entourage holds station on it)
 
 /**
  * The whale shark (src/models/whaleshark.js): a rare, huge, placid plankton feeder. One fauna group (fauna.addGroup) that owns a single animal plus its entourage.
@@ -129,6 +131,7 @@ class Shark {
     this.roll += (-this.yawRate * sp.bank - this.roll) * (1 - Math.exp(-dt * 1.2));
     const cp = Math.cos(this.pitch), ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
     this.pos.x += ax * cp * this.v * dt; this.pos.z += az * cp * this.v * dt; this.pos.y += Math.sin(this.pitch) * this.v * dt;
+    drift.carry(this.pos, DRIFT, dt);
     const need = this.floorY(f, sp.clear), d = need - this.pos.y;   // hard floor: never into the seabed, whatever the steering does
     if (d > 0) this.pos.y += d > 0.5 ? d : d * Math.min(1, dt * 6);
     const top = this.top(); if (this.pos.y > top) this.pos.y = top;

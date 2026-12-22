@@ -1,13 +1,16 @@
 /**
  * The synced state and its operations (docs/sync-design.md). Pure data, no DOM: the engine replays log lines into it, the unit scripts check it.
  *
+ * Tile keys are CANONICAL (the world is a torus of WORLD_TILES = 1248 tiles a side, see world-size.js): every cx / cz that enters this file (an op, a bundle,
+ * a wire tile) is wrapped into [-624, 624) by `tileIdx`, so a tile written from the frame one lap away lands on the same key. Old saves lie inside the range and are unchanged.
+ *
  *   state = {
  *     kv:   { <localStorage key>: <string> },                         small values, as stored
  *     big:  { <localStorage key>: { h, n } },                         a value above BIG_KV: chunk hash and length in characters
  *     enc:  { <localStorage key>: { <entry id>: { r, i, ic, m } } },  entry maps with pictures: r = the entry without its picture,
  *                                                                     i = chunk hash of the picture ('' none), ic = crc32 of the data URL, m = mime when not jpeg
  *     idb:  { <domain>: { <record key>: { r, b } } },                 records: r = fields without Blobs, b = { field: { h, t, n } } chunk hash, type, size
- *     tiles:{ <seed>: { 'cx:cz': [v, z, base64] } },                  map tiles changed since the last fold (log deltas)
+ *     tiles:{ <seed>: { 'cx:cz': [v, z, base64] } },                  map tiles changed since the last fold (log deltas; canonical cx, cz)
  *     tb:   { <seed>: { 'bx:bz': [hash, count] } },                   map tile bundles (8 x 8 tiles) as chunks
  *   }
  *
@@ -18,12 +21,18 @@
  *   { t: 'tiles', s, a: [[cx, cz, v, z, base64], ...] }     { t: 'tbundle', s, bk, h, n }     { t: 'tseed', s, del: 1 } (drop one seed's map)
  */
 import { b64decode, b64encode } from './codec.js';
-import { SEED_KEY } from './allowlist.js';
+import { SEED_KEY, SEEDED_RE } from './allowlist.js';
+import { WORLD_P } from '../world-size.js';
 
 export const TB = 8;   // tiles per bundle edge (512 m)
+/** 64 m map tiles around the world (1248) */
+export const WORLD_TILES = WORLD_P / 64;
+const HT = WORLD_TILES / 2;
+/** a tile index wrapped into [-624, 624) (independent of the debug wrap switch: the folder format is always canonical) */
+export const tileIdx = (i) => i - WORLD_TILES * Math.floor((i + HT) / WORLD_TILES);
 export const emptyState = () => ({ kv: {}, big: {}, enc: {}, idb: {}, tiles: {}, tb: {} });
 export const cloneState = (s) => JSON.parse(JSON.stringify(s));
-export const bundleKey = (cx, cz) => Math.floor(cx / TB) + ':' + Math.floor(cz / TB);
+export const bundleKey = (cx, cz) => Math.floor(tileIdx(cx) / TB) + ':' + Math.floor(tileIdx(cz) / TB);
 
 const dom = (s, d) => s.idb[d] || (s.idb[d] = {});
 const del = (o, k) => { delete o[k]; };
@@ -42,7 +51,7 @@ export function applyOp(s, op) {
     case 'idb': { const m = dom(s, op.d); if (op.del) del(m, op.id); else m[op.id] = { r: op.r, b: op.b }; break; }
     case 'tiles': {
       const m = sub(s.tiles, op.s);
-      for (const [cx, cz, v, z, d] of op.a) m[cx + ':' + cz] = [v, z, d];
+      for (const [cx, cz, v, z, d] of op.a) m[tileIdx(cx) + ':' + tileIdx(cz)] = [v, z, d];
       break;
     }
     case 'tbundle': {
@@ -106,7 +115,7 @@ export function diffState(a, b) {
 export function pruneSeeds(s, seed) {
   let changed = false;
   const keep = String(seed);
-  for (const o of [s.kv, s.big]) for (const k of Object.keys(o)) { const m = /^drift-(?:beacons|regions)-(-?\d+)$/.exec(k); if (m && m[1] !== keep) { del(o, k); changed = true; } }
+  for (const o of [s.kv, s.big]) for (const k of Object.keys(o)) { const m = SEEDED_RE.exec(k); if (m && m[1] !== keep) { del(o, k); changed = true; } }
   for (const o of [s.tiles, s.tb]) for (const k of Object.keys(o)) if (k !== keep) { del(o, k); changed = true; }
   return changed;
 }
@@ -114,7 +123,12 @@ export function pruneSeeds(s, seed) {
 // ---- tile bundles ----
 /** tiles [{ cx, cz, v, z, d (Uint8Array) }] -> bytes (sorted: equal sets give equal bytes and so equal hashes) */
 export function encodeBundle(tiles) {
-  const list = tiles.slice().sort((p, q) => p.cx - q.cx || p.cz - q.cz);
+  const by = new Map();   // canonical tiles: one lap apart = the same tile (a record that already had the canonical key wins)
+  for (const t of tiles) {
+    const cx = tileIdx(t.cx), cz = tileIdx(t.cz), k = cx * 4096 + cz, prev = by.get(k), own = cx === t.cx && cz === t.cz;
+    if (!prev || (own && !prev.own)) by.set(k, { cx, cz, v: t.v, z: t.z, d: t.d, own });
+  }
+  const list = [...by.values()].sort((p, q) => p.cx - q.cx || p.cz - q.cz);
   let n = 4; for (const t of list) n += 12 + t.d.length;
   const out = new Uint8Array(n), dv = new DataView(out.buffer);
   dv.setUint32(0, list.length, true);
@@ -136,8 +150,8 @@ export function decodeBundle(bytes) {
     return o === bytes.length ? out : null;
   } catch { return null; }
 }
-export const tileToWire = (t) => [t.cx, t.cz, t.v, t.z, b64encode(t.d)];
-export const tileFromWire = ([cx, cz, v, z, d]) => ({ cx, cz, v, z, d: b64decode(d) });
+export const tileToWire = (t) => [tileIdx(t.cx), tileIdx(t.cz), t.v, t.z, b64encode(t.d)];
+export const tileFromWire = ([cx, cz, v, z, d]) => ({ cx: tileIdx(cx), cz: tileIdx(cz), v, z, d: b64decode(d) });
 
 // ---- encyclopedia progress bitmap ----
 /**

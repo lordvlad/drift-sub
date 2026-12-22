@@ -14,6 +14,8 @@ import { FAST } from '../spawnplan.js';
 import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
+import { drift } from '../drift.js';
+const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a swimming seal / sea lion / walrus (Member.drift: a dugong sets its own, a haul-out member 0)
 
 /**
  * Marine mammals of the shallows (the "pinniped" fauna group): harbour seal, California sea lion, walrus.
@@ -127,6 +129,7 @@ export class Member {
     this.sp = sp; this.mat = pinnipedMaterial(sp);
     this.mesh = new THREE.Mesh(geo, this.mat); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.rotation.order = 'YXZ'; scene.add(this.mesh);
     this.pos = new THREE.Vector3(); this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.v = 0; this.fs = 0; this.len = 1; this.active = false;
+    this.drift = DRIFT;
     this.trick = null; this.off = [0, 0, 0]; this.phi = 0; this.air = 60; this.breath = 0; this.dR = 0; this.tT = 5; this.buzz = 0; this.bz = 10;
     this.stag = SID++ % 4; this.fc = 0; this.cF = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0, pit: 0, m: 0 }; this.cG = { ok: false, f: 0, x: 0, z: 0, v: 0 };   // cached seabed probes (see due())
   }
@@ -196,6 +199,7 @@ export class Member {
       const om = TAU * tr.turns / tr.T * 0.07 * L * dt, ph = this.roll;   // the helix radius is a small fraction of the body length (0.07 L): the roll axis runs through the body, not beside it
       this.pos.x += Math.cos(this.yaw) * -Math.sin(ph) * om; this.pos.z += -Math.sin(this.yaw) * -Math.sin(ph) * om; this.pos.y += Math.cos(ph) * om;
     }
+    drift.carry(this.pos, this.drift, dt);
     if (w.ease) this.pos.y += (w.y - this.pos.y) * Math.min(1, dt * w.ease);
     if (!loop) {
       const need = this.floorY(f, sp.clear), d = need - this.pos.y;
@@ -462,7 +466,7 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THRE
 
 class HaulMember extends Member {
   constructor(scene, sp, geo) {
-    super(scene, sp, geo);
+    super(scene, sp, geo); this.drift = 0;   // on its rock, and the short swim off from it: not carried
     this.st = LIE; this.tm = 0; this.lift = 0; this.liftT = 0; this.yawT = 0; this.yaw0 = 0; this.spot = null; this.pu = 0; this.sv = 0; this.slideV = 1; this.th = 0.4; this.dl = 1e9; this.scr = 0; this.calm = 0; this.gone = 0;
     this.wet = false; this.land = true; this.rc = 0.1; this.top = -1; this.ey = 0; this.swimYaw = 0; this.nx = 0; this.ny = 1; this.nz = 0; this.wt = 0;
     this.pl = { x0: 0, z0: 0, y0: 0, gx: 0, gz: 0 }; this.pn = [0, 1, 0];

@@ -12,6 +12,7 @@
  * Every function is a pure function of (seed, profile of the cell, x, z).
  */
 import { mulberry32, hash2 } from './noise.js';
+import { wrapCell } from './world-size.js';
 import { registerSetting } from './settings.js';
 
 /** roll odds per km2 for [lemon, manta, barracuda, squid], before the site (depth, reefs, clear of other places) filters them like the RATES of the other places
@@ -38,7 +39,7 @@ const smax = (a, b, k) => { const d = a > b ? a - b : b - a; return (a > b ? a :
  * @param H { CELL, seed, RG (regions), N (noise table), base ({ height, rock }), depthAt, site, rawFeatures, ruinCell, distToLine, ckey, makeLine, sstep, clamp, mixTint }
  */
 export function createIslandPlaces(H) {
-  const { CELL, seed, RG, N, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp } = H;
+  const { CELL, seed, RG, N, N0, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp } = H;
   const INV = 1 / CELL, CELL_KM2 = (CELL * CELL) / 1e6, EMPTY = [];
   const rr = (rng, a, b) => a + rng() * (b - a);
   const types = new Set(ISLAND_TYPES);
@@ -159,11 +160,12 @@ export function createIslandPlaces(H) {
     if (ISL_K > 0) {
       const PR = RG.cell(ix, iz);
       for (let k = 0; k < ISLAND_TYPES.length; k++) {
-        const type = ISLAND_TYPES[k], rng = mulberry32(hash2(ix * 131 + 83 + k, iz * 7 + 23, seed * 31 + 0x1517));
+        const wx = wrapCell(ix), wz = wrapCell(iz), type = ISLAND_TYPES[k], rng = mulberry32(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517));
         if (rng() >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K)) continue;
         const f = MAKE[type](rng, ix, iz, PR);
         if (!f) continue;
-        f.type = type; f.id = hash2(ix + (k + 7) * 1000, iz, seed ^ 0x1517 ^ (PR.id * 7919)); f.seed = hash2(ix, iz + (k + 7) * 77, seed + PR.id + 0x1517); f.isl = ISL_CODE[type];
+        f.type = type; f.id = hash2(wx + (k + 7) * 1000, wz, seed ^ 0x1517 ^ (PR.id * 7919)); f.seed = hash2(wx, wz + (k + 7) * 77, seed + PR.id + 0x1517); f.isl = ISL_CODE[type];
+        f.sx = (ix - wx) * CELL; f.sz = (iz - wz) * CELL;   // frame offset of this copy of the island (0 inside the old world)
         f.pr = PR.id;
         if (blocked(f)) continue;
         if (list === EMPTY) list = [];
@@ -216,32 +218,32 @@ export function createIslandPlaces(H) {
 
   // ---------------------------------------------------------------- shape
   /** angular mask 0..1 of the cays on an atoll ring (c, s = cos / sin of the bearing) */
-  function ringArc(f, c, s) { return sstep(-0.1, 0.2, N.n2(c * 2.2 + f.o, s * 2.2 - f.o) + f.bias - 0.1); }
+  function ringArc(f, c, s) { return sstep(-0.1, 0.2, N0.n2(c * 2.2 + f.o, s * 2.2 - f.o) + f.bias - 0.1); }
   /** the island's own surface height g (absolute y, m) at distance d from its centre; the terrain is smax(seabed, g) inside R */
   function surfaceY(f, x, z, d) {
     switch (f.type) {
       case 'islet': {
-        const dd = d + f.wob * N.n2(x * f.wf + f.o, z * f.wf - f.o);
+        const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
         let g;
         if (dd >= f.rho) g = -(dd - f.rho) * f.slope;
-        else { const u = dd / f.rho, q = 1 - u * u; g = f.H * Math.pow(q, 0.8) + f.H * 0.14 * N.n1(x * 0.3 + f.o, z * 0.3) * q; }
+        else { const u = dd / f.rho, q = 1 - u * u; g = f.H * Math.pow(q, 0.8) + f.H * 0.14 * N.n1((x - f.sx) * 0.3 + f.o, (z - f.sz) * 0.3) * q; }
         // a wave-cut platform: on some bearings a flat rock ledge ~0.8 m above the waterline, 3-8 m wide, at the foot of the dome (the haul-out spots of seals, groups/pinnipeds.js; pure function of the island, no rng)
-        const ia = d > 1e-6 ? 1 / d : 0, arc = sstep(-0.3, 0.05, N.n2((x - f.x) * ia * 1.8 + f.o * 0.7, (z - f.z) * ia * 1.8 - f.o * 0.4));
+        const ia = d > 1e-6 ? 1 / d : 0, arc = sstep(-0.3, 0.05, N0.n2((x - f.x) * ia * 1.8 + f.o * 0.7, (z - f.z) * ia * 1.8 - f.o * 0.4));
         if (arc > 0) {
-          const e = Math.max(0, dd - f.rho - (3 + 0.12 * f.rho)), sh = (0.8 + 0.12 * N.n1(x * 0.25 + f.o, z * 0.25) - e * 1.1) * arc - 4 * (1 - arc);
+          const e = Math.max(0, dd - f.rho - (3 + 0.12 * f.rho)), sh = (0.8 + 0.12 * N.n1((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25) - e * 1.1) * arc - 4 * (1 - arc);
           if (sh > g) g = sh;
         }
         return g;
       }
       case 'volisland': {
-        const dd = d + f.wob * N.n2(x * f.wf + f.o, z * f.wf - f.o);
+        const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
         if (dd < f.rimR) {
           const yF = f.H - f.crater, k = sstep(f.craterR * 0.55, f.rimR, dd);
-          return yF + (f.H + 0.8 - yF) * k * k + 0.25 * N.n1(x * 0.3, z * 0.3);
+          return yF + (f.H + 0.8 - yF) * k * k + 0.25 * N.n1((x - f.sx) * 0.3, (z - f.sz) * 0.3);
         }
         if (dd < f.rho) {
-          const t = (dd - f.rimR) / (f.rho - f.rimR), th = Math.atan2(z - f.z, x - f.x), gul = 1 + 0.06 * N.n3(x * 0.04 + f.o, z * 0.04) + 0.03 * N.n2(x * 0.11, z * 0.11)
-            + 0.09 * (1 - t) * Math.sin(th * f.gk + 2.2 * N.n2(x * 0.02 + f.o, z * 0.02));   // radial gullies, fading toward the shore
+          const t = (dd - f.rimR) / (f.rho - f.rimR), th = Math.atan2(z - f.z, x - f.x), gul = 1 + 0.06 * N.n3((x - f.sx) * 0.04 + f.o, (z - f.sz) * 0.04) + 0.03 * N.n2((x - f.sx) * 0.11, (z - f.sz) * 0.11)
+            + 0.09 * (1 - t) * Math.sin(th * f.gk + 2.2 * N.n2((x - f.sx) * 0.02 + f.o, (z - f.sz) * 0.02));   // radial gullies, fading toward the shore
           return f.H * Math.pow(1 - t, 1.5) * gul + 0.8 * Math.exp(-(((dd - f.rimR) / 3) ** 2)) * (1 - t);
         }
         const e = dd - f.rho;
@@ -249,9 +251,9 @@ export function createIslandPlaces(H) {
       }
       default: {   // cay
         if (!f.ring) {
-          const dd = d + f.wob * N.n2(x * f.wf + f.o, z * f.wf - f.o);
-          if (dd < f.rho) { const u = dd / f.rho; return f.Hc * Math.pow(1 - u * u, 0.7) + 0.22 * N.n1(x * 0.2 + f.o, z * 0.2) * (1 - u); }
-          const e = dd - f.rho, flat = -Math.min(e * 0.11, f.fd) + 0.3 * N.n2(x * 0.08 + f.o, z * 0.08) * Math.min(1, e / 6) * sstep(f.fd * 0.5, f.fd, e * 0.11);
+          const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
+          if (dd < f.rho) { const u = dd / f.rho; return f.Hc * Math.pow(1 - u * u, 0.7) + 0.22 * N.n1((x - f.sx) * 0.2 + f.o, (z - f.sz) * 0.2) * (1 - u); }
+          const e = dd - f.rho, flat = -Math.min(e * 0.11, f.fd) + 0.3 * N.n2((x - f.sx) * 0.08 + f.o, (z - f.sz) * 0.08) * Math.min(1, e / 6) * sstep(f.fd * 0.5, f.fd, e * 0.11);
           return dd > f.rf ? -f.fd - (dd - f.rf) * 0.55 : flat;
         }
         const s = d - f.Rr, ia = d > 1e-6 ? 1 / d : 0, arc = ringArc(f, (x - f.x) * ia, (z - f.z) * ia);
@@ -260,7 +262,7 @@ export function createIslandPlaces(H) {
         if (s <= 0) b = -f.lag + (F + f.lag) * sstep(-f.wd * 1.4, -f.wd * 0.7, s);
         else b = F - 0.6 * Math.max(0, s - f.wd * 0.9);
         const q = 1 - (s / f.wd) * (s / f.wd);
-        return q > 0 ? b + arc * (f.Hc * Math.pow(q, 0.9) + 0.2 * N.n1(x * 0.2 + f.o, z * 0.2)) : b;
+        return q > 0 ? b + arc * (f.Hc * Math.pow(q, 0.9) + 0.2 * N.n1((x - f.sx) * 0.2 + f.o, (z - f.sz) * 0.2)) : b;
       }
     }
   }
@@ -287,7 +289,7 @@ export function createIslandPlaces(H) {
     const mix = H.mixTint;
     if (f.type === 'islet') { mix(o, 0.8 * (1 - sstep(f.rho * 1.2, f.rho * 1.2 + 24, d)), 0.5, 0.46, 0.4); return; }
     if (f.type === 'volisland') {
-      const ash = 0.5 + 0.5 * N.n2(x * 0.05 + f.o, z * 0.05), v = 0.12 + ash * 0.1;
+      const ash = 0.5 + 0.5 * N.n2((x - f.sx) * 0.05 + f.o, (z - f.sz) * 0.05), v = 0.12 + ash * 0.1;
       mix(o, 0.93 * (1 - sstep(f.rho * 1.1, f.rho * 1.1 + 60, d)), v, v * 0.97, v * 1.03);
       o.glow = Math.max(o.glow, 0.8 * Math.exp(-Math.max(0, d - f.craterR * 0.45) / 3) * (d < f.rimR ? 1 : 0));
       if (d < f.rho) {   // the lava trickles: a narrow glowing line along a heading, wandering a little

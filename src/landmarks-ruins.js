@@ -72,7 +72,7 @@ function patch(F, rng, u, v, n, spread, big = 0.65) {
 }
 
 function pieceLayout(f) {
-  return memo('p' + f.id, () => {
+  return memo('p' + f.id + ':' + f.sx + ':' + f.sz, () => {   // (items hold frame coordinates: one layout per frame copy of the place)
     const rng = mulberry32(hash2(f.id, f.seed, 0x91ec)), F = frame(f.x, f.z, f.yaw), s = f.s;
     switch (f.kind) {
       case 'column': {
@@ -136,7 +136,7 @@ function pieceLayout(f) {
 
 /** the whole city; sizes follow the feature (f.r, f.B block pitch, f.gw street width, f.fu / f.fv forum half sizes) */
 export function cityLayout(f) {
-  return memo('c' + f.id, () => {
+  return memo('c' + f.id + ':' + f.sx + ':' + f.sz, () => {
     const rng = mulberry32(hash2(f.lay, f.id, 0xc17)), F = frame(f.x, f.z, f.yaw), { add, grow, sight } = F, B = f.B, gw = f.gw, fu = f.fu, fv = f.fv, r = f.r, rIn = r * 0.82;
     const colVariant = () => { const t = rng(); return t < 0.45 ? [rng() < 0.5 ? 0 : 1] : t < 0.72 ? [2] : [3]; };
     // ---- forum: two colonnades, a big statue, two flanking statues, a temple front at the far end, mosaics and wreckage
@@ -244,7 +244,7 @@ function growthAt(c, L, g) {
 const TILT = { steps: 0.9, fallen: 0.9, mosaic: 1, flag: 1, rubble: 0.6, drum: 0.6, wall: 0.7 };   // how far a group follows the slope of the ground (columns, statues, towers and arches stand upright)
 function itemAt(c, it) {
   const T = RT(it.k)[it.v];
-  const y = c.ground(it.x, it.z) + it.dy, yaw = -it.phi, shade = 0.88 + 0.24 * nz(it.x * 0.13, it.z * 0.13);
+  const y = c.ground(it.x, it.z) + it.dy, yaw = -it.phi, shade = 0.88 + 0.24 * nz((it.x - c.sx) * 0.13, (it.z - c.sz) * 0.13);
   c.out.place(T, it.x, y, it.z, yaw, it.sx, it.sy, it.sz, c.nrm, it.tilt ?? TILT[it.k] ?? 0, null, 1, shade);
   const cy = Math.cos(yaw), sy = Math.sin(yaw), rs = (it.sx + it.sz) * 0.5, col = c.colliders;
   if (it.k === 'wall') {   // spheres along the run, every ~1.6 m

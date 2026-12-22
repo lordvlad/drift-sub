@@ -28,8 +28,10 @@ Relaxing tone stays: no competition, no leaderboards, no chat beyond simple emot
 
 Phase 1 (ghost subs):
 - Each player's active sub (type, paint / decals, lamp state, position, orientation, speed, thrust, depth). Position and orientation at 10 Hz, interpolated. Sub model + paint scheme are looked up locally from ids (no geometry sent).
+- Ocean currents (`src/currents.js`) are a pure function of the seed and the position, so they need no replication: ghost subs see the same flow and drift the same way. A ghost's pose is sent as the ground position (`pos`), which already includes the carrying; its speed and thrust are the motion through the water (`sub.vel`), the ground velocity is `sub.gvel`. The discovered stretches (`drift-currents-<seed>`) are per player.
 - Names (player chosen, short), simple emotes (lamp flashes, a horn-like ping sound).
 - Shared buoys: buoys dropped while in a session are visible to everyone in it (nav.js beacons, name + lat / long); each player may keep a copy.
+- The world is round (`src/world-size.js`, a torus of 79,872 m): peers exchange CANONICAL coordinates (`wrap`) and every player shows them shifted into their own unbounded frame (`frameShift(c, near)`), so two players on different laps still see each other at the short-way distance; ghost poses, shared buoys and targets therefore travel as canonical x, z. Spawn-plan sids, place ids and map tile keys are canonical too, so a site, a place and a tile are the same thing for every peer whatever lap each is on.
 - Minimap / rail / map panel show other players as small markers with their name; the map panel's target list can target a player.
 
 Phase 2 (animals, see below):

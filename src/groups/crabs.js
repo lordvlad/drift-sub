@@ -401,9 +401,10 @@ class Patch {
 // ───────────────────────────── the group ─────────────────────────────
 const COUNT = (id, rng) => { const c = CFG[id].count; return rng.int(c[0], c[1]); };
 const SITES = new Map();
-/** the crab sites of an island, a pure function of the island (cached): { s: [x, z ...] flat rock spots of shore.js plus a ring of samples on the first dry ground from the sea, u: 0..1, the island hosts crabs when u < the share } */
+/** the crab sites of an island, a pure function of the island (cached per copy of the island: the sites are in the frame of `isl`, whose frame offset is isl.sx, isl.sz): { s: [x, z ...] flat rock spots of shore.js plus a ring of samples on the first dry ground from the sea, u: 0..1, the island hosts crabs when u < the share } */
 function shoreSites(f, isl) {
-  let hit = SITES.get(isl.id); if (hit) return hit;
+  const key = isl.sx || isl.sz ? isl.id + '@' + (isl.sx || 0) + ',' + (isl.sz || 0) : isl.id;
+  let hit = SITES.get(key); if (hit) return hit;
   const s = [];
   const near = (x, z) => { for (let q = 0; q < s.length; q += 2) if ((s[q] - x) ** 2 + (s[q + 1] - z) ** 2 < 25) return true; return false; };
   for (const sp of shoreSpots(f, isl, 'rock')) if (sp.y >= SHORE.lo && sp.y <= SHORE.hi && !near(sp.x, sp.z)) s.push(sp.x, sp.z);
@@ -419,7 +420,7 @@ function shoreSites(f, isl) {
   }
   hit = { s, u: mulberry32(hash2(isl.id | 0, 29, (isl.seed | 0) + 0x5a11))() };
   if (SITES.size > 80) SITES.clear();
-  SITES.set(isl.id, hit);
+  SITES.set(key, hit);
   return hit;
 }
 class CrabsGroup {

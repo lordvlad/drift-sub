@@ -6,7 +6,7 @@
  * localStorage
  *   kv     small values synced as they are (the raw string): wallet, sold compositions, fleet + gear, wardrobe, logbook, commissions, gallery pins,
  *          encyclopedia hints bought, the kept world seed, "has surfaced", the three hidden games' record lists, the seen-once tutorial flags,
- *          and the per-seed keys of the KEPT seed only: `drift-beacons-<seed>` (buoys), `drift-regions-<seed>` (which sub made which cell)
+ *          and the per-seed keys of the KEPT seed only: `drift-beacons-<seed>` (buoys), `drift-regions-<seed>` (which sub made which cell: up to a whole world of 97,344 cells, run-length rows), `drift-currents-<seed>` (discovered ocean currents: a run-length bitmap of 64 m cells, bounded), `drift-circ-<seed>` (round-the-world progress, JSON `{ v: 1, nx, nz, ax, az, done }`; a pulled remote value is merged field-wise, see merge.js)
  *   enc    entry maps whose entries carry an inline JPEG data URL: `drift-bestiary` and `drift-enc-<section>`; the adapter splits every entry into
  *          its small progress record (log) and its picture (content-addressed chunk), see state.js
  *   a value above BIG_KV bytes becomes a chunk too (`big`), so a log line stays small
@@ -15,7 +15,7 @@
  *   gallery drift-gallery / frames  (pinned copies: full image + thumbnail)
  *   pursuit drift-pursuit / best    (hidden game: record pictures)
  *   canyon  drift-canyon / best     (hidden game: record pictures)
- *   tiles   drift-seamap / tiles    (discovered map, per seed, KEPT seed only; ~40 B each, folded into 8 x 8 tile bundles)
+ *   tiles   drift-seamap / tiles    (discovered map, per seed, KEPT seed only; ~40 B each, folded into 8 x 8 tile bundles; the keys are canonical tile indices in [-624, 624), see state.js)
  */
 export const KV_KEYS = new Set([
   'drift-pearls', 'drift-sold', 'drift-fleet', 'drift-wardrobe', 'drift-logbook', 'drift-commissions', 'drift-gallery', 'drift-enc-hints',
@@ -38,7 +38,7 @@ export const SEAMAP = { db: 'drift-seamap', store: 'tiles', key: 'key' };
 export const DB_DOMAIN = Object.fromEntries([...Object.entries(IDB_DOMAINS).map(([id, d]) => [d.db, id]), [SEAMAP.db, 'tiles']]);
 
 const ENC_RE = /^drift-enc-(?!hints$)[a-z0-9_-]+$/;
-const SEEDED_RE = /^drift-(?:beacons|regions)-(-?\d+)$/;
+export const SEEDED_RE = /^drift-(?:beacons|regions|currents|circ)-(-?\d+)$/;
 
 /**
  * 'kv' | 'enc' | null for a localStorage key. `seed` = the kept seed (the value of `drift-seed`, a string): the per-seed keys of any other seed
@@ -51,4 +51,4 @@ export function classifyKey(key, seed) {
   if (m && seed != null && String(seed) !== '' && String(Number(seed) | 0) === m[1]) return 'kv';
   return null;
 }
-export const seededKeys = (seed) => ['drift-beacons-' + seed, 'drift-regions-' + seed];
+export const seededKeys = (seed) => ['drift-beacons-' + seed, 'drift-regions-' + seed, 'drift-currents-' + seed, 'drift-circ-' + seed];

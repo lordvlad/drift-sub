@@ -14,13 +14,14 @@ import { bus } from '../bus.js';
 import { registerSetting, getSetting, setSetting, syncSettings } from '../settings.js';
 import { registerSpeciesSettings } from '../species.js';
 import { PLACE_TYPES } from '../biomes.js';
+import { WORLD_P, HALF, wrap, frameShift, setWrapOn } from '../world-size.js';
 import { SUB_IDS, ITEMS } from '../fleet.js';
 import { DebugMenu } from './debug-menu.jsx';
 
 export const TAPS = 10, TAP_MS = 600;
 const LAMPS = '#lampBtn, #vfLamp';
 const FLEET_IDS = new Set(['sub.thrust', 'sub.top', 'sub.turn', 'sub.noise', 'sub.depth']);
-const TERRAIN_IDS = (id) => id.startsWith('places.') || id === 'wrecks.rare' || id === 'world.flora';
+const TERRAIN_IDS = (id) => id.startsWith('places.') || id === 'wrecks.rare' || id === 'world.flora' || id === 'world.wrap';
 
 addStyle('.dbg-fps{position:fixed;left:8px;top:8px;z-index:15;pointer-events:none;font:12px/1.3 ui-monospace,monospace;color:#9fffa8;background:#00000080;border-radius:6px;padding:3px 7px;white-space:pre}');
 
@@ -54,6 +55,10 @@ export default {
     const dawnTimes = ['auto', 'dawn', 'morning', 'day', 'evening', 'night'];
     registerSetting({ id: 'world.time', group: 'World', label: 'Time of day (auto = your clock; the time button also sets this)', type: 'select', options: dawnTimes, value: 'auto', sync: () => daylight.mode, apply: (v) => daylight.setMode(v) });
     registerSetting({ id: 'world.waves', group: 'World', label: 'Wave state (auto = live weather or drifting; the wave button also sets this)', type: 'select', options: ['auto', 'still', 'calm', 'windy', 'gusty', 'stormy'], value: 'auto', sync: () => weather.mode, apply: (v) => weather.setMode(v) });
+    // the round world (world-size.js): off = the old endless sea (no wrapping anywhere), for comparisons; the chunks around the sub are rebuilt
+    registerSetting({ id: 'world.wrap', group: 'World', label: 'Round world (off = the old endless sea)', type: 'bool', value: true, apply: (v) => { setWrapOn(v); } });
+    /** `__game.world`: P (the lap, m), wrap(v) canonical coordinate, shift(c, near) multiple of P to add to a canonical coordinate c to get the copy nearest `near`, canonical(x, z) -> { x, z }, lap() -> { x, z } laps of the active sub (0 inside the first lap) */
+    game.world = { P: WORLD_P, HALF, wrap, shift: frameShift, canonical: (x, z) => ({ x: wrap(x), z: wrap(z) }), lap: () => { const p = game.active.pos; return { x: Math.floor((p.x + HALF) / WORLD_P), z: Math.floor((p.z + HALF) / WORLD_P) }; } };
 
     registerSetting({ id: 'econ.addPearls', group: 'Economy', label: 'Add 1000 pearls', type: 'action', button: '+1000 \u25ce', run: () => { wallet.add(1000); game.toast('+1000 pearls'); } });
     registerSetting({ id: 'econ.unlockAll', group: 'Economy', label: 'Unlock every submarine and all equipment', type: 'action', button: 'Unlock all', run: () => {

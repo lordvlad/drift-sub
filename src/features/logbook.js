@@ -6,6 +6,7 @@
 import { t } from '../i18n.js';
 import { SUBS } from '../fleet.js';
 import { atLevel } from './cosmetics.js';
+import { wrap } from '../world-size.js';
 
 const KEY = 'drift-logbook';
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -26,7 +27,7 @@ const SLOT_TEXT = {
   prop: ['{item} propeller blades can be bought in the Skins tab', '{item} propeller blades unlocked'],
 };
 
-const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1, leaps: 0, maxLeap: 0, isl: [] });   // leaps: water exits that ended in a splash, maxLeap: highest apex over the waves (m), isl: islands seen
+const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDepth: 0, shots: 0, lvl: 1, leaps: 0, maxLeap: 0, isl: [], around: 0 });   // leaps: water exits that ended in a splash, maxLeap: highest apex over the waves (m), isl: islands seen, around: Date.now() of the sub's trip round the world (circ.js), 0 = not yet
 let data = {};
 try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j === 'object') for (const s of Object.keys(SUBS)) if (j[s]) { data[s] = { ...blank(), ...j[s] }; if (!Array.isArray(data[s].isl)) data[s].isl = []; } } catch {}
 /** island place types (field.featuresNear) that count as "islands seen": one entry per island in a sub's `isl` list (feature id, else type:x:z) once the sub has been within ISLAND_SEEN m of it */
@@ -91,7 +92,7 @@ function seeIslands(s, p, g) {
   let added = false;
   for (const f of g.field.featuresNear(p.x, p.z, ISLAND_SEEN) || []) {
     if (!ISLAND_TYPES.has(f.type)) continue;
-    const k = f.id ?? `${f.type}:${Math.round(f.x)}:${Math.round(f.z)}`;
+    const k = f.id ?? `${f.type}:${Math.round(wrap(f.x))}:${Math.round(wrap(f.z))}`;   // canonical place: the same island in every lap
     if (!s.isl.includes(k)) { s.isl.push(k); added = true; }
   }
   if (added) save();
@@ -118,7 +119,10 @@ function track(dt, g = game) {
   if (saveT > 5) { saveT = 0; save(); }
 }
 
-export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, get data() { return data; }, save };
+/** the active sub sailed once round the world (src/circ.js): one entry, the first time only */
+function around(sub) { const s = rec(sub); if (!s.around) { s.around = Date.now(); save(); } }
+
+export const logbook = { stats, info, levelOf, points, tweaksFor, unlocksAt, track, around, get data() { return data; }, save };
 
 export default {
   name: 'logbook',

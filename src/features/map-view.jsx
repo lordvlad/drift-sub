@@ -5,12 +5,13 @@
  * Keys while open (map.js routes keydown here first): arrows pan, + / - zoom, C centre on the sub, B beacon at the cursor (map centre on touch), T track, L layers.
  */
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { t } from '../i18n.js';
+import { t, locale } from '../i18n.js';
 import { addStyle, registerIcons } from '../ui.js';
 import { bus } from '../bus.js';
 import { IconButton, Tabs, useBus } from '../ui/index.js';
 import { bearing, dist, fmtBearing, fmtDepthDiff, fmtDist, fmtPos, getBeacons, getTarget, setTarget, clearTarget, addBeacon, renameBeacon, removeBeacon, beaconName, parseCoords, beaconCap, MAX } from '../nav.js';
 import { MapView, LAYERS, BAND_LABELS, bandColor } from './map-render.js';
+import { flowAt } from './currents.js';
 
 registerIcons({
   mapFold: 'M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z M9 4v13.5 M15 6.5V20',
@@ -23,13 +24,15 @@ registerIcons({
   mpEdit: 'M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4',
   mpUp: 'M6 15l6-6 6 6',
   mpDown: 'M6 9l6 6 6-6',
+  mpCurrent: 'M3 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 M3 14c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 M17.5 4.5L21 8l-3.5 3.5 M3 20c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0',
 });
 
+const FO = { x: 0, z: 0, speed: 0 }, KN = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
 /** state that outlives one opening; `view` is the live MapView while the panel is open */
-export const ctl = { view: null, game: null, layer: LAYERS.includes(load('drift-map-layer')) ? load('drift-map-layer') : 'terrain', track: load('drift-map-track') !== '0', fold: matchMedia('(max-width: 700px)').matches };
+export const ctl = { view: null, game: null, layer: LAYERS.includes(load('drift-map-layer')) ? load('drift-map-layer') : 'terrain', track: load('drift-map-track') !== '0', currents: load('drift-map-currents') !== '0', fold: matchMedia('(max-width: 700px)').matches };
 
 addStyle(`#mapPanel .fbar{align-items:baseline}#mapPanel .fbar .ib{align-self:center}#mapPanel .fbar .gold{font-size:13px}
 #mapPanel .mp-pills{display:flex;margin-left:6px}#mapPanel .mp-pills .ctabs{margin:0}
@@ -48,12 +51,13 @@ addStyle(`#mapPanel .fbar{align-items:baseline}#mapPanel .fbar .ib{align-self:ce
 .mp-rb .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-rb .ds{flex:none;opacity:.65;font-size:12px}.mp-rb svg{flex:none}
 .mp-ed{flex:1;margin:3px 4px}.mp-none{padding:2px 12px 10px;opacity:.6;font-size:12px}
 .mp-ro{position:absolute;right:68px;bottom:10px;max-width:calc(100% - 90px);padding:7px 12px;border-radius:12px;background:#031420e6;border:1px solid #9fe3ff33;font-size:12.5px;line-height:1.4;pointer-events:none;text-align:left}
-.mp-ro b{font-weight:600;display:block}.mp-ro[hidden]{display:none}
+.mp-ro b{font-weight:600;display:block}.mp-ro i{font-style:normal;display:block;color:#9fe8ff}.mp-ro i[hidden]{display:none}.mp-ro[hidden]{display:none}
 .mp-zc{position:absolute;right:10px;top:76px;bottom:12px;width:44px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .mp-zs{flex:1;min-height:60px;margin:0;writing-mode:vertical-lr;direction:rtl;width:28px;appearance:slider-vertical;background:transparent;cursor:pointer;accent-color:#ffd21f}
 .mp-leg{position:absolute;left:10px;bottom:50px;display:flex;font-size:10.5px;color:#cfeefc;pointer-events:none}.mp-leg span{display:flex;flex-direction:column;align-items:flex-start;min-width:30px}.mp-leg i{display:block;height:8px;width:100%}.mp-leg em{font-style:normal;margin-top:2px;opacity:.85}
 .mp-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100% - 80px));text-align:center;padding:16px 20px;border-radius:14px;background:#031420d9;border:1px solid #9fe3ff2a;pointer-events:none;font-size:14px;line-height:1.5}.mp-empty small{display:block;margin-top:8px;opacity:.65;font-size:12px}
 .mp-bar{flex:none;display:flex;justify-content:center;gap:clamp(8px,2.6vw,26px);padding:8px 4px max(10px,env(safe-area-inset-bottom))}
+.mp-cl{position:absolute;left:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 100px);padding:5px 10px;border-radius:10px;background:#031420c4;border:1px solid #9fe3ff22;font-size:11.5px;color:#cfeefc;pointer-events:none}.mp-cl i{flex:none;width:44px;height:8px;border-radius:4px;background:linear-gradient(90deg,#7de8ff33,#7de8ffaa,#ffe88cdd)}.mp-cl svg{flex:none}
 .mp-b{display:flex;flex-direction:column;align-items:center;gap:3px;width:76px;font-size:11px;color:#bfe6f6;text-align:center;line-height:1.2}
 #mapPanel .mp-b button.on{background:#ffd21f2e;border-color:#ffd21faa;color:#ffd21f}
 body.kbhint #mapPanel .mp-b [data-key]::after,body.kbhint #mapPanel .mp-zc [data-key]::after{top:-4px;bottom:auto;transform:translate(-50%,-100%)}
@@ -77,6 +81,7 @@ const act = {
     g.toast(b ? t('Beacon placed: {name}', { name: beaconName(b) }) : beaconCap() < MAX ? t('All buoys are out: remove one in the list, or get more buoys from the shop.') : t('All {n} buoys are out: remove one in the list to place another.', { n: MAX }));
   },
   track() { ctl.track = !ctl.track; store('drift-map-track', ctl.track ? '1' : '0'); if (ctl.view) ctl.view.setTrack(ctl.track); ctl.game.toast(t(ctl.track ? 'track on' : 'track off')); bus.emit('maplayer'); },
+  currents() { ctl.currents = !ctl.currents; store('drift-map-currents', ctl.currents ? '1' : '0'); if (ctl.view) ctl.view.setCurrents(ctl.currents); ctl.game.toast(t(ctl.currents ? 'currents on' : 'currents off')); bus.emit('maplayer'); },
   layers() { setLayer(LAYERS[(LAYERS.indexOf(ctl.layer) + 1) % LAYERS.length]); },
   clear() { clearTarget(); },
   zoom(f) { const v = ctl.view; if (v) v.zoomBy(f); },
@@ -110,8 +115,8 @@ export function mapKey(e) {
   const k = e.code, step = 28;
   if (k === 'ArrowLeft') v.panPx(step, 0); else if (k === 'ArrowRight') v.panPx(-step, 0); else if (k === 'ArrowUp') v.panPx(0, step); else if (k === 'ArrowDown') v.panPx(0, -step);
   else if (k === 'Equal' || k === 'NumpadAdd' || e.key === '+') act.zoom(1.25); else if (k === 'Minus' || k === 'NumpadSubtract' || e.key === '-') act.zoom(0.8);
-  else if (e.repeat && /^Key[CBTL]$/.test(k)) return true;
-  else if (k === 'KeyC') act.centre(); else if (k === 'KeyB') act.drop(); else if (k === 'KeyT') act.track(); else if (k === 'KeyL') act.layers();
+  else if (e.repeat && /^Key[CBTLS]$/.test(k)) return true;
+  else if (k === 'KeyC') act.centre(); else if (k === 'KeyB') act.drop(); else if (k === 'KeyT') act.track(); else if (k === 'KeyL') act.layers(); else if (k === 'KeyS') act.currents();
   else return false;
   return true;
 }
@@ -184,6 +189,14 @@ function Targets({ v, g }) {
   );
 }
 
+/** what the arrows on the map mean: only shown while the currents layer is on and something has been discovered */
+function CurrentLegend({ game }) {
+  useBus(['maplayer', 'currents']);
+  const st = game.currents && game.currents.store;
+  if (!ctl.currents || !st || !st.cells) return null;
+  return <div class="mp-cl" style={{ bottom: ctl.layer === 'depth' ? '78px' : '50px' }} aria-hidden="true"><svg viewBox="-8 -8 16 16" width="16" height="16"><path d="M-5 3L0-5 5 3" fill="none" stroke="#ecfaff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span>{t('Ocean current: the arrows point downstream, brighter water flows faster')}</span><i /></div>;
+}
+
 function Legend() {
   useBus('maplayer');
   if (ctl.layer !== 'depth') return null;
@@ -200,7 +213,7 @@ const Cap = ({ label, children }) => <div class="mp-b">{children}<span>{t(label)
 export function MapPanel({ game }) {
   const cvRef = useRef(), stageRef = useRef(), roRef = useRef(), zRef = useRef(), viewRef = useRef();
   const [info, setInfo] = useState({ bounds: undefined }), [, bump] = useReducer((n) => n + 1, 0);
-  useBus(['nav', 'maplayer'], () => { if (ctl.view) ctl.view.invalidate(); });
+  useBus(['nav', 'maplayer', 'currents'], () => { if (ctl.view) ctl.view.invalidate(); });
   useEffect(() => { const id = setInterval(bump, 1500); return () => clearInterval(id); }, []);
 
   useLayoutEffect(() => {
@@ -209,14 +222,17 @@ export function MapPanel({ game }) {
       const box = ro.firstChild; if (x == null) { ro.hidden = true; return; }
       const p = sub(game), a = fmtPos(x, z), c = viewRef.current.cellAt(x, z);
       box.textContent = a.lat + ' ' + a.lon;
-      ro.lastChild.textContent = t('Bearing') + ' ' + fmtBearing(bearing(p.x, p.z, x, z)) + ' \u00b7 ' + fmtDist(dist(p.x, p.z, x, z)) + ' \u00b7 ' + t('Depth') + ' ' + (c ? fmtDepthDiff(c.h) : t('unexplored'));
+      ro.children[1].textContent = t('Bearing') + ' ' + fmtBearing(bearing(p.x, p.z, x, z)) + ' \u00b7 ' + fmtDist(dist(p.x, p.z, x, z)) + ' \u00b7 ' + t('Depth') + ' ' + (c ? fmtDepthDiff(c.h) : t('unexplored'));
+      { const cur = ro.children[2]; let txt = '';
+        if (ctl.currents && game.currents && game.currents.discovered(x, z)) { const dg = flowAt(x, z, FO); if (dg === dg) txt = t('Current') + ' ' + t('{v} kn', { v: KN.format(FO.speed * 1.94384) }) + ' \u00b7 ' + t('flows towards') + ' ' + fmtBearing(dg); }
+        cur.textContent = txt; cur.hidden = !txt; }
       ro.hidden = false;
     };
     const v = viewRef.current = new MapView(cv, game, {
       onView: (f) => { if (zRef.current) zRef.current.value = String(Math.round(f * 1000)); },
       onCursor: showReadout, onLms: bump, onBounds: (b) => setInfo({ bounds: b }),
     });
-    ctl.view = v; ctl.game = game; v.layer = ctl.layer; v.track = ctl.track; v.setTouch(matchMedia('(pointer: coarse)').matches);
+    ctl.view = v; ctl.game = game; v.layer = ctl.layer; v.track = ctl.track; v.showCur = ctl.currents; v.setTouch(matchMedia('(pointer: coarse)').matches);
     v.resize(); v.start();
     // pointer: drag / pinch / tap
     const ptrs = new Map(); let down = null, moved = false, pinch = 0;
@@ -265,13 +281,14 @@ export function MapPanel({ game }) {
       <div class="mp-stage" ref={stageRef}>
         <canvas class="mp-cv" ref={cvRef} tabindex={0} role="application" aria-label={t('Map')} />
         {v && <Targets v={v} g={game} />}
-        <div class="mp-ro" ref={roRef} hidden><b></b><span></span></div>
+        <div class="mp-ro" ref={roRef} hidden><b></b><span></span><i hidden></i></div>
         <div class="mp-zc">
           <IconButton icon="mpPlus" label="Zoom in" keyHint="+" onClick={() => act.zoom(1.4)} />
           <input ref={zRef} class="mp-zs" type="range" min="0" max="1000" step="1" aria-label={t('Map zoom')} onInput={(e) => viewRef.current && viewRef.current.setFrac(+e.currentTarget.value / 1000)} />
           <IconButton icon="mpMinus" label="Zoom out" keyHint={'\u2212'} onClick={() => act.zoom(1 / 1.4)} />
         </div>
         <Legend />
+        <CurrentLegend game={game} />
         {empty && (
           <div class="mp-empty">
             {enabled ? t('Head out: the map fills in as you explore.') : t('This browser cannot store the map, so there is nothing to fill. Allow site storage and it is saved between visits.')}
@@ -283,6 +300,7 @@ export function MapPanel({ game }) {
         <Cap label="Centre"><IconButton icon="mpLocate" label="Centre on the sub" keyHint="C" onClick={act.centre} /></Cap>
         <Cap label="Beacon here"><IconButton icon="mpBeacon" label="Drop a beacon here" keyHint="B" onClick={act.drop} /></Cap>
         <Cap label="Track"><IconButton icon="mpTrack" label="Track on / off" keyHint="T" class={ctl.track ? 'on' : ''} aria-pressed={ctl.track} onClick={act.track} /></Cap>
+        <Cap label="Currents"><IconButton icon="mpCurrent" label="Ocean currents on / off" keyHint="S" class={ctl.currents ? 'on' : ''} aria-pressed={ctl.currents} onClick={act.currents} /></Cap>
         <Cap label="Layers"><IconButton icon="mpLayers" label="Map layers" keyHint="L" onClick={act.layers} /></Cap>
         <Cap label="Clear target"><IconButton icon="close" label="Clear target" disabled={!hasTarget} onClick={act.clear} /></Cap>
       </div>

@@ -12,6 +12,7 @@ import { bus } from '../bus.js';
 import { hash2 } from '../noise.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { drift } from '../drift.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import './birds.js';   // the page of this species comes after the seabirds' (page numbers of the older species never move)
 
@@ -86,6 +87,7 @@ function pathAt(pd, path, s, o = _pp) {
 
 // ───────────────────────────── one turtle ─────────────────────────────
 let STAG = 0;   // probe stagger (spreads the seabed probes over 3 frames)
+const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a swimming turtle (nesting turtles on a beach: 0)
 class Turtle {
   constructor(scene, geo, group) {
     this.group = group; this.sp = SP; this.mat = makeCreatureMaterial({ mode: 'flap', amp: 0.12, freq: 3, wave: 2 }); this.u = this.mat.userData.u;
@@ -155,6 +157,7 @@ class Turtle {
     this.pitch += (clamp((wantY - this.pos.y) * 0.22 / Math.max(0.5, spd), -0.5, 0.6) + (atTop && this.breath > 0 ? 0.16 : 0) - this.pitch) * (1 - Math.exp(-dt * 1.4));
     const cp = Math.cos(this.pitch);
     this.pos.x += Math.sin(this.yaw) * cp * spd * dt; this.pos.z += Math.cos(this.yaw) * cp * spd * dt; this.pos.y += Math.sin(this.pitch) * spd * dt;
+    drift.carry(this.pos, DRIFT, dt);
     this.pos.y = Math.max(Math.min(this.pos.y, top), Math.min(floor, top));
     this.roll += (-this.yawRate * 1.4 - this.roll) * (1 - Math.exp(-dt * 2));
     u.uFreq.value = clamp(1.8 + spd * 1.6, 1.8, 5.5); u.uAmp.value = 0.1 + 0.05 * clamp(spd, 0, 2);

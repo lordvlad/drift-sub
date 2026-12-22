@@ -19,15 +19,18 @@
  *   - the bearing rail (heading, ticks, letters, target and buoy diamonds) is not drawn here: it shares the top-centre arc with the hydrophone (equipment-hud.js HydrophoneHud),
  *     fed by `wps` (below).
  * Debug: `__game.navHud` = { wps, nav (the nav.js target / beacon functions), own, vis, sonar, mapS, box, redraw(), size(v), tap(), update(dt) (timing / allocation checks) }.
- * No per-frame allocations except the style strings of moving DOM elements.
+ * The world is round (world-size.js): targets, buoys, landmarks and seamap tiles are canonical; every `wps` entry keeps them in x, z and the copy nearest the sub in fx, fz (what the minimap, the chip
+ * markers and the rail use); bearings and distances take the short way round; positions read as nav.js labels (latitude folds over the poles). No per-frame allocations except the style strings of moving DOM elements.
  */
 import { addStyle, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
 import { t } from '../i18n.js';
 import { registerSetting } from '../settings.js';
-import { railOn, setRail, getTarget, setTarget, clearTarget, getBeacons, addBeacon, removeBeacon, MAX, beaconCap, setBeaconCap, bearing, headingOf, angleDiff, fmtPos, fmtBearing, fmtDist, fmtDepthDiff, beaconName, targetName, trackLen, trackAt } from '../nav.js';
+import { railOn, setRail, getTarget, setTarget, clearTarget, getBeacons, addBeacon, removeBeacon, MAX, beaconCap, setBeaconCap, bearing, dist, headingOf, angleDiff, fmtPos, fmtBearing, fmtDist, fmtDepthDiff, beaconName, targetName, trackLen, trackAt } from '../nav.js';
+import { frameShift, delta } from '../world-size.js';
 import { TILE, CELL } from '../seamap-store.js';
 import { KIND_COLOR, SONAR } from './equipment-hud.js';
+import { paintCells, chevrons } from './currents.js';
 
 const CFG = { radius: 200, arrive: 20 };
 registerSetting({ id: 'nav.radius', group: 'Misc', label: 'Minimap radius (m)', type: 'number', min: 50, max: 1000, step: 10, value: 200, apply: (v) => { CFG.radius = v; } });
@@ -48,17 +51,18 @@ let mapS = 120, pad = 12, rN = 8, userS = 0, wantS = -1, fontN = '700 10px sans-
 let posX = 1e9, posZ = 1e9, fontFam = 'sans-serif', lms = [], lmT = 0;
 try { const v = +localStorage.getItem('drift-nav-size'); if (v >= MIN_S && v <= MAX_S) userS = Math.round(v); } catch {}
 
-// ---- waypoints: the target first, then the beacons (rebuilt on nav events; distances are refreshed every frame without allocating) ----
+// ---- waypoints: the target first, then the beacons (rebuilt on nav events; distances are refreshed every frame without allocating). x, z are canonical (stored); fx, fz the copy nearest to the sub (the frame it moves in) ----
 const wps = []; let wpN = 0;
 function rebuild() {
   wps.length = 0; const tg = getTarget();
-  if (tg) wps.push({ tg: true, id: tg.id, kind: tg.kind, name: targetName(tg), x: tg.x, z: tg.z, y: tg.y, hy: tg.y !== undefined, d: 0, brg: 0, key: -1, text: '' });
-  for (const b of getBeacons()) if (!(tg && tg.kind === 'beacon' && tg.id === b.id)) wps.push({ tg: false, id: b.id, kind: 'beacon', name: beaconName(b), x: b.x, z: b.z, y: b.y, hy: true, d: 0, brg: 0, key: -1, text: '' });
+  if (tg) wps.push({ tg: true, id: tg.id, kind: tg.kind, name: targetName(tg), x: tg.x, z: tg.z, fx: tg.x, fz: tg.z, y: tg.y, hy: tg.y !== undefined, d: 0, brg: 0, key: -1, text: '' });
+  for (const b of getBeacons()) if (!(tg && tg.kind === 'beacon' && tg.id === b.id)) wps.push({ tg: false, id: b.id, kind: 'beacon', name: beaconName(b), x: b.x, z: b.z, fx: b.x, fz: b.z, y: b.y, hy: true, d: 0, brg: 0, key: -1, text: '' });
   wpN = wps.length;
 }
 function refreshWps(px, pz) {
   for (let i = 0; i < wpN; i++) {
-    const w = wps[i]; w.d = Math.hypot(w.x - px, w.z - pz); w.brg = bearing(px, pz, w.x, w.z);
+    const w = wps[i]; w.fx = w.x + frameShift(w.x, px); w.fz = w.z + frameShift(w.z, pz);
+    w.d = dist(px, pz, w.x, w.z); w.brg = bearing(px, pz, w.x, w.z);   // the short way round the world
     const key = w.d < 1000 ? Math.round(w.d / 5) : 1e6 + Math.round(w.d / 50);   // the text only changes with this
     if (key !== w.key) { w.key = key; w.text = w.name + ' · ' + fmtDist(w.d); }
   }
@@ -80,19 +84,25 @@ function drawMap(px, pz) {
   const sm = G.seamap;
   if (sm) {
     const far = (R + TILE) * (R + TILE), lim2 = lim * lim;
-    for (const tl of sm.tiles.values()) {
+    for (const tl of sm.tiles.values()) {   // tiles are canonical: placed at the copy nearest the sub
       if (!tl || !tl.m) continue;
-      const tx = tl.cx * TILE + TILE / 2 - px, tz = tl.cz * TILE + TILE / 2 - pz;
+      const ox = delta(px, tl.cx * TILE), oz = delta(pz, tl.cz * TILE), tx = ox + TILE / 2, tz = oz + TILE / 2;
       if (tx * tx + tz * tz > far) continue;
       for (let n = 0; n < 16; n++) {
         if (!(tl.m & (1 << n))) continue;
-        const dx = tl.cx * TILE + ((n & 3) + 0.5) * CELL - px, dz = tl.cz * TILE + ((n >> 2) + 0.5) * CELL - pz;
+        const dx = ox + ((n & 3) + 0.5) * CELL, dz = oz + ((n >> 2) + 0.5) * CELL;
         if (dx * dx + dz * dz > lim2) continue;
         const ht = tl.h[n] / 10;
         c.fillStyle = ht > 0 ? LAND : (CELL_COL[tl.k[n]] || CELL_COL[0])[Math.min(BANDS - 1, ((-ht) / 25) | 0)];
         c.fillRect(h + (dx - CELL / 2) * k, h + (dz - CELL / 2) * k, cs, cs);
       }
     }
+  }
+  // discovered ocean currents: shading and chevrons (only what the sub has been in)
+  if (G.currents && G.currents.store.cells) {
+    curR = R; curK = k; curC = c; curH = h; curPx = px; curPz = pz; curSc = sc;
+    paintCells(px - lim, pz - lim, px + lim, pz + lim, CELL, curCell);
+    chevrons(px - R, pz - R, px + R, pz + R, 96, curChevron);
   }
   // track of the last ten minutes
   const cut = Date.now() - TRACK_MS; c.fillStyle = 'rgba(255,210,31,.85)';
@@ -102,7 +112,7 @@ function drawMap(px, pz) {
   }
   // landmarks
   for (let i = 0; i < lms.length; i++) {
-    const l = lms[i], dx = l.x - px, dz = l.z - pz; if (dx * dx + dz * dz > R * R) continue;
+    const l = lms[i], dx = delta(px, l.x), dz = delta(pz, l.z); if (dx * dx + dz * dz > R * R) continue;   // landmarks are canonical
     const x = h + dx * k, y = h + dz * k, ty = l.type;
     if (ty === 'volcano' || ty === 'magma' || ty === 'vent') { c.fillStyle = '#ff9a4d'; c.beginPath(); c.moveTo(x, y - 4 * sc); c.lineTo(x + 3.6 * sc, y + 3 * sc); c.lineTo(x - 3.6 * sc, y + 3 * sc); c.closePath(); c.fill(); }
     else if (ty === 'wreck') { c.fillStyle = '#f2fbff'; c.fillRect(x - 2.5 * sc, y - 2 * sc, 5 * sc, 4 * sc); }
@@ -110,7 +120,7 @@ function drawMap(px, pz) {
   }
   // beacons and the target (the target stays pinned to the rim when out of range)
   for (let i = wpN - 1; i >= 0; i--) {
-    const w = wps[i], dx = w.x - px, dz = w.z - pz, d2 = dx * dx + dz * dz;
+    const w = wps[i], dx = w.fx - px, dz = w.fz - pz, d2 = dx * dx + dz * dz;
     if (d2 > R * R) {
       if (!w.tg) continue;
       const a = Math.atan2(dx, -dz), x = h + Math.sin(a) * (h - 6), y = h - Math.cos(a) * (h - 6);
@@ -120,6 +130,22 @@ function drawMap(px, pz) {
   }
 }
 const tp = { x: 0, z: 0, t: 0 };
+// discovered ocean currents on the minimap: the shading per 16 m cell (8 colours x 8 alphas, prebuilt) and a chevron per 96 m group along the centreline
+const CUR_STYLE = []; for (let ci = 0; ci < 8; ci++) for (let ai = 0; ai < 8; ai++) { const f = ci / 7; CUR_STYLE.push(`rgba(${Math.round(125 + 130 * f)},${Math.round(232)},${Math.round(255 - 115 * f)},${((ai + 1) / 8 * 0.46).toFixed(2)})`); }
+let curR = 0, curK = 1, curC = null, curH = 0, curPx = 0, curPz = 0, curSc = 1;
+const curCell = (i, j, r, g, b, a) => {
+  const dx = (i + 0.5) * CELL - curPx, dz = (j + 0.5) * CELL - curPz; if (dx * dx + dz * dz > curR * curR) return;
+  curC.fillStyle = CUR_STYLE[Math.min(7, ((r - 125) / 130 * 7 + 0.5) | 0) * 8 + Math.min(7, (a / 0.7 * 8) | 0)];
+  const x0 = Math.round(curH + (dx - CELL / 2) * curK), y0 = Math.round(curH + (dz - CELL / 2) * curK);
+  curC.fillRect(x0, y0, Math.round(curH + (dx + CELL / 2) * curK) - x0, Math.round(curH + (dz + CELL / 2) * curK) - y0);   // cells meet exactly: no seams, no doubled alpha
+};
+const curChevron = (x, z, dx, dz, sp) => {
+  const px = x - curPx, pz = z - curPz; if (px * px + pz * pz > curR * curR) return;
+  const c = curC, a = Math.atan2(dx, -dz), s = curSc * (2.4 + Math.min(1.6, sp * 0.6));
+  c.save(); c.translate(curH + px * curK, curH + pz * curK); c.rotate(a);
+  c.beginPath(); c.moveTo(-s, s * 0.55); c.lineTo(0, -s * 0.75); c.lineTo(s, s * 0.55);
+  c.lineWidth = curSc * 2.6; c.strokeStyle = 'rgba(4,20,31,.7)'; c.stroke(); c.lineWidth = curSc * 1.2; c.strokeStyle = 'rgba(236,250,255,.92)'; c.stroke(); c.restore();
+};
 
 // ---- minimap: top layer (not turned): sonar echoes and ping ring, guide rings, cooldown arc on the rim, N marker ----
 function drawTop(px, pz) {
@@ -244,7 +270,7 @@ function drop() {
 }
 function pickUp() {
   const s = G.active; let best = null, bd = PICK_RANGE;
-  for (const b of getBeacons()) { const d = Math.hypot(b.x - s.pos.x, b.z - s.pos.z); if (d < bd) { bd = d; best = b; } }
+  for (const b of getBeacons()) { const d = dist(s.pos.x, s.pos.z, b.x, b.z); if (d < bd) { bd = d; best = b; } }
   if (!best) { G.say(t('No buoy within {n} m', { n: PICK_RANGE })); return; }
   const nm = beaconName(best); removeBeacon(best.id); G.say(t('Buoy picked up: {name}', { name: nm }));
 }
@@ -295,7 +321,7 @@ function placeMarkers(py) {
     const w = wps[i];
     let a = clamp(((w.tg ? 800 : 400) - w.d) / (w.tg ? 200 : 120), 0, 1) * clamp((w.d - 6) / 10, 0, 1);   // in below 800 m (beacons 400 m), out again right at the sub
     if (a > 0) {
-      _v.set(w.x, w.hy ? w.y : py, w.z).applyMatrix4(cam.matrixWorldInverse);
+      _v.set(w.fx, w.hy ? w.y : py, w.fz).applyMatrix4(cam.matrixWorldInverse);
       if (_v.z > -1) a = 0;
       else { _v.applyMatrix4(cam.projectionMatrix); if (Math.abs(_v.x) > 1.05 || Math.abs(_v.y) > 1.05) a = 0; }
     }

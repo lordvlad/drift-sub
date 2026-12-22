@@ -5,6 +5,7 @@ import { sizeMul } from '../species.js';
 import { registerSetting } from '../settings.js';
 import { baseGeometry, KRILL_MODEL_LEN } from '../models/crustaceans.js';
 import { sea } from '../sea.js';
+import { drift } from '../drift.js';
 
 /**
  * A krill swarm (groups/crustaceans.js owns it): thousands of tiny translucent shrimps in ONE draw call. Every member is an instance of a 32 triangle body; the whole cloud is a function of two per-member vectors
@@ -20,6 +21,7 @@ export const KRILL = {
   farK: 22,
   night: 7, day: [14, 26],   // centre depth (m): at night just under the surface, by day this much of the seabed's depth within these limits
   ring: 3,                   // swarms alive at once is the group's swarm pool
+  drift: 1,                  // share of the local water flow (drift.js) that carries a swarm: krill drift with the water
 };
 let memberK = 1;
 registerSetting({ id: 'krill.members', group: 'Misc', label: 'Krill swarm: members per swarm (x)', type: 'number', min: 0.1, max: 2.5, step: 0.05, value: 1, apply: (v) => { memberK = v; } });
@@ -153,6 +155,7 @@ export class KrillSwarm {
     const e = angDiff(this.yaw, want); this.yaw += clamp(e, -0.1 * dt, 0.1 * dt) * (1 + this.fear * 3);
     const sp = this.v * (1 + this.fear * 1.2);
     this.c.x += Math.sin(this.yaw) * sp * dt; this.c.z += Math.cos(this.yaw) * sp * dt;
+    drift.carry(this.c, KRILL.drift, dt);
     const g = Math.max(field.heightAt(this.c.x, this.c.z), field.heightAt(this.c.x + this.R.x, this.c.z), field.heightAt(this.c.x - this.R.x, this.c.z), field.heightAt(this.c.x, this.c.z + this.R.z), field.heightAt(this.c.x, this.c.z - this.R.z));
     if (!this.dbg) this.ty = this.targetY(g, G.phase);
     else this.ty = Math.max(this.ty, g + this.R.y + 3);

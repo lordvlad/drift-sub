@@ -11,6 +11,7 @@ import { DEFER, FAST } from '../spawnplan.js';
 import { islandsNear, meshHeight, loaded as chunksLoaded } from '../shore.js';
 import { hash2, mulberry32 } from '../noise.js';
 import { sea } from '../sea.js';
+import { wrap } from '../world-size.js';
 import { KrillSwarm, KRILL } from './krill.js';
 
 /**
@@ -600,9 +601,10 @@ function sphereSpots(R, k, n, out) {
 // ───────────────────────────── the group ─────────────────────────────
 const LAND_LO = -0.5, LAND_HI = 0.45;   // the wave-washed band of an islet (m over the mean sea level) that goose barnacles take
 const SHORE_SITES = new Map();
-/** the barnacle sites of an islet: a pure function of the island (cached): spots on the rock where the ground crosses the waterline, one per bearing, and the share u for which it hosts barnacles */
+/** the barnacle sites of an islet: a pure function of the island (cached per copy of the island: the spots are in the frame of `isl`, offset isl.sx, isl.sz): spots on the rock where the ground crosses the waterline, one per bearing, and the share u for which it hosts barnacles */
 function shoreSites(f, isl) {
-  let hit = SHORE_SITES.get(isl.id); if (hit) return hit;
+  const key = isl.sx || isl.sz ? isl.id + '@' + (isl.sx || 0) + ',' + (isl.sz || 0) : isl.id;
+  let hit = SHORE_SITES.get(key); if (hit) return hit;
   const s = [], rng = mulberry32(hash2(isl.id | 0, 37, (isl.seed | 0) + 0x6b1e)), rays = 48;
   for (let a = 0; a < rays; a++) {
     const th = ((a + rng()) / rays) * TAU, c = Math.cos(th), sn = Math.sin(th);
@@ -615,7 +617,7 @@ function shoreSites(f, isl) {
   }
   hit = { s, u: mulberry32(hash2(isl.id | 0, 41, (isl.seed | 0) + 0x6b1f))() };
   if (SHORE_SITES.size > 80) SHORE_SITES.clear();
-  SHORE_SITES.set(isl.id, hit);
+  SHORE_SITES.set(key, hit);
   return hit;
 }
 const HULL_SPOTS = 6;
@@ -749,7 +751,7 @@ class CrustaceansGroup {
     }
     if (!list.length) return null;
     list.sort((a, b) => a.x - b.x || a.z - b.z || a.y - b.y);
-    return list[Math.floor(mulberry32(hash2(Math.floor(ft.x), Math.floor(ft.z), 977 + s * 31))() * list.length)];
+    return list[Math.floor(mulberry32(hash2(Math.floor(wrap(ft.x)), Math.floor(wrap(ft.z)), 977 + s * 31))() * list.length)];   // the wreck's canonical place: the same spot in every lap
   }
   findHull(sub, rate) {
     const f = this.field, plan = this.plan, sx = sub.pos.x, sz = sub.pos.z;
@@ -757,7 +759,7 @@ class CrustaceansGroup {
     let best = null, bk = null, bf = null, bs = 0;
     for (const ft of f.featuresNear(sx, sz, 150)) {
       if (ft.type !== 'wreck') continue;
-      const key = (Math.floor(ft.x) * 7919 + Math.floor(ft.z)) | 0;
+      const key = (Math.floor(wrap(ft.x)) * 7919 + Math.floor(wrap(ft.z))) | 0;
       for (let s = 0; s < HULL_SPOTS; s++) {
         const e = plan.entity(this.hullDef, key, s);
         if (!plan.admit(e, rate) || (best && e.u >= best.u)) continue;

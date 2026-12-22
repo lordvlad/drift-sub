@@ -1,5 +1,6 @@
 /**
  * Persistent discovered-map tiles (features/seamap.js). One IndexedDB database 'drift-seamap', store 'tiles', keyPath 'key' = '<seed>:<cx>:<cz>', index 'seed'.
+ * The key is CANONICAL: the world is a torus of WORLD_TILES x WORLD_TILES tiles (1248 = 79,872 m / 64 m), cx and cz are in [-624, 624) (`wrapIdx(i, WORLD_TILES)`); a reveal one lap away lands on the same key. Landmark x, z are canonical metres too.
  * A tile is one 64 m terrain chunk of 4 x 4 cells of 16 m. Heights and landmarks are frozen at discovery time: the world generator may change later,
  * stored tiles stay as they were seen.
  *
@@ -8,7 +9,10 @@
  * Packed bytes (little endian): u8 landmark count, u16 seen mask (bit j*4+i = cell column i, row j), 16 x i16 height in decimetres, 16 x u8 terrain kind (KIND),
  * then per landmark three length-prefixed ASCII strings (type, id, kind) and f32 x, f32 z.
  */
+import { WORLD_P, wrap } from './world-size.js';
 export const FORMAT = 1, TILE = 64, CELLS = 4, CELL = TILE / CELLS;
+/** tiles around the world per axis, and in the whole map */
+export const WORLD_TILES = WORLD_P / TILE, TOTAL_TILES = WORLD_TILES * WORLD_TILES;
 /** terrain kind per cell, by the dominant biome weight; append only, and bump FORMAT when an existing entry changes meaning */
 export const KIND = ['open', 'deep', 'reef', 'bigreef', 'vent', 'magma', 'cave', 'trench', 'wreck', 'meadow'];
 
@@ -16,6 +20,24 @@ const DB = 'drift-seamap', ST = 'tiles';
 const te = new TextEncoder(), td = new TextDecoder();
 
 export const newTile = (cx, cz) => ({ cx, cz, h: new Int16Array(16), k: new Uint8Array(16), m: 0, lm: [], dirty: false });
+
+/**
+ * Fold `from` (a tile of the same place, e.g. an old record stored under an index outside [-624, 624)) into `into`: cells that only `from` has seen are copied,
+ * landmarks `from` has and `into` lacks are added with canonical x, z. True when `into` changed.
+ */
+export function mergeTile(into, from) {
+  let changed = false;
+  for (let n = 0; n < 16; n++) {
+    const bit = 1 << n;
+    if ((from.m & bit) && !(into.m & bit)) { into.h[n] = from.h[n]; into.k[n] = from.k[n]; into.m |= bit; changed = true; }
+  }
+  for (const l of from.lm) {
+    const x = wrap(l.x), z = wrap(l.z);
+    if (into.lm.some((o) => o.type === l.type && Math.round(o.x) === Math.round(x) && Math.round(o.z) === Math.round(z))) continue;
+    into.lm.push({ ...l, x, z }); changed = true;
+  }
+  return changed;
+}
 
 /** tile -> Uint8Array (uncompressed) */
 export function encode(t) {
@@ -103,6 +125,12 @@ export async function putRecords(db, recs) {
 export async function deleteSeed(db, seed) {
   const q = db.transaction(ST, 'readwrite');
   q.objectStore(ST).index('seed').openKeyCursor(IDBKeyRange.only(seed)).onsuccess = (e) => { const c = e.target.result; if (c) { q.objectStore(ST).delete(c.primaryKey); c.continue(); } };
+  await done(q);
+}
+/** delete records by key (one transaction) */
+export async function deleteKeys(db, keys) {
+  const q = db.transaction(ST, 'readwrite'), s = q.objectStore(ST);
+  for (const k of keys) s.delete(k);
   await done(q);
 }
 /** { tiles, bytes, rawBytes } of one seed: the stored size (deflated where it helped) and what it would be uncompressed */
