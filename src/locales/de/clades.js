@@ -18,7 +18,7 @@ registerStrings('de', {
   'Other': 'Sonstige',
   'whales, dolphins, porpoises': 'Wale, Delfine, Schweinswale',
   'seals, sea lions, walrus': 'Robben, Seelöwen, Walross',
-  'dugong': 'Dugong',
+  'dugong, manatee': 'Dugong, Manati',
   'sea turtles': 'Meeresschildkröten',
   'squid, octopus, cuttlefish, nautilus': 'Tintenfische, Kraken, Sepien, Nautilus',
   'shrimp, crabs, isopods': 'Garnelen, Krabben, Asseln',

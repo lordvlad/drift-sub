@@ -132,7 +132,7 @@ describe('species table', () => {
     expect(maxStep).toBeLessThan(0.03); expect(lo).toBe(0); expect(hi).toBeGreaterThan(0.99);
   });
   test('every bestiary species has a row', async () => {
-    const mods = ['birds', 'cephalopods', 'crabs', 'crustaceans', 'cuttlefish', 'deep', 'dugong', 'echinoderms', 'gastropods', 'jellies', 'pelagic', 'pinnipeds', 'shellfish', 'sunfish', 'turtles', 'whaleshark'];
+    const mods = ['birds', 'cephalopods', 'crabs', 'crustaceans', 'cuttlefish', 'deep', 'dugong', 'echinoderms', 'gastropods', 'jellies', 'manatee', 'mangrove-fish', 'mangrove-shore', 'pelagic', 'penguins', 'pinnipeds', 'shellfish', 'sunfish', 'turtles', 'whaleshark'];
     for (const m of mods) await import('../../src/groups/' + m + '.js');
     const { BESTIARY } = await import('../../src/species.js');
     const missing = BESTIARY.filter((s) => !CLIMATE[s.id]).map((s) => s.id);

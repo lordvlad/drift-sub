@@ -14,6 +14,7 @@ import { ROCK_RATES, createRockPlaces } from './biomes-rock.js';
 import { pickRare, applyRare } from './wrecks/place.js';
 import { bus } from './bus.js';
 import { createIslandPlaces } from './biomes-islands.js';
+import { createIcePlaces } from './biomes-ice.js';
 import { registerSetting } from './settings.js';
 import { coralK } from './climate-decor.js';
 
@@ -639,6 +640,8 @@ export function createBiomes(seed, base) {
   }
   // Islands (biomes-islands.js): own rng streams per cell, outside RATES. They remove the ordinary places inside their footprint and are appended to the cell's list after everything else.
   const IS = createIslandPlaces({ CELL, seed, RG, N, N0, base, depthAt, site, rawFeatures, ruinCell, distToLine, ckey, sstep, clamp, mixTint: (...a) => mixTint(...a) });
+  // Icebergs (biomes-ice.js): floating, no R (the terrain never sees them), own rng stream per cell, rolled by the polar weight; they are appended after everything else
+  const ICE = createIcePlaces({ CELL, seed, depthAt, ckey, islandsAround: IS.islandsAround });
   function cellFeatures(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
@@ -676,6 +679,7 @@ export function createBiomes(seed, base) {
     }
     for (const f of IS.cellIslands(ix, iz)) list.push(f);   // islands: they give way to ruin pieces, wrecks and run canyons (biomes-islands.js blocked), never the reverse
     for (const f of ruinCell(ix, iz)) list.push(f);   // ruins: after every other place (ruinClash keeps them off the places above)
+    for (const f of ICE.cellBergs(ix, iz)) list.push(f);   // icebergs: they float over the seabed places, nothing gives way to them
     if (cells.size > 1500) cells.clear();
     cells.set(key, list);
     return list;
@@ -938,6 +942,7 @@ export function createBiomes(seed, base) {
       case 'trench': { if (Math.hypot(x - f.x, z - f.z) >= f.R) break; lineDist(f.line, x, z); const k = (1 - sstep(f.hw * 0.7, f.hw * 1.4, LD)) * taper(LT, 0.2); if (k > w.trench) w.trench = k; break; }
       case 'dropoff': { if (Math.hypot(x - f.x, z - f.z) >= f.R) break; lineDist(f.line, x, z); const k = (1 - sstep(f.wd * 0.8, f.wd * 3, LD)) * taper(LT, 0.14); if (k > w.trench) w.trench = k; break; }
       case 'meadow': { const k = meadowDensity(f, x, z); if (k > w.meadow) w.meadow = k; break; }
+      case 'mangrove': { const k = 1 - sstep(f.rf * 0.85, f.rf * 1.05, Math.hypot(x - f.x, z - f.z)); if (k > w.mangrove) w.mangrove = k; break; }   // the shallow flat of a mangrove coast (the map kind, seamap-store.js KIND)
     }
     if (RK.types.has(f.type)) RK.biomeK(f, x, z, w);
   }
@@ -1006,7 +1011,8 @@ export function createBiomes(seed, base) {
     let p = pubs.get(f);
     if (!p) {
       p = { type: f.type, id: f.rare ? f.rare.id : f.id, x: f.x, z: f.z, r: f.r, f };   // id: the rare wreck's name for named rare wrecks (photo.js forwards it)
-      Object.defineProperty(p, 'y', { get: () => field.heightAt(f.x, f.z), enumerable: true });
+      if (f.type === 'iceberg') p.y = 0;   // a floating place: the waterline, not the seabed under it
+      else Object.defineProperty(p, 'y', { get: () => field.heightAt(f.x, f.z), enumerable: true });
       pubs.set(f, p);
     }
     return p;
@@ -1048,8 +1054,8 @@ export function createBiomes(seed, base) {
     return fl;
   }
 
-  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; IS.reset(); };
-  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands' || id === 'world.wrap') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
+  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; IS.reset(); ICE.reset(); };
+  bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands' || id === 'surface.icebergs' || id === 'world.climate' || id === 'world.wrap') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
   return {
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
     resetCells,
@@ -1062,7 +1068,7 @@ export function createBiomes(seed, base) {
     reef(x, z, r) { return reefL(near(x, z), x, z, r); },
     weights(x, z, w) { return weightsL(near(x, z), x, z, w); },
     surface(x, z, o) { return surfaceL(near(x, z), x, z, o); },
-    pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity, islands: IS,
+    pubOf, toLocal, orientedW, volcanoD, rocks: RK, meadowDensity, islands: IS, ice: ICE,
     /** the island (feature record) whose influence disc contains (x, z), or null: land and shore ground (fauna spawns keep out of it) */
     islandAt(x, z) { const I = near(x, z).isles; for (let i = 0; i < I.length; i++) if (Math.hypot(x - I[i].x, z - I[i].z) < I[i].R) return I[i]; return null; },
     /** seagrass density 0..1 at (x, z): the ragged meadow outline times its sand clearings; 0 outside every meadow */

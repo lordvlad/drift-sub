@@ -50,7 +50,7 @@ export const BIRDS = [
     min: 0, max: 0, value: 110, rare: true, weight: 0.8, len: [1.1, 1.25], span: 3, count: [1, 1], wave: true, far: 500, cruise: [12, 15], alt: [1.2, 5], rad: [0, 0], freq: 6, amp: 0.45, flap: 0.1, rest: 0.25,
     act: { night: 0.3, dawn: 1.2, morning: 1.3, day: 1.2, evening: 1.2 }, prof: { lemon: 0.6, manta: 0.8, barracuda: 1.6, squid: 1.4 } },
   { id: 'puffin', name: 'Atlantic puffin', cls: 'bird', bird: true, zone: 'Above the waves', where: 'at the surface and in the air', look: 'near the surface, over open water or near islands', late: true,
-    min: 0, max: 0, value: 90, rare: true, weight: 1, len: [0.28, 0.32], span: 0.55, count: [3, 8], isl: ['islet'], cruise: [14, 17], alt: [2, 7], rad: [30, 80], freq: 55, amp: 0.9, flap: 1, rest: 0.45,
+    min: 0, max: 0, value: 90, rare: true, weight: 1, len: [0.28, 0.32], span: 0.55, count: [3, 8], isl: ['islet', 'iceberg'], cruise: [14, 17], alt: [2, 7], rad: [30, 80], freq: 55, amp: 0.9, flap: 1, rest: 0.45,
     act: { night: 0.1, dawn: 1.2, morning: 1.4, day: 1.3, evening: 1.1 }, prof: { lemon: 1, manta: 1, barracuda: 1, squid: 1 } },   // the cold-water bird: it follows the climate now (polar and temperate, northern hemisphere: data/climates.js), no longer the sub's profile
 ];
 registerSpecies(PELAGIC.filter((sp) => sp.late));   // the flying fish page (groups/pelagic.js), then these: new pages come last
@@ -94,7 +94,7 @@ function birdMaterial(sp, shoulder) {
 // ───────────────────────────── spawn sites ─────────────────────────────
 const _g = { x: 0, z: 0 };
 const _pm = new THREE.Matrix4(), _pq = new THREE.Quaternion(), _pe = new THREE.Euler(0, 0, 0, 'YXZ'), _pv = new THREE.Vector3(), _ps = new THREE.Vector3();
-const REST = 0, TAKEOFF = 1, FLY = 2, LAND = 3, DIVE = 4, UNDER = 5;
+const REST = 0, TAKEOFF = 1, FLY = 2, LAND = 3, DIVE = 4, UNDER = 5, PERCH = 6;   // PERCH: standing on a ledge of an iceberg (berg-local, game.ice), puffins of the polar north
 
 /** islands near (x, z) of the wanted types (empty when the world has none: the features come from biomes.js islet / volisland / cay places) */
 function islandsNear(field, x, z, types, radius) {
@@ -116,12 +116,13 @@ class Flock {
     this.ST = new Uint8Array(n); this.ALIVE = new Uint8Array(n); this.TM = new Float32Array(n); this.T2 = new Float32Array(n); this.RAD = new Float32Array(n); this.ALT = new Float32Array(n); this.DIR = new Float32Array(n);
     this.PH = new Float32Array(n); this.FL = new Float32Array(n); this.FLT = new Float32Array(n); this.FOLD = new Float32Array(n); this.SZ = new Float32Array(n); this.CR = new Float32Array(n); this.HT = new Float32Array(n);
     this.BB = new Float32Array(n); this.UD = new Float32Array(n); this.UT = new Float32Array(n); this.AB = new Float32Array(n); this.HOME = new Uint8Array(n);
+    this.BG = new Array(n).fill(null); this.HID = new Float64Array(n); this.LX = new Float32Array(n); this.LY = new Float32Array(n); this.LZ = new Float32Array(n); this.LYW = new Float32Array(n);   // perch: the berg, its id, the local spot and heading
     this.RNG = new Array(n).fill(null); this.SID = new Array(n).fill(null);   // per bird: the stream and stable id of its party (shared by the party's members)
     this.nAlive = 0; this.hi = 0; this.scanT = 0; this.def = null; this.leaping = false; this.breaching = false; this.group = null;
   }
   free() { for (let i = 0; i < this.cap; i++) if (!this.ALIVE[i]) return i; return -1; }
   /** a party of n birds around (x, z); home = [x, z] orbit centre (null: free flight); mode 'rest' | 'fly' | 'dive'; the party's stream and id come from `site` */
-  spawnParty(x, z, n, home, mode, sub, site) {
+  spawnParty(x, z, n, home, mode, sub, site, perch = null) {
     const sp = this.sp, col = this.mesh.instanceColor, c = new THREE.Color(), rng = site.rng, R = rng.R, yaw0 = R(0, TAU);
     let first = -1;
     for (let k = 0; k < n; k++) {
@@ -136,7 +137,11 @@ class Flock {
       this.YAW[i] = yaw0 + R(-0.4, 0.4); this.PIT[i] = 0; this.ROL[i] = 0; this.YR[i] = 0; this.FOLD[i] = 0; this.FL[i] = 0; this.FLT[i] = 0; this.UD[i] = 0; this.UT[i] = 0; this.AB[i] = 0;
       this.ALT[i] = R(sp.alt[0], sp.alt[1]); this.HT[i] = R(4, 14);
       this.P[j] = px; this.P[j + 2] = pz;
-      if (mode === 'rest') { this.ST[i] = REST; this.P[j + 1] = wl + this.SZ[i] * 0.05; this.FOLD[i] = 1; this.TM[i] = R(12, 60); this.SP[i] = 0; }
+      if (mode === 'rest' && perch) {   // on the ledges of the berg
+        const s = perch.spots[Math.floor(R(0, perch.spots.length)) % perch.spots.length], lx = s.x + R(-1.2, 1.2), lz = s.z + R(-1.2, 1.2), h = perch.ice.topY(perch.berg, lx, lz);
+        this.ST[i] = PERCH; this.BG[i] = perch.berg; this.HID[i] = perch.berg.id; this.LX[i] = lx; this.LZ[i] = lz; this.LY[i] = h > -1e8 ? h : s.y; this.LYW[i] = s.yaw + R(-1.4, 1.4); this.FOLD[i] = 1; this.TM[i] = R(40, 120); this.SP[i] = 0; this.PIT[i] = 0.3;
+        perch.ice.toWorld(perch.berg, lx, this.LY[i] + this.SZ[i] * 0.1, lz, _pv); this.P[j] = _pv.x; this.P[j + 1] = _pv.y; this.P[j + 2] = _pv.z;
+      } else if (mode === 'rest') { this.ST[i] = REST; this.P[j + 1] = wl + this.SZ[i] * 0.05; this.FOLD[i] = 1; this.TM[i] = R(12, 60); this.SP[i] = 0; }
       else if (mode === 'dive') { this.ST[i] = DIVE; this.ALT[i] = R(12, 20); this.P[j + 1] = wl + this.ALT[i]; this.SP[i] = this.CR[i] * 1.2; this.FOLD[i] = 1; this.PIT[i] = -0.9; }
       else { this.ST[i] = FLY; this.P[j + 1] = wl + this.ALT[i]; this.SP[i] = this.CR[i]; this.TM[i] = R(25, 90); this.FLT[i] = 1; this.FL[i] = 1; }
       c.setScalar(R(0.92, 1.08) * GAIN); col.setXYZ(i, c.r, c.g, c.b);
@@ -145,7 +150,7 @@ class Flock {
     return first;   // the index of the party's first bird (-1: none could be placed)
   }
   kill(i) {
-    this.ALIVE[i] = 0; this.nAlive--; this.RNG[i] = null; this.SID[i] = null; this.FOLD[i] = 0; this.FL[i] = 0; this.wing.array[i * 2] = 0; this.wing.array[i * 2 + 1] = 0;
+    this.ALIVE[i] = 0; this.nAlive--; this.RNG[i] = null; this.SID[i] = null; this.BG[i] = null; this.FOLD[i] = 0; this.FL[i] = 0; this.wing.array[i * 2] = 0; this.wing.array[i * 2 + 1] = 0;
     _pm.makeScale(0, 0, 0).toArray(this.mesh.instanceMatrix.array, i * 16);
     while (this.hi > 0 && !this.ALIVE[this.hi - 1]) this.hi--;
     this.mesh.count = this.hi; this.mesh.instanceMatrix.needsUpdate = true; this.wing.needsUpdate = true;
@@ -159,7 +164,12 @@ class Flock {
       const j = i * 3, rng = this.RNG[i], R = rng.R; let st = this.ST[i], x = this.P[j], y = this.P[j + 1], z = this.P[j + 2], yaw = this.YAW[i], v = this.SP[i], yr = 0, pit = this.PIT[i], rol = 0, L = this.SZ[i];
       const wl = sea.waveSlope(x, z, _g), dS = Math.hypot(x - sub.pos.x, z - sub.pos.z);
       this.TM[i] -= dt;
-      if (st === REST) {
+      if (st === PERCH) {
+        const bg = this.BG[i];
+        if (bg && bg.id === this.HID[i] && game.ice) { game.ice.toWorld(bg, this.LX[i], this.LY[i] + L * 0.1, this.LZ[i], _pv); x = _pv.x; y = _pv.y; z = _pv.z; yaw = this.LYW[i] + bg.yaw; }
+        v = 0; pit = 0.3; this.FOLD[i] += (1 - this.FOLD[i]) * (1 - Math.exp(-dt * 4)); this.FLT[i] = 0;
+        if (!bg || bg.id !== this.HID[i] || this.TM[i] <= 0 || (dS < 12 + sub.speed * 2 && sub.speed > 2) || (dS < 5 && sub.speed > 0.8)) { st = TAKEOFF; this.T2[i] = 0; this.BG[i] = null; v = 1.5; this.FLT[i] = 1; this.FL[i] = 1; yaw += R(-0.3, 0.3); }
+      } else if (st === REST) {
         y = wl + L * 0.05; v = 0.12; this.FOLD[i] += (1 - this.FOLD[i]) * (1 - Math.exp(-dt * 4)); this.FLT[i] = 0;
         yaw += (0.08 * Math.sin(this.TM[i] * 0.3 + this.PH[i]) + 0.04 * Math.sin(this.TM[i] * 0.77)) * dt;
         const sy = Math.sin(yaw), cy = Math.cos(yaw);
@@ -216,7 +226,7 @@ class Flock {
       }
       this.ST[i] = st;
       // bank into turns; eased roll
-      const want = st === REST || st === UNDER ? rol : st === DIVE ? 0 : -clamp(Math.atan((v * yr) / 9.81) * 1.1, -0.9, 0.9);
+      const want = st === REST || st === UNDER || st === PERCH ? rol : st === DIVE ? 0 : -clamp(Math.atan((v * yr) / 9.81) * 1.1, -0.9, 0.9);
       this.ROL[i] += (want - this.ROL[i]) * (1 - Math.exp(-dt * (st === REST ? 6 : 3)));
       this.FL[i] += (this.FLT[i] - this.FL[i]) * (1 - Math.exp(-dt * 5)); this.PIT[i] = pit; this.SP[i] = v; this.YAW[i] = yaw;
       this.P[j] = x; this.P[j + 1] = y; this.P[j + 2] = z;
@@ -233,7 +243,7 @@ class Flock {
     const sp = this.sp;
     for (let i = 0; i < this.hi; i++) {
       if (!this.ALIVE[i]) continue;
-      const j = i * 3, st = this.ST[i], flying = st !== REST && st !== UNDER, plunge = (st === DIVE && this.P[j + 1] - sea.waterline(this.P[j], this.P[j + 2]) < 3) || (st === UNDER && this.UT[i] < 0.6);
+      const j = i * 3, st = this.ST[i], flying = st !== REST && st !== UNDER && st !== PERCH, plunge = (st === DIVE && this.P[j + 1] - sea.waterline(this.P[j], this.P[j + 2]) < 3) || (st === UNDER && this.UT[i] < 0.6);
       emit(sp, 'bird', (flying ? sp.span * 0.8 : this.SZ[i] * 1.2), this.P[j], this.P[j + 1], this.P[j + 2], { maxDist: 260, minFrac: 0.004, flag: plunge ? this : null, info: plunge ? { plunge: true } : null });
     }
   }
@@ -324,7 +334,9 @@ class BirdGroup {
     } else if (sp.isl) return false;   // island-bound and no island: the species does not appear
     else if (!sp.wave) home = [x + R(-30, 30), z + R(-30, 30)];
     const n = count ?? rng.int(sp.count[0], sp.count[1]);
-    const i0 = f.spawnParty(x, z, n, home, mode || (rng() < sp.rest ? 'rest' : 'fly'), sub, site);
+    let perch = null;   // a party at an iceberg may sit on its ledges (the live berg and its spots, game.ice)
+    if (it && it.type === 'iceberg' && this.game.ice) { const l = this._pb || (this._pb = []); this.game.ice.near(it.x, it.z, 12, l); for (const b of l) if (b.id === it.id) { const sl = this.game.ice.spots(b, 3); if (sl.length) perch = { ice: this.game.ice, berg: b, spots: sl }; break; } }
+    const i0 = f.spawnParty(x, z, n, home, mode || (rng() < sp.rest ? 'rest' : 'fly'), sub, site, perch);
     if (i0 >= 0 && !it) this.fauna.plan.follow(site, new PartyAnchor(f, i0, site.sid));   // a party at a cell site: its first bird is the anchor (island parties belong to their island slot)
     return true;
   }

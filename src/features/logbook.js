@@ -31,7 +31,7 @@ const blank = () => ({ dist: 0, time: 0, dives: 0, d30: 0, d60: 0, d90: 0, maxDe
 let data = {};
 try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j === 'object') for (const s of Object.keys(SUBS)) if (j[s]) { data[s] = { ...blank(), ...j[s] }; if (!Array.isArray(data[s].isl)) data[s].isl = []; } } catch {}
 /** island place types (field.featuresNear) that count as "islands seen": one entry per island in a sub's `isl` list (feature id, else type:x:z) once the sub has been within ISLAND_SEEN m of it */
-const ISLAND_TYPES = new Set(['islet', 'volisland', 'cay']), ISLAND_SEEN = 150, ISLAND_MAX = 500;
+const ISLAND_TYPES = new Set(['islet', 'volisland', 'cay', 'mangrove']), ISLAND_SEEN = 150, ISLAND_MAX = 500;
 const rec = (sub) => data[sub] ||= blank();
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch {} };
 

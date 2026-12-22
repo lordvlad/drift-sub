@@ -5,6 +5,9 @@
 import { PLUME } from './plumes.js';
 import { isletStack } from './landmarks-rock.js';
 import { islandTemplates } from './models/landmarks-island.js';
+import { mangroveTemplates } from './models/landmarks-mangrove.js';
+import { variant, FK } from './templates.js';
+import { hash2 } from './noise.js';
 
 const R = (rng, a, b) => a + rng() * (b - a);
 const pickFrom = (rng, a) => a[Math.floor(rng() * a.length)];
@@ -12,6 +15,8 @@ const inChunk = (c, x, z) => x >= c.x0 && x < c.x0 + c.CS && z >= c.z0 && z < c.
 
 let ITc = null;
 const IT = () => ITc || (ITc = islandTemplates(1301));
+let MTc = null;
+const MT = () => MTc || (MTc = mangroveTemplates(2207));
 
 /** loose rocks and pebbles on the ground of an island around the shore band: n tries inside the chunk */
 function boulders(f, c, rng, n, maxD, lo, hi, tintHex, sMax) {
@@ -72,9 +77,64 @@ function cay(f, c, rng) {
   boulders(f, c, rng, f.ring ? 5 : 3, (f.ring ? f.Rr + f.wd : f.rho) * 1.05, 0.2, 2.5, 0xb8aa8c, 0.9);
 }
 
+// ------------------------------------------------------------------------------------------------------------ mangrove coast
+const sstep = (a, b, x) => { const q = x < a ? 0 : x > b ? 1 : (x - a) / (b - a); return q * q * (3 - 2 * q); };
+/** lattice step (m) per site kind: 0 mangrove tree, 1 root thicket in the flat, 2 pneumatophore patch on the mud, 3 seagrass tuft */
+const MG_G = [5.8, 5.6, 3.6, 4.4];
+/**
+ * The decor sites of a mangrove coast inside [x0, x1) x [z0, z1): a jittered lattice per kind in the canonical frame of the place (`f.sx`, `f.sz`), every cell draws from a hash of
+ * (cell, island seed), so a chunk never depends on which chunk was built first and a lap away looks the same. A site is kept by the ground height and a patchy 'thicket' noise
+ * (trees: on the banks and in the shallows down to 1.15 m of water, thinned by the tropical density of the island; thickets: 0.3-2 m under the water; pneumatophores: on the wet mud edge;
+ * seagrass: 0.3-2.6 m under the water in beds). `cb(kind, x, y, z, a, b, yaw)` gets two draws 0..1 (variant, size) and a yaw. The chunk decor and the far view (features/island-lod.js) both call it.
+ */
+export function mangroveSites(f, field, x0, z0, x1, z1, cb, only = -1) {
+  const sx = f.sx, sz = f.sz, seed = f.seed | 0, reachT = f.rho * 1.3 + f.wob, reachF = f.rf + f.wob;
+  for (let kind = only < 0 ? 0 : only, ke = only < 0 ? 4 : only + 1; kind < ke; kind++) {
+    const G = MG_G[kind], reach = kind === 3 ? reachF : kind === 1 ? Math.min(reachF, reachT + 14) : reachT, r2 = reach * reach;
+    const i0 = Math.floor((x0 - sx) / G), i1 = Math.floor((x1 - sx) / G), j0 = Math.floor((z0 - sz) / G), j1 = Math.floor((z1 - sz) / G);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const h = hash2(i, j, seed + kind * 7919), h2 = hash2(j + 977, i - 311, seed ^ (0x5a17 + kind));
+      const x = sx + (i + 0.12 + 0.76 * ((h & 1023) / 1024)) * G, z = sz + (j + 0.12 + 0.76 * (((h >>> 10) & 1023) / 1024)) * G;
+      if (x < x0 || x >= x1 || z < z0 || z >= z1 || (x - f.x) * (x - f.x) + (z - f.z) * (z - f.z) > r2) continue;
+      const u = ((h >>> 20) & 1023) / 1024, a = (h2 & 1023) / 1024, b = ((h2 >>> 10) & 1023) / 1024, yaw = ((h2 >>> 20) & 1023) / 1024 * 6.2832;
+      if (u > (kind === 0 ? 0.95 * f.dens : kind === 1 ? 0.45 * f.dens : kind === 2 ? 0.55 : 0.5)) continue;   // the largest chance of the kind: most cells end here before the ground is sampled
+      const th = field.noise((x - sx) * 0.05 + f.o * 0.7, (z - sz) * 0.05 - 3), y = field.heightAt(x, z);
+      const m = sstep(-0.45, 0.35, th);   // 0..1: where the thickets are
+      if (kind === 0) { if (y < -1.4 || y > 1.5 || u > f.dens * (0.15 + 0.85 * m) * (y > -0.25 ? 0.95 : 0.95 * (1 - sstep(-0.25, -1.4, y)))) continue; }
+      else if (kind === 1) { if (y < -2.3 || y > -0.3 || u > 0.45 * f.dens * (0.25 + 0.75 * m)) continue; }
+      else if (kind === 2) { if (y < -0.45 || y > 0.55 || u > 0.55 * (0.2 + 0.8 * m)) continue; }
+      else if (y < -2.6 || y > -0.3 || u > 0.5 || field.noise((x - sx) * 0.07 + f.o, (z - sz) * 0.07 + 9) < -0.1) continue;
+      cb(kind, x, y, z, a, b, yaw);
+    }
+  }
+}
+
+const UPN = [0, 1, 0], GRASS = [0x5f9a3e, 0x4a8f45, 0x6c9a35];
+/** mangrove trees on stilted roots (blocking the sub with soft colliders), root thickets under the water, pneumatophores on the mud, a lawn of seagrass in the shallows */
+function mangrove(f, c, rng) {
+  const { out, colliders, weeds } = c, M = MT(), T = M.trees, TH = M.thickets, SP = M.spikes, REACH = [2.2, 1.8, 2.6];
+  mangroveSites(f, c.field, c.x0, c.z0, c.x0 + c.CS, c.z0 + c.CS, (kind, x, y, z, a, b, yaw) => {
+    if (kind === 0) {
+      const k = Math.min(2, Math.floor(a * 3)), s = 0.85 + 0.65 * b;
+      out.place(T[k], x, y, z, yaw, s, s, s, c.nrm, 0, null, 1);
+      colliders.push(x, y + 0.8 * s, z, 0.5 * REACH[k] * s + 0.35, 0.12);
+    } else if (kind === 1) {
+      const k = a < 0.5 ? 0 : 1, s = 0.8 + 0.5 * b;
+      out.place(TH[k], x, y, z, yaw, s, s, s, c.nrm, 0, null, 1);
+      colliders.push(x, y + 0.5 * s, z, 0.75 * s, 0.12);
+    } else if (kind === 2) {
+      out.place(SP[a < 0.5 ? 0 : 1], x, y, z, yaw, 0.8 + 0.6 * b, 0.8 + 0.6 * b, 0.8 + 0.6 * b, c.nrm, 0.1, null, 0);
+    } else {
+      const s = 1.1 + 0.4 * b, sy = 0.9 + 0.3 * a;
+      out.place(variant(c.T.meadow, a), x, y - 0.03, z, yaw, s, sy, s, UPN, 0.05, c.tint(GRASS[Math.floor(b * 2.99)], (a - 0.5) * 0.3));
+      if (b < 0.1) { weeds.push(x, y, z, 0.5 * sy); c.addFlora(FK.seagrass, x, y, z, 0.4 * sy); }
+    }
+  });
+}
+
 /** DECOR table entries for landmarks.js: (feature, chunk, rng) with the shared landmark templates passed in */
 export function islandDecor(getLT) {
-  return { islet, volisland: (f, c, rng) => volisland(f, c, rng, getLT()), cay };
+  return { islet, volisland: (f, c, rng) => volisland(f, c, rng, getLT()), cay, mangrove };
 }
 /** warm the palm templates (start-up work slice) */
-export function warmIslands() { IT(); }
+export function warmIslands() { IT(); MT(); }

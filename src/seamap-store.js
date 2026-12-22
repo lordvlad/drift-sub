@@ -13,8 +13,8 @@ import { WORLD_P, wrap } from './world-size.js';
 export const FORMAT = 1, TILE = 64, CELLS = 4, CELL = TILE / CELLS;
 /** tiles around the world per axis, and in the whole map */
 export const WORLD_TILES = WORLD_P / TILE, TOTAL_TILES = WORLD_TILES * WORLD_TILES;
-/** terrain kind per cell, by the dominant biome weight; append only, and bump FORMAT when an existing entry changes meaning */
-export const KIND = ['open', 'deep', 'reef', 'bigreef', 'vent', 'magma', 'cave', 'trench', 'wreck', 'meadow'];
+/** terrain kind per cell, by the dominant biome weight. APPEND ONLY. FORMAT rule: appending a kind (mangrove, v1.4) needs no bump, old records only hold the ids they were written with and read as before; bump FORMAT only when an existing entry changes meaning (a bump makes every stored tile unreadable). A record that holds an id this build does not know (written by a newer build, e.g. synced from another device) reads that cell as 'open' (`decode`). */
+export const KIND = ['open', 'deep', 'reef', 'bigreef', 'vent', 'magma', 'cave', 'trench', 'wreck', 'meadow', 'mangrove'];
 
 const DB = 'drift-seamap', ST = 'tiles';
 const te = new TextEncoder(), td = new TextDecoder();
@@ -63,6 +63,7 @@ export function decode(d, cx, cz) {
     let o = 0; const nl = dv.getUint8(o++); t.m = dv.getUint16(o, true); o += 2;
     for (let i = 0; i < 16; i++) { t.h[i] = dv.getInt16(o, true); o += 2; }
     t.k.set(d.subarray(o, o + 16)); o += 16;
+    for (let i = 0; i < 16; i++) if (t.k[i] >= KIND.length) t.k[i] = 0;   // an id of a newer build reads as 'open'
     const str = () => { const n = dv.getUint8(o++), s = td.decode(d.subarray(o, o + n)); o += n; return s; };
     for (let i = 0; i < nl; i++) {
       const type = str(), id = str(), kind = str(), x = dv.getFloat32(o, true), z = dv.getFloat32(o + 4, true); o += 8;

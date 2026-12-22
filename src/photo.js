@@ -28,7 +28,7 @@ const PRICE = 3.4;
 /** pearls every recognised animal is worth on top of its species value (keeps a sardine from being worth ~nothing next to a whale: the spread is ~40x, not ~130x) */
 const FLOOR = 18;
 /** base value of a landmark that fills the frame (rare named wrecks: 12; unlisted rock formations: 4) */
-const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2, islet: 5, volisland: 10, cay: 6 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
+const LANDMARK_VALUE = { volcano: 12, magma: 7, vent: 6, trench: 6, bigreef: 4, cave: 4, arch: 4, canyon: 4, wreck: 4, seamount: 4, garden: 3, dropoff: 3, meadow: 2, islet: 5, volisland: 10, cay: 6, mangrove: 7, iceberg: 6 };   // pearls for a rarity-1 subject filling ~the frame, well composed, sharp and lit
 /** pearls for a sunken-ruin subject that fills ~the frame (kind: see landmarks-ruins.js): a column photographed well is worth about a good whale shot, a statue a lot more, the colossus of the city most */
 const RUIN_VALUE = { column: 180, toppled: 160, steps: 150, mosaic: 170, arch: 210, altar: 240, statue: 280, colossus: 410, columns: 260, tower: 190, wall: 140 };
 /** pricing factors, adjustable in the debug menu (defaults = the shipped prices; every number is a multiplier or a shift, read from this cache) */
@@ -59,7 +59,7 @@ export function composition(x, y) {
 }
 /** a subject counts as out of the water when it sits this far (m) above the local waterline (a gull riding the waves does not) */
 const AIR_MARGIN = 0.15;
-const ISLAND = new Set(['islet', 'volisland', 'cay']);   // island landmark types (biomes.js island places; absent in builds without islands)
+const ISLAND = new Set(['islet', 'volisland', 'cay', 'mangrove', 'iceberg']);   // island landmark types (biomes.js island places; absent in builds without islands)
 /** the lens counts as sitting at the waterline (the frame can hold both media) within this height (m) of it */
 const OVER_BAND = 0.6;
 /**

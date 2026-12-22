@@ -16,15 +16,15 @@ import { blob, tube, hash, smooth } from './kit.js';
  */
 
 const TAU = Math.PI * 2;
-const vn = (x, y) => {
+export const vn = (x, y) => {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 };
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-const S = (c, r, g, b) => c.setRGB(r, g, b, THREE.SRGBColorSpace);   // colours below are authored in sRGB
-const K = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
-const mixTo = (c, k, a) => c.lerp(k, clamp(a, 0, 1));
+export const S = (c, r, g, b) => c.setRGB(r, g, b, THREE.SRGBColorSpace);   // colours below are authored in sRGB
+export const K = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);
+export const mixTo = (c, k, a) => c.lerp(k, clamp(a, 0, 1));
 
 // ───────────────────────────── species ─────────────────────────────
 // Shape: cw / cl carapace half width / length, cy rim height, ht / hb dome height above / below the rim, te / be dome exponents (small = flat top, steep rim), wf [back, front] width factor, pw squareness of the outline,
@@ -59,7 +59,7 @@ SPECS.hermitcrab.mouth = [0, 0.012, 0.002];
 
 // ───────────────────────────── building blocks ─────────────────────────────
 /** the carapace: a lens, a dome over and under an outline, a grid of ns around x (2 nh - 1) rings from pole to pole; colorFn(c, { x, y, z, rho, top, th }) */
-function carapace(P, colorFn, bump) {
+export function carapace(P, colorFn, bump) {
   const { ns, nh } = P, R = 2 * nh - 1, pos = [], col = [], c = new THREE.Color(), idx = [];
   const sup = (v) => Math.sign(v) * Math.pow(Math.abs(v), 2 / P.pw);
   const vert = (rho, phi, th, up) => {
@@ -88,7 +88,7 @@ function carapace(P, colorFn, bump) {
 }
 
 /** tag a part: aK = (part, phase, weight along the limb), aP = pivot. A tube's weight runs 0 at its first ring to 1 at its last. */
-function tag(g, part, phase = 0, pivot = [0, 0, 0]) {
+export function tag(g, part, phase = 0, pivot = [0, 0, 0]) {
   const n = g.attributes.position.count, a = new Float32Array(n * 4), b = new Float32Array(n * 3), sides = g.userData.ring, rows = sides ? (n - 1) / sides : 1;
   for (let i = 0; i < n; i++) {
     const w = sides ? (i < n - 1 ? Math.floor(i / sides) / Math.max(1, rows - 1) : 1) : 1;
@@ -99,11 +99,11 @@ function tag(g, part, phase = 0, pivot = [0, 0, 0]) {
   return g;
 }
 
-const lim = (pts, sides, colorFn) => tube(pts, { segs: pts.length, sides, colorFn });   // one ring per point: sharp joints
+export const lim = (pts, sides, colorFn) => tube(pts, { segs: pts.length, sides, colorFn });   // one ring per point: sharp joints
 const mir = (p, s) => [p[0] * s, p[1], p[2]];
 
 /** a leg of the +x (s = 1) or -x side from a spec pair: root inside the body, knee up and out, then down to the ground */
-function walkingLeg(P, p, s, colorFn) {
+export function walkingLeg(P, p, s, colorFn) {
   const sn = clamp(p.z / P.cl, -1, 1), xr = s * (P.cw * (P.wf[0] + (P.wf[1] - P.wf[0]) * (sn + 1) / 2) * Math.sqrt(Math.max(0.06, 1 - sn * sn)) * P.legIn + 0.003), dx = s * Math.cos(p.ang), dz = Math.sin(p.ang), kh = P.kh * p.h;
   const at = (o, y) => [xr + dx * p.L * o, y, p.z + dz * p.L * o];
   const pt = (o, y, r) => [...at(o, y), p.r * r];
@@ -111,7 +111,7 @@ function walkingLeg(P, p, s, colorFn) {
 }
 
 /** a claw (cheliped) of the +x (s = 1) or -x side: arm, palm and two fingers, all part 2 around the shoulder */
-function claw(C, s, colorArm, colorPalm, colorTip, sides = 6, scale = 1) {
+export function claw(C, s, colorArm, colorPalm, colorTip, sides = 6, scale = 1) {
   const o = C.sh, f = (p) => [o[0] * s + (p[0] * s - o[0] * s) * scale, o[1] + (p[1] - o[1]) * scale, o[2] + (p[2] - o[2]) * scale];
   const [r0, r1, r2] = C.r.map((r) => r * scale), pc = f(C.pc), pr = C.pr.map((r) => r * scale), tip = f(C.tip), sh = f(C.sh), el = f(C.el), wr = f(C.wr);
   const arm = lim([[...sh, r0], [...f([(C.sh[0] + C.el[0]) / 2, (C.sh[1] + C.el[1]) / 2 + 0.002, (C.sh[2] + C.el[2]) / 2]), r0 * 1.02], [...el, r1], [...wr, r2]], sides, colorArm);
@@ -126,7 +126,7 @@ function claw(C, s, colorArm, colorPalm, colorTip, sides = 6, scale = 1) {
 }
 
 /** an eye: a short stalk and a ball; part p */
-function eye(base, tip, rs, rb, part, stalkCol, ballCol = 0x0a0a0c) {
+export function eye(base, tip, rs, rb, part, stalkCol, ballCol = 0x0a0a0c) {
   return [tag(lim([[...base, rs], [...tip, rs * 0.9]], 4, (c) => { c.copy(stalkCol); }), part), tag(blob(tip, [rb, rb, rb], ballCol, { w: 7, h: 5 }), part)];
 }
 

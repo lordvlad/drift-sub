@@ -1,5 +1,5 @@
 /**
- * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs, open-water areas, the sunken ruins and the islands (34 pages).
+ * Encyclopedia "Terrain" tab: landforms, volcanic features, caves & arches, reefs, open-water areas, the sunken ruins, the islands and the polar sea (37 pages).
  * Page content: src/data/terrain-sheets.js (each entry documents its unlock `criterion`); the rules are below and
  * mirror those strings. Everything is read from the photo-shot descriptor (shot.landmarks / biomes / depth / coral / weed)
  * plus, for reef variants and camera height, the field around the sub at the moment of the snapshot.
@@ -42,6 +42,22 @@ function cityView(shot, c) {
 function reefAround(game, p) {
   for (const f of game.field.featuresNear(p.x, p.z, 0)) if (f.type === 'bigreef' && Math.hypot(f.x - p.x, f.z - p.z) < f.r) return f;
   return null;
+}
+
+/** at least six sea ice floes within 60 m inside the camera's view, the camera within 8 m of the waterline: { x, y, frac } (NDC centre of the field) or null */
+const _fl = [];
+function floeView(c) {
+  const g = c.game, ice = g.ice, cam = g.camera;
+  if (!ice || !ice.floesNear || Math.abs(cam.position.y - g.sea.waterline(cam.position.x, cam.position.z)) > 8) return null;
+  ice.floesNear(cam.position.x, cam.position.z, 60, _fl);
+  const T = g.THREE, fr = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), v = new T.Vector3();
+  let n = 0, sx = 0, sy = 0;
+  for (let i = 0; i < _fl.length; i += 4) {
+    v.set(_fl[i], g.sea.waterline(_fl[i], _fl[i + 1]), _fl[i + 1]);
+    if (!fr.containsPoint(v)) continue;
+    v.project(cam); sx += v.x; sy += v.y; n++;
+  }
+  return n >= 6 ? { x: sx / n, y: sy / n, frac: 0.4 } : null;
 }
 
 /**
@@ -90,6 +106,10 @@ export const RULES = {
   islet: (s) => lm(s, 'islet', 400, 0.08),
   volisland: (s) => lm(s, 'volisland', 850, 0.12),
   cay: (s) => lm(s, 'cay', 600, 0.08),
+  mangrove: (s) => lm(s, 'mangrove', 400, 0.06),
+  // polar sea (biomes-ice.js, seaice.js): an iceberg within 700 m (shot.landmarks, like the islands), a field of floes in the camera's view
+  iceberg: (s) => lm(s, 'iceberg', 700, 0.08),
+  seaice: (s, b, c) => floeView(c),
 };
 
 /** every terrain page this shot qualifies for: [[id, { x, y, frac }], ...] */

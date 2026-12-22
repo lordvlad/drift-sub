@@ -90,7 +90,7 @@ registerSetting({ id: 'misc.forgetMap', group: 'Misc', label: 'Forget the discov
 function kindAt(field, x, z) {
   field.biomeAt(x, z, W);
   let best = 0, bw = KIND_MIN;
-  for (const [name, w] of [['vent', W.vent], ['magma', W.magma], ['cave', W.cave], ['trench', W.trench], ['wreck', W.wreck], ['bigreef', W.bigreef], ['reef', W.reef], ['meadow', W.meadow], ['deep', W.deep]]) {
+  for (const [name, w] of [['vent', W.vent], ['magma', W.magma], ['cave', W.cave], ['trench', W.trench], ['wreck', W.wreck], ['bigreef', W.bigreef], ['reef', W.reef], ['meadow', W.meadow], ['mangrove', W.mangrove], ['deep', W.deep]]) {
     if (w > bw) { bw = w; best = KIND.indexOf(name); }
   }
   return best;

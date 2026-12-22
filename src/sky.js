@@ -2,7 +2,7 @@
  * The sky seen from above the water: one box that never moves (the vertex shader keeps only the view rotation and pins the depth to the far
  * plane, so it needs no radius and no far plane), drawn last among the opaque objects with depth writes off, so it only fills the pixels nothing
  * else covered. Everything is analytic: zenith / horizon gradient and a sun halo from `daylight.sky`, a sun disc, a moon disc with the real
- * phase, stars at night and cloud bands (cheap value noise) driven by the weather (`weather.cur.cloud`, `dim`). Below the horizon it shows the
+ * phase, stars at night, cloud bands (cheap value noise) driven by the weather (`weather.cur.cloud`, `dim`) and the polar aurora (`AURORA`, strength `uAur` = `daylight.sky.aurora`, skipped entirely while 0). Below the horizon it shows the
  * water colour, so the transparent surface (effects.js Surface) lets the open sea show through where no sea floor is drawn.
  * Under the water (`surface.snell`) the same dome is drawn only inside Snell's window: the view ray is refracted through the wave facet it meets
  * on its way up (the sea sampled once, at the calm-level crossing), the sky for that direction is tinted by the water path like everything else
@@ -33,12 +33,14 @@ export const skyU = {
   uSky2: { value: V3(0, 0, 0) },                       // stars, moon phase angle (rad), lit fraction of the moon
   uSkyT: shared.uTime,
   uNoise: { value: makeNoise() },
+  uAur: { value: 0 },   // aurora strength 0..1 (daylight.sky.aurora, the debug setting sky.aurora): 0 skips the whole curtain code in the dome shader
   uAir: { value: 0 },   // 1 while the camera is above the water (the surface shades its top side, the dome is drawn), else 0
   uDepth: { value: 0 }, uSnell: { value: 1 }, uSnellD: { value: 60 }, uRefr: { value: 1 },   // camera depth under the waterline (m); surface.snell, .snellDepth, .snellRefract: Snell's window seen from below
 };
-let snell = 1, snellD = 60;
+let snell = 1, snellD = 60, aurForce = -1;
 registerSetting({ id: 'surface.snell', group: 'Surface', label: 'Snell window: from below the surface is transparent in a circle of the sky and a mirror outside it (1 = on, 0 = the opaque ceiling)', type: 'number', min: 0, max: 1, step: 1, value: 1, apply: (v) => { snell = v; skyU.uSnell.value = v; } });
 registerSetting({ id: 'surface.snellDepth', group: 'Surface', label: 'Snell window: depth where the sky is fogged away and no longer drawn (m)', type: 'number', min: 5, max: 300, step: 5, value: 60, apply: (v) => { snellD = v; skyU.uSnellD.value = v; } });
+registerSetting({ id: 'sky.aurora', group: 'Surface', label: 'Aurora strength (-1 = by climate and night: polar sea, deep dusk and night; 0..1 forces it anywhere, any hour; clouds still dim it)', type: 'number', min: -1, max: 1, step: 0.05, value: -1, apply: (v) => { aurForce = v; } });
 registerSetting({ id: 'surface.snellRefract', group: 'Surface', label: 'Snell window: refract the sky through the waves (0 = the plain sky behind the surface)', type: 'number', min: 0, max: 1, step: 1, value: 1, apply: (v) => { skyU.uRefr.value = v; } });
 
 export const SKY_GLSL = /* glsl */`
@@ -70,6 +72,31 @@ vec3 stars(vec3 d){
   return mix(vec3(.75, .85, 1.), vec3(1., .9, .75), h13(ip + 3.3)) * b * (.7 + .3 * sin(uSkyT * 2. + h * 90.));
 }`;
 
+/** aurora: two curtains on a circle in the noise lattice (the azimuth `nd` has no seam): each has a lower edge elevation and a height that wander along the azimuth, a patchy brightness,
+ *  vertical rays (two octaves) that shimmer with the time, green at the low edge fading to violet and a pink-red fringe on top. 2 lattice reads per curtain (edge, height) and 3 more (patch, rays) inside it, 2 curtains; a curtain
+ *  reads the rest only where the pixel is inside it. Called only where uAur > 0 (a strict no-op otherwise), for d.y > 0. */
+const AURORA = /* glsl */`
+vec3 aurora(vec3 d){
+  vec2 nd = normalize(d.xz + vec2(1e-4, 0.)), tt = vec2(uSkyT * .009, uSkyT * .004);
+  vec3 acc = vec3(0.);
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i);
+    vec2 o = vec2(fi * 7.3 + 3.1, fi * 4.7 + 1.9), c = nd * 2.3 + o + tt * (1. - 1.7 * fi);
+    float e0 = .07 + .36 * vn(c) + .09 * fi, h = d.y - e0;
+    float hh = .1 + .42 * vn(c * .7 + 11.);
+    if (h > 0. && h < hh) {
+      float u = h / hh, pat = smoothstep(.28, .7, vn(nd * 1.4 + o + 23. + tt * 1.6));
+      float r = .55 * vn(nd * 14. + o * 3. + vec2(uSkyT * .06, uSkyT * .11 * (1. + fi))) + .45 * vn(nd * 37. + o * 5. + vec2(uSkyT * .17, 4.));
+      r = .25 + 1.1 * smoothstep(.22, .72, r);
+      float b = smoothstep(0., .03, h) * exp(-2.6 * u) * (1. - smoothstep(.6, 1., u)) * pat * r * (.85 + .15 * sin(uSkyT * 1.9 + r * 9. + fi * 2.));
+      vec3 col = mix(vec3(.08, 1., .38), vec3(.48, .2, 1.), smoothstep(.12, .62, u));
+      col = mix(col, vec3(1., .12, .38), smoothstep(.55, .95, u) * .55);
+      acc += col * b * (1. - .35 * fi);
+    }
+  }
+  return acc * .52;
+}`;
+
 const VERT = /* glsl */`
 varying vec3 vDir;
 void main(){
@@ -80,6 +107,8 @@ void main(){
 
 /** the sky colour for a unit direction (gradient, clouds with `q1` octaves (shading `q2`), stars, sun disc, moon disc), without the sea colour under the horizon */
 const DOME = /* glsl */`
+uniform float uAur;
+${AURORA}
 vec3 skyDome(vec3 d, int q1, int q2){
   vec3 col = skyGrad(normalize(vec3(d.x, max(d.y, 0.), d.z)));
   float cd = 0.;
@@ -98,6 +127,8 @@ vec3 skyDome(vec3 d, int q1, int q2){
     }
     // stars (the moon and the clouds put them out)
     if (uSky2.x > .01) col += stars(d) * uSky2.x * (1. - cd) * (1. - uSky.z * .8) * (1. - .55 * uSky.y * uSky2.z) * smoothstep(0., .08, e);
+    // aurora (polar night): over the stars and clouds' gaps, put out by cover and a bright moon like the stars
+    if (uAur > .002) col += aurora(d) * uAur * (1. - cd) * (1. - uSky.z * .8) * (1. - .35 * uSky.y * uSky2.z);
     // sun disc
     float sdot = dot(d, uSunDir);
     col = mix(col, uSunDisc * 1.5 + .2, smoothstep(.99973, .99981, sdot) * uSky.x * (1. - cd * .85) * smoothstep(0., .01, e));
@@ -189,6 +220,7 @@ export class Sky {
     u.uSunDir.value.copy(S.sunDir); u.uMoonDir.value.copy(S.moonDir);
     _R.crossVectors(S.moonDir, _up).normalize(); _U.crossVectors(_R, S.moonDir);
     u.uSky.value.set(S.sunUp, S.moonUp, cover, storm);
+    u.uAur.value = aurForce >= 0 ? aurForce : S.aurora;
     const a = S.moonPhase * Math.PI * 2; u.uSky2.value.set(S.stars, a, (1 - Math.cos(a)) * 0.5);
   }
 }

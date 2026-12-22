@@ -37,13 +37,27 @@ Sea slugs and snails live on the seabed and at the surface: Spanish dancers, blu
 
 Lobsters, mantis shrimp, barnacles and krill live on the seabed and in open water: Caribbean spiny lobsters, European lobsters, peacock mantis shrimp, goose barnacles, giant acorn barnacles and krill.
 
+Dugongs and West Indian manatees graze over seagrass meadows and come up to the surface for a breath of air. The manatee also cruises the creeks of the mangrove coast, alone, as a pair or with a calf.
+
 On the islands, seals, sea lions and walruses rest on the rocks and slide into the sea if you come too fast or too close, Sally Lightfoot crabs scuttle over the shore rocks, and green turtles crawl up the sandy beaches at night.
 
+In the warm tropics, mangrove coasts grow out of the shallows: thickets of trees on stilted roots, muddy banks, creeks and a wide, murky flat around them. The mini sub fits through the narrow creeks.
+
+Archerfish cruise the mangrove creeks just under the surface and spit at insects above the water, schools of tiny fry glint between the roots, tarpon roll at the channels, and juvenile lemon sharks circle the shallow flats.
+
+Mudskippers skip over the mud banks and raise their big dorsal fins, fiddler crabs wave one huge claw from their burrows on the open mud, and upside-down jellyfish lie in patches on the sandy bottom of the shallow flat, pulsing slowly.
+
 The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm. At the surface the water ripples around your hull, a cruising sub pushes a bow wave and leaves a foamy wake, and waves that wash over the hull throw spray and leave it wet.
+
+Aurora ribbons of green and violet light drift across the night sky over the polar seas, and show through the surface from below.
 
 Ocean currents flow in deep open water and carry your submarine, small drifters and marine snow along; the map marks the ones you have drifted through.
 
 The sea has climates. Warm turquoise reefs lie near the equator, the water turns cooler and greyer further out and cold and dark near the poles, and different animals live in each. The minimap shows the water temperature and the map has a climate layer.
+
+Icebergs float in the polar seas: white tabular ice above the waves, glowing blue ice below, with low ledges, tunnels and caves you can swim through, and bergy bits and loose sea ice floes around them. The Polar pages of the encyclopedia are for them.
+
+Emperor, Adélie and gentoo penguins live in the cold south. They stand about on icebergs, ice floes and island shores, waddle to the edge and slide down on their bellies, and dive in with a splash. In the water they swim in rafts, leap along the surface and fly underwater, and a calm sub makes them curious. Walruses and seals also rest on the icebergs of the north, and puffins sit on their ledges.
 
 At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
 

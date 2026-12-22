@@ -38,11 +38,17 @@ function install(game) {
     const f = field.findFeature(type, sub.pos.x, sub.pos.z, opts.maxR || 4000);
     if (!f) return null;
     if (f.f.isl) {   // islands: just under the waterline, outside the shore (the ground there is in the water), looking at the island
-      const a = opts.yaw ?? 0.7, sx = Math.sin(a), sz = Math.cos(a), top = f.f.type === 'cay' && f.f.ring ? f.f.Rr + f.f.wd : f.f.rho;
+      const a = opts.yaw ?? 0.7, sx = Math.sin(a), sz = Math.cos(a), top = f.f.type === 'cay' && f.f.ring ? f.f.Rr + f.f.wd : f.f.type === 'mangrove' ? f.f.rf : f.f.rho;
       let D = opts.dist ?? top + 14, x = f.x + sx * D, z = f.z + sz * D;
       for (let k = 0; k < 120 && field.heightAt(x, z) > -(opts.depth ?? 3.2); k++) { D += 5; x = f.x + sx * D; z = f.z + sz * D; }
       sim.gotoXZ(x, z, opts.y ?? -2.2);
       sub.yaw = Math.atan2(f.x - x, f.z - z); sub.pitch = opts.pitch ?? 0.04;
+      return f;
+    }
+    if (f.f.type === 'iceberg') {   // icebergs float: just under the waterline, `dist` (default 1.3 radii + 8 m) from the home position, looking at the berg; opts { yaw, dist, y, pitch }
+      const a = opts.yaw ?? 0.7, D = opts.dist ?? f.r * 1.3 + 8, x = f.x + Math.sin(a) * D, z = f.z + Math.cos(a) * D;
+      sim.gotoXZ(x, z, opts.y ?? -3);
+      sub.yaw = Math.atan2(f.x - x, f.z - z); sub.pitch = opts.pitch ?? 0.02;
       return f;
     }
     const d0 = DEFAULT_VANTAGE[f.type] || { dist: 30, up: 8 }, dist = opts.dist ?? d0.dist, up = opts.up ?? d0.up;

@@ -20,7 +20,7 @@
 export const KV_KEYS = new Set([
   'drift-pearls', 'drift-sold', 'drift-fleet', 'drift-wardrobe', 'drift-logbook', 'drift-commissions', 'drift-gallery', 'drift-enc-hints',
   'drift-seed', 'drift-surfaced', 'drift-pursuit', 'drift-canyon', 'drift-dance',
-  'drift-vf-hint', 'drift-mini-hint', 'drift-dmg-hint', 'drift-bow-hint',
+  'drift-vf-hint', 'drift-mini-hint', 'drift-dmg-hint', 'drift-bow-hint', 'drift-hint-mangrove',
 ]);
 export const SEED_KEY = 'drift-seed';
 /** a localStorage value above this many characters is stored as a chunk instead of inline in the log */

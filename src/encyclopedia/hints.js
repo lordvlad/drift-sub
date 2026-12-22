@@ -82,24 +82,24 @@ function climateText(s) {
 
 function faunaTexts(s) {
   const c = cladeOf(s), deep = s.max >= 100;
-  const where = deep ? t('in the dark, deep water') : s.habitat === 'reef' ? t('around coral reefs') : s.habitat === 'open' ? t('in open water') : t(c.where);
+  const where = deep ? t('in the dark, deep water') : s.habitat === 'reef' ? t('around coral reefs') : s.habitat === 'open' ? t('in open water') : t(s.where || c.where);
   const [lo, hi] = midBand(s.min, s.max);
   const size = range(s.pod) || range(s.party) || range(s.count);
   const rarity = s.rare ? t('Rare, so be patient: most dives pass without one.') : (s.weight || 0) >= 2.5 ? t('Quite common.') : t('Not rare, but not everywhere either.');
   const group = size ? t('Seen in groups of {a} to {b}.', { a: size[0], b: size[1] }) : s.cls === 'school' ? t('Often seen in schools.') : '';
   const time = activeTime(s) ? t(activeTime(s))
     : s.glow ? t('It glows, so it is easiest to see after dusk.') : s.min >= 30 ? t('It is dark where it lives: switch your lamps on.') : t('Daylight helps you see it.');
-  const near = s.habitat === 'reef' ? t('near big reefs') : s.habitat === 'open' ? t('in open water over the shelf') : t(c.near);
+  const near = s.habitat === 'reef' ? t('near big reefs') : s.habitat === 'open' ? t('in open water over the shelf') : t(s.look || c.near);
   if (s.zone) {   // surface species (birds, flying fish): no depth band, a zone instead
     return [
       sentence(t('Found {where}.', { where: t(s.where || c.where) }), climateText(s)),
-      sentence(rarity, group, time, c.how ? t(c.how) : ''),
+      sentence(rarity, group, time, (s.how || c.how) ? t(s.how || c.how) : ''),
       t('Look {near}.', { near: t(s.look || c.near) }),
     ];
   }
   return [
     sentence(t('Lives between {a} and {b} m, {where}.', { a: s.min, b: s.max, where }), climateText(s)),
-    sentence(rarity, group, time, c.how ? t(c.how) : ''),
+    sentence(rarity, group, time, (s.how || c.how) ? t(s.how || c.how) : ''),
     t('Look {near}, between {a} and {b} m.', { near, a: lo, b: hi }),
   ];
 }

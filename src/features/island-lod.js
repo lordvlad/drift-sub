@@ -25,6 +25,8 @@ import { buildPlumes, PLUME } from '../plumes.js';
 import { mulberry32 } from '../noise.js';
 import { AIR } from '../fogpatch.js';
 import { PALM_H } from '../models/landmarks-island.js';
+import { TREE_H } from '../models/landmarks-mangrove.js';
+import { mangroveSites } from '../landmarks-islands.js';
 
 let ON = true;
 registerSetting({ id: 'surface.islandLod', group: 'Surface', label: 'Island far view: low-poly meshes of islands beyond the chunk window (above water)', type: 'bool', value: true, apply: (v) => { ON = v; } });
@@ -38,8 +40,8 @@ const MAX_ALIVE = 8;
 const FADE = 1.2;            // s
 const N = 2 * RADIUS + 3;    // flag grid: the loaded chunks, window and the one-chunk hysteresis ring (terrain drops a chunk at RADIUS + 2)
 
-const TYPES = new Set(['islet', 'volisland', 'cay']);
-const ROCK = [0.46, 0.43, 0.39], BARK = [0.45, 0.38, 0.28], FROND = [0.2, 0.42, 0.13];
+const TYPES = new Set(['islet', 'volisland', 'cay', 'mangrove']);
+const ROCK = [0.46, 0.43, 0.39], BARK = [0.45, 0.38, 0.28], FROND = [0.2, 0.42, 0.13], LEAF = [0.1, 0.27, 0.08];
 
 /** shared by every LOD material: the chunk flags (1 = the terrain chunk is loaded) and the world position of flag (0, 0) */
 const U = { have: { value: new Float32Array(N * N) }, org: { value: new THREE.Vector2(1e9, 1e9) } };
@@ -66,6 +68,7 @@ function landRadius(f) {
   switch (f.type) {
     case 'islet': return Math.min(f.R, Math.max(f.rho, f.r) + f.wob * 1.1 + 3 / f.slope + 8);
     case 'volisland': return Math.min(f.R, f.rho + f.wob * 1.1 + 45);
+    case 'mangrove': return Math.min(f.R, f.rf + f.wob + 10);
     default: return Math.min(f.R, f.ring ? f.Rr + f.wd * 1.8 + 14 : f.rf + 10);
   }
 }
@@ -106,6 +109,16 @@ function palm(o, x, y, z, h, yaw) {
     const a = yaw + i * 1.0472, b = a + 0.9;
     tri(o, x, y + h + 0.15 * h / 5.2, z, x + Math.cos(a) * cr, y + h - 0.25 * h / 5.2, z + Math.sin(a) * cr, x + Math.cos(b) * cr * 0.5, y + h - 0.1 * h / 5.2, z + Math.sin(b) * cr * 0.5, FROND, 0, 1, 0);
     tri(o, x, y + h + 0.15 * h / 5.2, z, x + Math.cos(a) * cr, y + h - 0.25 * h / 5.2, z + Math.sin(a) * cr, x + Math.cos(b) * cr * 0.5, y + h - 0.1 * h / 5.2, z + Math.sin(b) * cr * 0.5, FROND, 0, -1, 0);
+  }
+}
+/** a mangrove crown seen from afar: a flat six sided dome (18 triangles) of leaves on a short dark trunk's worth of shadow */
+function crown(o, x, y, z, r, h, shade) {
+  const col = [LEAF[0] * shade, LEAF[1] * shade, LEAF[2] * shade], top = [col[0] * 1.5, col[1] * 1.45, col[2] * 1.3], yb = y + h * 0.55, yt = y + h;
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3 + 0.4, b = a + Math.PI / 3, am = (a + b) / 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    tri(o, x + ca * r, yb, z + sa * r, x + cb * r, yb, z + sb * r, x + cb * r * 0.55, yt, z + sb * r * 0.55, col, Math.cos(am), 0.3, Math.sin(am));
+    tri(o, x + ca * r, yb, z + sa * r, x + cb * r * 0.55, yt, z + sb * r * 0.55, x + ca * r * 0.55, yt, z + sa * r * 0.55, col, Math.cos(am), 0.3, Math.sin(am));
+    tri(o, x, yt, z, x + ca * r * 0.55, yt, z + sa * r * 0.55, x + cb * r * 0.55, yt, z + sb * r * 0.55, top, 0, 1, 0);
   }
 }
 
@@ -162,6 +175,13 @@ function step(rec, field, until, scene, mat) {
       const s2 = f.pal[i + 2], k = f.pal[i + 4];
       palm(o, x - ox, y - 0.1, z - oz, PALM_H[k] * s2, f.pal[i + 3]);
     }
+  } else if (f.type === 'mangrove') {   // one dome per tree (the same lattice as the chunk decor), every second tree's worth of leaves bigger so the crowns touch
+    const L = landRadius(f);
+    mangroveSites(f, field, f.x - L, f.z - L, f.x + L, f.z + L, (kind, x, y, z, a, b) => {
+      if (kind !== 0) return;
+      const k = Math.min(2, Math.floor(a * 3)), s = 0.85 + 0.65 * b;
+      crown(o, x - ox, y, z - oz, 2.9 * s, TREE_H[k] * s * 1.12, 0.9 + 0.2 * field.noise(x * 0.3, z * 0.3));
+    }, 0);
   }
   const nt = j.used.length, nd = o.p.length / 3, nv = nt + nd;
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), glow = new Float32Array(nv);

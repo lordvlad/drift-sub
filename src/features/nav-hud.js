@@ -77,7 +77,7 @@ function diamond(c, x, y, r, fill, alpha) {
 }
 
 // ---- minimap: terrain layer (navigation; turned by CSS) ----
-const HUE = [195, 222, 168, 150, 22, 6, 268, 238, 44, 122], SAT = [42, 50, 55, 62, 78, 82, 30, 45, 62, 48];   // KIND order of seamap-store.js: open deep reef bigreef vent magma cave trench wreck meadow
+const HUE = [195, 222, 168, 150, 22, 6, 268, 238, 44, 122, 78], SAT = [42, 50, 55, 62, 78, 82, 30, 45, 62, 48, 38];   // KIND order of seamap-store.js: open deep reef bigreef vent magma cave trench wreck meadow mangrove
 const BANDS = 8, CELL_COL = HUE.map((hu, k) => Array.from({ length: BANDS }, (_, b) => `hsl(${hu} ${SAT[k]}% ${Math.round(60 - b * 5.6)}%)`)), LAND = 'hsl(44 45% 70%)';
 function drawMap(px, pz) {
   const c = mc, S = mapS, h = S / 2, R = CFG.radius, k = (h - 3) / R, cs = CELL * k + 0.7, lim = R + CELL * 1.5, sc = Math.max(0.8, S / 120);

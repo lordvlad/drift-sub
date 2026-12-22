@@ -3,6 +3,7 @@
  *   islet      a rocky dome 5-40 m across, 3-25 m tall, with sea stacks around it (rises from seabed <= 25 m deep)
  *   volisland  a volcanic island 100-300 m across, summit 30-90 m above the water, crater, smoke, black sand (rises from any depth the profile reaches)
  *   cay        a low sand cay 1-3 m high on a reef flat with palms, or (a third of them) a ring of cays around a lagoon 4-8 m deep (an atoll)
+ *   mangrove   a tropical mangrove coast: low mud banks and root thickets in a wide shallow flat (0.2-3 m deep) with creeks, only where the NATURAL tropical zone weight is high (climate.js tropicalNatural); never removes another island
  * They are NOT in RATES: every kind has its own rng stream per cell (the same pattern as the ruin trails), so a world without islands
  * (setting surface.islands = 0) is bit-identical to the world before they existed, and with islands only the places inside an island's
  * footprint (its influence disc R) are gone: an island removes ordinary places the way a run canyon does, and gives way to run canyons, wrecks and ruins.
@@ -12,6 +13,7 @@
  * Every function is a pure function of (seed, profile of the cell, x, z).
  */
 import { mulberry32, hash2 } from './noise.js';
+import { tropicalNatural } from './climate.js';
 import { wrapCell } from './world-size.js';
 import { registerSetting } from './settings.js';
 
@@ -21,12 +23,16 @@ export const ISLAND_RATES = {
   islet:     [0.7, 0.4, 0.07, 0.06],     // manta: headlands (the roll is low where nearly every cell has a shallow enough spot)
   volisland: [0.18, 0.4, 0.12, 0.3],     // squid: volcanic country
   cay:       [1.6, 1.2, 1.6, 1.6],       // lemon: reefs (the deep worlds have fewer reefs and shallow banks: a higher roll evens the distances out)
+  mangrove:  [3.0, 1.2, 0.12, 0.1],      // after the others: its own rng stream (k = 3), times the tropical weight of the cell (smoothstep 0.5 .. 0.9); lemon and manta have the shallow banks it needs
 };
 /** deepest base seabed an islet may rise from, per profile: 25 m for the shallow lemon and manta worlds (spec); the deep barracuda and squid worlds have almost no seabed that shallow, so their islets are pinnacles rising from up to 45 m */
 const ISLET_DEPTH = [25, 25, 45, 45];
+/** deepest base seabed a mangrove flat may sit on: the shallow worlds grow it on their banks, the deep ones on a pinnacle's shelf */
+const MANGROVE_DEPTH = [24, 24, 40, 40];
+const MG_K = 3;   // index of 'mangrove' in ISLAND_TYPES (the rng stream of the cell)
 export const ISLAND_TYPES = Object.keys(ISLAND_RATES);
 /** `o.isl` code of the terrain surface query (1 islet, 2 volcanic island, 3 cay): land shading in terrain.js */
-export const ISL_CODE = { islet: 1, volisland: 2, cay: 3 };
+export const ISL_CODE = { islet: 1, volisland: 2, cay: 3, mangrove: 4 };
 
 let ISL_K = 1;
 registerSetting({ id: 'surface.islands', group: 'Surface', label: 'Islands: rarity multiplier (x, 0 = none; the world is then identical to one without islands)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { ISL_K = v; } });
@@ -135,6 +141,18 @@ export function createIslandPlaces(H) {
       }
       return f;
     },
+    mangrove(rng, ix, iz, PR) {
+      const s = shallowSite(rng, ix, iz, MANGROVE_DEPTH[PR.id]);
+      if (!s) return null;
+      const tw = tropicalNatural(s[0], s[1]);   // the tropical core only: the roll of the cell already scaled the odds, the site must be tropical too
+      if (tw < 0.6) return null;
+      const rho = rr(rng, 28, 58), rf = rho + rr(rng, 26, 50), fd = rr(rng, 2, 3), Hm = rr(rng, 0.55, 1.05), o = rng() * 90;
+      const dmax = maxDepth(s[0], s[1], rf + 40) + 4, Rin = rf + rho * 0.3 + (dmax - fd) / 0.55 + 4;
+      // creeks (channels) from the sea into the thickets: heading, wiggle phase, width at mid length (m), depth (m); they stop short of the middle
+      const cr = [], nc = 2 + Math.floor(rng() * 3), a0 = rng() * TWO_PI;
+      for (let i = 0; i < nc; i++) cr.push(a0 + (i + (rng() - 0.5) * 0.5) * TWO_PI / nc, rng() * 6.283, rr(rng, 3.4, 5.6), rr(rng, 1.9, 2.8));
+      return { kind: 'mangrove', x: s[0], z: s[1], r: rf, rho, rf, fd, Hm, tw, dens: sstep(0.6, 0.9, tw), cr, R: Rin + 24, Rin, wob: rho * 0.3, wf: 1.3 / (rho + 6), o, y0: -dmax };
+    },
   };
 
   // ---------------------------------------------------------------- generation, per cell (own rng stream per type; k = 0 islet, 1 volisland, 2 cay)
@@ -160,8 +178,11 @@ export function createIslandPlaces(H) {
     if (ISL_K > 0) {
       const PR = RG.cell(ix, iz);
       for (let k = 0; k < ISLAND_TYPES.length; k++) {
-        const wx = wrapCell(ix), wz = wrapCell(iz), type = ISLAND_TYPES[k], rng = mulberry32(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517));
-        if (rng() >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K)) continue;
+        const wx = wrapCell(ix), wz = wrapCell(iz), type = ISLAND_TYPES[k];
+        let mul = 1;
+        if (k === MG_K) { mul = sstep(0.5, 0.9, tropicalNatural((ix + 0.5) * CELL, (iz + 0.5) * CELL)); if (mul <= 0) continue; }   // the mangrove coast: tropical cells only (no rng drawn elsewhere)
+        const rng = mulberry32(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517));
+        if (rng() >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K * mul)) continue;
         const f = MAKE[type](rng, ix, iz, PR);
         if (!f) continue;
         f.type = type; f.id = hash2(wx + (k + 7) * 1000, wz, seed ^ 0x1517 ^ (PR.id * 7919)); f.seed = hash2(wx, wz + (k + 7) * 77, seed + PR.id + 0x1517); f.isl = ISL_CODE[type];
@@ -184,7 +205,10 @@ export function createIslandPlaces(H) {
     list = EMPTY;
     for (const f of rawIslands(ix, iz)) {
       let lose = false;
-      for (let dz = -3; dz <= 3 && !lose; dz++) for (let dx = -3; dx <= 3 && !lose; dx++) for (const g of rawIslands(ix + dx, iz + dz)) if (g !== f && g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < f.r + g.r + 60) { lose = true; break; }
+      for (let dz = -3; dz <= 3 && !lose; dz++) for (let dx = -3; dx <= 3 && !lose; dx++) for (const g of rawIslands(ix + dx, iz + dz)) {
+        if (g === f || Math.hypot(f.x - g.x, f.z - g.z) >= f.r + g.r + 60) continue;
+        if (f.type === 'mangrove' ? g.type !== 'mangrove' || g.id < f.id : g.type !== 'mangrove' && g.id < f.id) { lose = true; break; }   // a mangrove coast gives way to every older island kind and never takes another one's place
+      }
       if (lose) continue;
       if (list === EMPTY) list = [];
       list.push(f);
@@ -249,6 +273,28 @@ export function createIslandPlaces(H) {
         const e = dd - f.rho;
         return -f.slope * e * (0.25 + 0.75 * sstep(0, 25, e));
       }
+      case 'mangrove': {
+        const sx = x - f.sx, sz = z - f.sz, dd = d + f.wob * N.n2(sx * f.wf + f.o, sz * f.wf - f.o);
+        if (dd >= f.rf) return -f.fd - (dd - f.rf) * 0.55;
+        const e = dd / f.rf;
+        // the flat: a few decimetres of water at the land, deepening toward the rim, with low sand bars and pools
+        let g = -(0.28 + (f.fd - 0.28) * sstep(0.2, 0.98, e) + 0.35 * (1 - sstep(0.78, 1, e)) * N.n1(sx * 0.07 + f.o, sz * 0.07 - f.o));
+        if (dd < f.rho * 1.1) {   // mud banks: lumps of a noise mask, more of them toward the middle
+          const m = 0.62 * N.n2(sx * 0.05 + f.o * 1.7, sz * 0.05 + 11) + 0.38 * N.n1(sx * 0.13 + f.o, sz * 0.13 + 5), u = dd / f.rho, t = m + 0.62 * (1 - u * u) - 0.22 - 2.5 * sstep(0.8, 1.1, u);
+          const L = t < -0.05 ? -0.45 + 6 * (t + 0.05) : -0.45 + (f.Hm + 0.45) * sstep(-0.05, 0.55, t);
+          g = smax(g, L, 0.5);
+        }
+        // creeks: a wiggling lane from the rim toward the middle, wider and deeper toward the sea (floor 1.9-2.8 m under the water at the rim)
+        const cr = f.cr;
+        for (let i = 0; i < cr.length; i += 4) {
+          const inner = sstep(f.rho * 0.16, f.rho * 0.34, d); if (inner <= 0) continue;
+          let dt = Math.atan2(z - f.z, x - f.x) - cr[i] - 0.28 * Math.sin(d * 0.05 + cr[i + 1]); dt -= TWO_PI * Math.round(dt / TWO_PI);
+          const half = cr[i + 2] * (0.45 + 0.9 * sstep(f.rho * 0.3, f.rf, d)) * 0.5, q = (1 - sstep(half, half + 3.5, Math.abs(dt) * d)) * inner;
+          const fl = cr[i + 3] * (0.62 + 0.38 * sstep(f.rho * 0.3, f.rf, d));   // shallower toward the middle: the inner creeks are too shallow for a full-size sub (1.2-1.7 m), the mini sub passes
+          if (q > 0 && g > -fl) g += (-fl - g) * q;
+        }
+        return g;
+      }
       default: {   // cay
         if (!f.ring) {
           const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
@@ -300,6 +346,11 @@ export function createIslandPlaces(H) {
           o.glow = Math.max(o.glow, 0.42 * Math.pow(Math.max(0, 1 - Math.abs(dt) * d / 2.6), 2.6) * (1 - sstep(rv.r1 * 0.6, rv.r1, d)));
         }
       }
+      return;
+    }
+    if (f.type === 'mangrove') {   // brown-green sediment over the whole flat and the banks (the land colours are in terrain.js landShade)
+      const m2 = 0.9 + 0.2 * N.n2((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09 - f.o), gr = 0.5 + 0.5 * N.n1((x - f.sx) * 0.03 + f.o, (z - f.sz) * 0.03);
+      mix(o, 0.92 * (1 - sstep(f.rf * 0.96, f.rf + 12, d)), (0.27 + 0.05 * gr) * m2, (0.25 + 0.05 * gr) * m2, (0.14 + 0.02 * gr) * m2);
       return;
     }
     // cay: bright sand over the dome, the beach ramp and the reef flat

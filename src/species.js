@@ -42,7 +42,9 @@ const groupK = Object.create(null), speciesK = Object.create(null);
 const SPAWN_GROUPS = [
   ['pods', 'Pods (dolphins, orcas, narwhals, belugas)'], ['big', 'Big animals (sharks, whales, mantas, giant squid)'], ['schools', 'Fish schools and squid (share of the pool that is out)'],
   ['pelagic', 'Pelagic animals'], ['deep', 'Deep sea animals'], ['jellies', 'Jellyfish blooms'], ['pinnipeds', 'Pinnipeds (seals, sea lions, walrus)'], ['shellfish', 'Oysters and clams'], ['crabs', 'Crabs (rock, spider, hermit)'],
-  ['cuttlefish', 'Cuttlefish'], ['cephalopods', 'Nautilus and blue-ringed octopus'], ['dugong', 'Dugongs'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'], ['birds', 'Seabirds'], ['turtles', 'Green turtles'], ['echinoderms', 'Sea stars, urchins and sea cucumbers'], ['gastropods', 'Sea slugs and snails'], ['crustaceans', 'Lobsters, mantis shrimp, barnacles and krill'],
+  ['cuttlefish', 'Cuttlefish'], ['cephalopods', 'Nautilus and blue-ringed octopus'], ['dugong', 'Dugongs'], ['manatee', 'Manatees'], ['whaleshark', 'Whale sharks'], ['sunfish', 'Sunfish'], ['birds', 'Seabirds'], ['turtles', 'Green turtles'], ['echinoderms', 'Sea stars, urchins and sea cucumbers'], ['gastropods', 'Sea slugs and snails'], ['crustaceans', 'Lobsters, mantis shrimp, barnacles and krill'], ['penguins', 'Penguins'],
+  ['mangroveShore', 'Mangrove shore (mudskippers, fiddler crabs, upside-down jellyfish)'],
+  ['mangrovefish', 'Mangrove fish (archerfish, fry, tarpon, lemon shark pups)'],
 ];
 for (const [g] of SPAWN_GROUPS) groupK[g] = 1;
 registerSetting({ id: 'spawn.density', group: 'Spawning', label: 'Animal density, global spawn rate (x)', type: 'number', min: 0, max: 4, step: 0.05, value: 1, apply: (v) => { densityK = v; } });

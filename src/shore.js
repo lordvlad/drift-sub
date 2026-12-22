@@ -22,12 +22,12 @@ export function meshHeight(f, x, z, n = _g) {
   return h;
 }
 
-const ISL = new Set(['islet', 'volisland', 'cay']);
+const ISL = new Set(['islet', 'volisland', 'cay']);   // what islandsNear returns without a `types` list (haul-outs, penguins ...: unchanged by the mangrove coast)
 export function islandsNear(f, x, z, r, types) {
   const out = [];
   if (!f.featuresNear) return out;
   const l = f.featuresNear(x, z, r);
-  for (let i = 0; i < l.length; i++) if (ISL.has(l[i].type) && (!types || types.includes(l[i].type))) out.push(l[i].f || l[i]);
+  for (let i = 0; i < l.length; i++) if (types ? types.includes(l[i].type) && (ISL.has(l[i].type) || l[i].type === 'mangrove') : ISL.has(l[i].type)) out.push(l[i].f || l[i]);   // 'mangrove' only when asked for by name: the animals ashore of the other islands never use its mud
   return out;
 }
 
@@ -50,7 +50,7 @@ export function blockedAt(game, x, z, r) {
 const slopeAt = (f, x, z, e = 1.2) => Math.hypot(f.heightAt(x + e, z) - f.heightAt(x - e, z), f.heightAt(x, z + e) - f.heightAt(x, z - e)) / (2 * e);
 
 /** the way down to the sea: steepest descent, with an outward nudge so that a flat ledge does not trap it */
-export function waterPath(f, x, z, cx, cz, maxSteps = 48) {
+export function waterPath(f, x, z, cx, cz, maxSteps = 48, endH = -2) {
   const pts = [x, z]; let ox = x - cx, oz = z - cz; const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
   let px = x, pz = z, dx = ox, dz = oz;
   for (let s = 0; s < maxSteps; s++) {
@@ -58,22 +58,23 @@ export function waterPath(f, x, z, cx, cz, maxSteps = 48) {
     let vx = -gx * 2 + ox * 0.5, vz = -gz * 2 + oz * 0.5; const vl = Math.hypot(vx, vz) || 1; vx /= vl; vz /= vl;
     dx += (vx - dx) * 0.6; dz += (vz - dz) * 0.6; const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     px += dx * 1.4; pz += dz * 1.4; pts.push(px, pz);
-    if (f.heightAt(px, pz) < -2) return Float32Array.from(pts);
+    if (f.heightAt(px, pz) < endH) return Float32Array.from(pts);
   }
   return null;
 }
 
+
 const CACHE = new Map();
 /**
- * Flat spots above the waterline. kind 'rock' (seals, shelf and rock: slope < 0.3, 0.3-1.8 m above the mean sea level) or 'beach' (turtles, sand: slope < 0.4, 0.4-2.2 m). Found by marching rays inward from outside the island
+ * Flat spots above the waterline. kind 'rock' (seals, shelf and rock: slope < 0.3, 0.3-1.8 m above the mean sea level), 'beach' (turtles, sand: slope < 0.4, 0.4-2.2 m) or 'mud' (the banks of a mangrove coast: slope < 0.35, 0.05-0.9 m, up to 40 spots 2.8 m apart, the way into the water ends at 0.6 m of water). Found by marching rays inward from outside the island
  * and taking the flattest cell inside the height window within a few metres of the first land; spots keep 4 m apart; the order is shuffled by the island's seed.
  */
 export function shoreSpots(f, isl, kind = 'rock') {
   const fx = isl.sx || 0, fz = isl.sz || 0, key = fx || fz ? isl.id + kind + '@' + fx + ',' + fz : isl.id + kind, hit = CACHE.get(key); if (hit) return hit;
   const ix = isl.x - fx, iz = isl.z - fz;   // worked out around the canonical island (the same numbers in every lap), shifted into the frame of the copy (isl.sx, isl.sz) at the end
-  const lim = kind === 'beach' ? { lo: 0.4, hi: 2.2, slope: 0.4, gap: 5 } : { lo: 0.3, hi: 1.8, slope: 0.3, gap: 4 };
-  const rng = mulberry32(hash2(isl.id | 0, kind === 'beach' ? 11 : 7, (isl.seed | 0) + 0x5107));
-  const ext = (isl.ring ? isl.Rr + isl.wd : isl.rho) * 1.3 + 8, rays = isl.type === 'volisland' || isl.ring ? 120 : 96, coarse = 2.4;
+  const mud = kind === 'mud', lim = kind === 'beach' ? { lo: 0.4, hi: 2.2, slope: 0.4, gap: 5 } : mud ? { lo: 0.05, hi: 0.9, slope: 0.35, gap: 2.8 } : { lo: 0.3, hi: 1.8, slope: 0.3, gap: 4 };   // 'mud': the dry banks of a mangrove coast (mudskippers, fiddler crabs)
+  const rng = mulberry32(hash2(isl.id | 0, kind === 'beach' ? 11 : mud ? 13 : 7, (isl.seed | 0) + 0x5107));
+  const ext = (isl.type === 'mangrove' ? isl.rho * 1.45 + 6 : (isl.ring ? isl.Rr + isl.wd : isl.rho) * 1.3 + 8), rays = mud ? 160 : isl.type === 'volisland' || isl.ring ? 120 : 96, coarse = 2.4;
   const cand = [];
   for (let a = 0; a < rays; a++) {
     const th = (a + rng()) / rays * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
@@ -93,13 +94,13 @@ export function shoreSpots(f, isl, kind = 'rock') {
   for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = cand[i]; cand[i] = cand[j]; cand[j] = t; }
   const out = [];
   for (const q of cand) {
-    if (out.length >= 14) break;
+    if (out.length >= (mud ? 40 : 14)) break;
     let near = false; for (const o of out) if ((o.x - q.x) ** 2 + (o.z - q.z) ** 2 < lim.gap * lim.gap) { near = true; break; }
     if (near) continue;
     let lo = 1e9, hi = -1e9;
     for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]]) { const h = f.heightAt(q.x + ox, q.z + oz); if (h < lo) lo = h; if (h > hi) hi = h; }
     if (hi - lo > lim.slope * 1.6 || lo < 0.05) continue;
-    const path = waterPath(f, q.x, q.z, ix, iz); if (!path) continue;
+    const path = waterPath(f, q.x, q.z, ix, iz, mud ? 40 : 48, mud ? -0.6 : -2); if (!path) continue;
     const n = [0, 1, 0], y = meshHeight(f, q.x, q.z, n), yaw = Math.atan2(path[2] - path[0], path[3] - path[1]);
     out.push({ x: q.x, z: q.z, y, yaw, nx: n[0], ny: n[1], nz: n[2], path, slope: q.sl, h: q.h });
   }

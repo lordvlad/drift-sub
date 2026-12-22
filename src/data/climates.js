@@ -18,7 +18,7 @@ export const ZONES = ['polar', 'temperate', 'subtropical', 'tropical'];
 /** per clade: used for species without a row (new species land sensibly) */
 export const CLADE_CLIMATE = {
   bony: [0, 0.5, 1, 1], sharks: [0, 0.4, 1, 1], cetaceans: [0.8, 1, 1, 0.8], pinnipeds: [0.3, 1, 0.6, 0.2], sirenians: [0, 0, 0.7, 1], reptiles: [0, 0, 0.8, 1],
-  cephalopods: [0.1, 0.8, 1, 1], crustaceans: [0.1, 0.8, 1, 1], molluscs: [0, 0.5, 1, 1], echinoderms: [0, 0.5, 1, 1], jellies: [0.5, 1, 1, 0.8], seabirds: [0.3, 1, 1, 0.7], other: [0.2, 0.8, 1, 1],
+  cephalopods: [0.1, 0.8, 1, 1], crustaceans: [0.1, 0.8, 1, 1], molluscs: [0, 0.5, 1, 1], echinoderms: [0, 0.5, 1, 1], jellies: [0.5, 1, 1, 0.8], seabirds: [0.3, 1, 1, 0.7], penguins: [1, 0.2, 0, 0], other: [0.2, 0.8, 1, 1],
 };
 
 export const CLIMATE = {
@@ -35,11 +35,12 @@ export const CLIMATE = {
   yellowfin: [0, 0.4, 1, 1], mahi: [0, 0.1, 1, 1], gbarracuda: [0, 0, 0.9, 1], sailfish: [0, 0.1, 0.9, 1], moray: [0, 0.2, 0.9, 1], goliath: [0, 0, 0.9, 1],
   moonfish: [0, 0.7, 1, 1], bannerfish: [0, 0, 0.9, 1], flyingfish: [0, 0, 0.8, 1], sunfish: [0, 0.7, 1, 1],
   // ---- turtles, sirenians, pinnipeds ----
-  hawksbill: [0, 0, 0.9, 1], greenturtle: [0, 0, 0.9, 1], dugong: [0, 0, 0.8, 1],
-  seal: [0.8, 1, 0.1, 0], sealion: [0, 0.7, 1, 0.85], walrus: [1, 0, 0, 0, 'n'],
+  hawksbill: [0, 0, 0.9, 1], greenturtle: [0, 0, 0.9, 1], dugong: [0, 0, 0.8, 1], manatee: [0, 0, 0.7, 1],
+  seal: [0.8, 1, 0.1, 0, 'n'], sealion: [0, 0.7, 1, 0.85], walrus: [1, 0, 0, 0, 'n'],   // the harbour seal is a northern animal (the south has the sea lion, the penguins)
   // ---- seabirds ----
   browngull: [0.3, 1, 1, 1], laughinggull: [0.3, 1, 1, 1], pelican: [0, 0.05, 0.9, 1], booby: [0, 0, 0.8, 1], frigatebird: [0, 0, 0.8, 1],
   albatross: [0.6, 1, 0.5, 0.1], puffin: [1, 1, 0, 0, 'n'],
+  emperor: [1, 0.05, 0, 0, 's'], adelie: [1, 0.2, 0, 0, 's'], gentoo: [0.6, 1, 0.05, 0, 's'],   // penguins: the polar south, the gentoo also the cold south temperate sea (groups/penguins.js)
   // ---- cephalopods and other molluscs ----
   octopus: [0, 0.8, 1, 1], nautilus: [0, 0, 0.9, 1], blueringed: [0, 0.1, 0.9, 1], cuttlefish: [0, 0.8, 1, 1], giantsquid: [1, 1, 1, 1],
   spanishdancer: [0, 0, 0.9, 1], chromodoris: [0, 0.1, 0.9, 1], seahare: [0.3, 1, 0.2, 0], bluedragon: [0, 0.1, 0.9, 1], conesnail: [0, 0, 0.9, 1], triton: [0, 0, 0.9, 1],
@@ -48,11 +49,15 @@ export const CLIMATE = {
   // ---- crustaceans ----
   lightfoot: [0, 0, 0.9, 1], spidercrab: [0.1, 1, 0.8, 0.2], hermitcrab: [0, 0.8, 1, 1], spinylobster: [0, 0.2, 1, 1], europeanlobster: [0.4, 1, 0.05, 0],
   peacockmantis: [0, 0, 0.9, 1], goosebarnacle: [0.1, 0.8, 1, 1], giantbarnacle: [0.8, 1, 0.1, 0], krill: [1, 1, 0.5, 0.2],
+  // ---- mangrove coast: mud and shallow flat (tropical only) ----
+  mudskipper: [0, 0, 0.3, 1], fiddlercrab: [0, 0, 0.3, 1], cassiopea: [0, 0, 0.4, 1],
   // ---- echinoderms ----
   bluestar: [0, 0, 0.9, 1], crownofthorns: [0, 0, 0.9, 1], sunflowerstar: [0.5, 1, 0.05, 0], diadema: [0, 0.1, 0.9, 1], pencilurchin: [0, 0, 0.9, 1], flowerurchin: [0, 0, 0.9, 1],
   leopardcucumber: [0, 0, 0.9, 1], californiacucumber: [0.4, 1, 0.1, 0], blackcucumber: [0, 0, 0.9, 1],
   // ---- jellies ----
   moonjelly: [0.5, 1, 1, 0.9], compassjelly: [0.2, 1, 0.6, 0.3],
+  // ---- mangrove coast: fish and sharks ----
+  archerfish: [0, 0, 0.3, 1], nurseryfish: [0, 0, 0.3, 1], tarpon: [0, 0, 0.4, 1], lemonpup: [0, 0, 0.3, 1],
   // ---- dark sea, trench and vent animals: the same everywhere ----
   lantern: [1, 1, 1, 1], atolla: [1, 1, 1, 1], angler: [1, 1, 1, 1], dumbo: [1, 1, 1, 1], gulper: [1, 1, 1, 1], vampire: [1, 1, 1, 1], oarfish: [1, 1, 1, 1],
   isopod: [1, 1, 1, 1], yeti: [1, 1, 1, 1], shrimp: [1, 1, 1, 1], ventoctopus: [1, 1, 1, 1],

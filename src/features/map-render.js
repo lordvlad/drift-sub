@@ -39,7 +39,7 @@ const LM = {
   cave: ['Cave', 'arch', 2], arch: ['Arch', 'arch', 2], bridge: ['Rock bridge', 'arch', 2], bluehole: ['Blue hole', 'arch', 2],
   canyon: ['Canyon', 'dia', 2], trench: ['Trench', 'dia', 2], dropoff: ['Drop-off', 'dia', 1], seamount: ['Seamount', 'dia', 2], terrace: ['Terrace', 'dia', 1],
   stacks: ['Sea stacks', 'dia', 1], basalt: ['Basalt field', 'dia', 1], mushroom: ['Mushroom rock', 'dia', 1],
-  ruin: ['Ruin', 'col', 2], ruincity: ['Sunken city', 'col', 4], islet: ['Islet', 'isl', 4], volisland: ['Volcanic island', 'isl', 4], cay: ['Cay', 'isl', 4],
+  ruin: ['Ruin', 'col', 2], ruincity: ['Sunken city', 'col', 4], islet: ['Islet', 'isl', 4], volisland: ['Volcanic island', 'isl', 4], cay: ['Cay', 'isl', 4], mangrove: ['Mangrove coast', 'isl', 4], iceberg: ['Iceberg', 'isl', 3],
 };
 // 24 x 24 icon shapes, filled
 export const ICON = {
@@ -64,7 +64,7 @@ export function lmIcon(l) { const e = LM[l.type], ic = ICON[e ? e[1] : 'dia']; r
 const lmPrio = (l) => (isRare(l) ? 5 : LM[l.type] ? LM[l.type][2] : 1);
 
 // ---- ground colours ----
-const PAL = [[52, 124, 138], [26, 62, 112], [70, 172, 150], [92, 192, 140], [212, 128, 70], [226, 78, 50], [116, 104, 150], [32, 34, 92], [150, 138, 110], [104, 170, 76]];   // by KIND index
+const PAL = [[52, 124, 138], [26, 62, 112], [70, 172, 150], [92, 192, 140], [212, 128, 70], [226, 78, 50], [116, 104, 150], [32, 34, 92], [150, 138, 110], [104, 170, 76], [122, 138, 70]];   // by KIND index (mangrove: murky olive green)
 const BANDS = [10, 25, 50, 100, 200, 400];
 const BAND_RGB = [[196, 184, 138], [124, 214, 226], [78, 184, 206], [46, 148, 186], [32, 112, 168], [26, 78, 138], [22, 52, 102], [16, 30, 66]];   // land, then the depth bands
 const bandOf = (hm) => { if (hm > -0.3) return 0; const d = -hm; let i = 0; while (i < BANDS.length && d >= BANDS[i]) i++; return i + 1; };

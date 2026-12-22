@@ -51,7 +51,18 @@ const VARIANTS = {
     d1: { h: 0.85, dz: -0.01 }, pec: { s: 1.12, ox: 0.022, oy: -0.012 }, tailDy: 0.011, pelOx: 0.016, mouth: { z: 0.404, hw: 0.05, k: 13 }, eyeZ: 0.372,
     gill: 0.305, gillStep: 0.023,
   },
+  // lemon shark (juvenile look, groups/mangrove-fish.js): stout, a broad blunt snout, yellow-brown, two dorsal fins of nearly the same size, a big anal fin
+  lemon: {
+    sections: scaled(BLUNT, 1.04, 1, 1.05), rings: 36, sides: 18,
+    top: 0x8f7d44, flank: 0xbba76b, belly: 0xe9e0bb,
+    fin: 0xa8975a, pale: 0xe6dcb2,
+    d1: { h: 0.8, dz: -0.01 }, d2: { k: 3, kc: 1.6 }, anal: { k: 1.9, kc: 1.4 }, pec: { s: 1.1, ox: 0.018, oy: -0.01 }, tailDy: 0.002, pelOx: 0.012, mouth: { z: 0.404, hw: 0.046, k: 14 }, eyeZ: 0.372,
+    gill: 0.305, gillStep: 0.022,
+  },
 };
+
+/** a fin's rows [y, leZ, teZ, t] made taller (k, about the root row) and longer along the body (kc, about the middle of the root chord): the lemon shark's big second dorsal and anal fins */
+const stretch = (rows, { k, kc }) => { const y0 = rows[0][0], zc = (rows[0][1] + rows[0][2]) / 2; return rows.map(([y, le, te, t]) => [y0 + (y - y0) * k, zc + (le - zc) * kc, zc + (te - zc) * kc, t]); };
 
 /** Vertical fin in the x = 0 plane from rows [y, leZ, teZ, t]. */
 const vfin = (rows, dy = 0, dz = 0) => rows.map(([y, le, te, t]) => ({ le: [0, y + dy, le + dz], te: [0, y + dy, te + dz], t }));
@@ -155,11 +166,11 @@ export function sharkGeometry(variant = 'greyreef') {
       else if (gr) { tip(c, v, 0.86, 0.97, C(0xd3d6d0), 0.55); tip(c, u, 0.85, 1, C(0x2c2f2e), 0.3); }
     },
   }));
-  parts.push(fin(vfin(D2, V.tailDy), {
+  parts.push(fin(vfin(V.d2 ? stretch(D2, V.d2) : D2, V.tailDy), {
     side: [1, 0, 0], span: 6, chord: 6, color: V.fin,
     colorFn: (c, { v }) => { if (bt) tip(c, v, 0.55, 0.72, black); },
   }));
-  parts.push(fin(vfin(ANAL, -V.tailDy), {
+  parts.push(fin(vfin(V.anal ? stretch(ANAL, V.anal) : ANAL, -V.tailDy), {
     side: [1, 0, 0], span: 6, chord: 6, color: V.fin,
     colorFn: (c, { v }) => { if (bt) tip(c, v, 0.55, 0.72, black); },
   }));

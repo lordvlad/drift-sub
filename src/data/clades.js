@@ -17,7 +17,7 @@ export const CLADES = [
   { id: 'sharks', name: 'Sharks and rays', sci: 'Chondrichthyes', where: 'along reefs and over the open sea', near: 'along reef edges or in open water' },
   { id: 'cetaceans', name: 'Cetaceans', sci: 'whales, dolphins, porpoises', where: 'in open water', near: 'in open water, away from the seabed' },
   { id: 'pinnipeds', name: 'Pinnipeds', sci: 'seals, sea lions, walrus', where: 'in the shallows', near: 'in the shallows', how: 'Stay calm and slow, and it may come to take a look at you.' },
-  { id: 'sirenians', name: 'Sirenians', sci: 'dugong', where: 'over seagrass meadows', near: 'over seagrass meadows', how: 'It grazes slowly, nose to the seabed.' },
+  { id: 'sirenians', name: 'Sirenians', sci: 'dugong, manatee', where: 'over seagrass meadows', near: 'over seagrass meadows', how: 'It grazes slowly, nose to the seabed.' },
   { id: 'reptiles', name: 'Reptiles', sci: 'sea turtles', where: 'around reefs', near: 'near big reefs' },
   { id: 'cephalopods', name: 'Cephalopods', sci: 'squid, octopus, cuttlefish, nautilus', where: 'near the seabed and in open water', near: 'near reefs and rocky seabed' },
   { id: 'crustaceans', name: 'Crustaceans', sci: 'lobsters, crabs, shrimp, barnacles, krill, isopods', where: 'on the seabed', near: 'on the seabed, among rocks, reefs and wrecks' },
@@ -25,6 +25,7 @@ export const CLADES = [
   { id: 'echinoderms', name: 'Echinoderms', sci: 'sea stars, sea urchins, sea cucumbers', where: 'on the seabed', near: 'on reefs, rubble and sand', how: 'It creeps along very slowly and draws itself in when something rushes close.' },
   { id: 'jellies', name: 'Jellyfish and comb jellies', sci: 'Cnidaria, Ctenophora', where: 'drifting in open water', near: 'in open water, where the current drifts', how: 'It drifts with the water rather than swimming against it.' },
   { id: 'seabirds', name: 'Seabirds', sci: 'gulls, boobies, albatrosses, pelicans, puffins', where: 'at the surface and in the air', near: 'near the surface, over open water or near islands' },
+  { id: 'penguins', name: 'Penguins', sci: 'emperor, Adélie and gentoo penguins', where: 'on the ice and in the polar sea', near: 'near icebergs and ice floes in the cold southern sea', how: 'It is curious, and may come over to look at a calm sub.' },
   { id: 'other', name: 'Other', sci: '', where: 'in the sea', near: 'in open water or near reefs' },
 ];
 const ORDER = new Map(CLADES.map((c, i) => [c.id, i]));
@@ -35,7 +36,7 @@ const BY_ID = {
   sharks: 'blacktip greyreef tiger manta hammerhead whaleshark',
   cetaceans: 'dolphin orca narwhal beluga humpback blue spermwhale',
   pinnipeds: 'seal sealion walrus',
-  sirenians: 'dugong',
+  sirenians: 'dugong manatee',
   reptiles: 'hawksbill',
   cephalopods: 'reefsquid firefly giantsquid dumbo vampire octopus ventoctopus cuttlefish nautilus blueringed',
   crustaceans: 'isopod yeti shrimp spinylobster europeanlobster peacockmantis goosebarnacle giantbarnacle krill',
@@ -43,6 +44,7 @@ const BY_ID = {
   echinoderms: 'bluestar crownofthorns sunflowerstar diadema pencilurchin flowerurchin leopardcucumber californiacucumber blackcucumber',
   jellies: 'atolla moonjelly compassjelly',
   seabirds: 'browngull laughinggull booby frigatebird albatross puffin pelican',
+  penguins: 'emperor adelie gentoo',
 };
 const ID = new Map();
 for (const c in BY_ID) for (const id of BY_ID[c].split(' ')) ID.set(id, c);

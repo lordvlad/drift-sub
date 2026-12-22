@@ -7,6 +7,7 @@ export const TERRAIN_GROUPS_DE = {
   'Areas': 'Gebiete',
   'Ruins': 'Ruinen',
   'Islands': 'Inseln',
+  'Polar': 'Polarmeer',
 };
 
 export const TERRAIN_DE = {
@@ -385,5 +386,38 @@ export const TERRAIN_DE = {
       'In Drift ist ein Cay eine 1 bis 3\u00a0m hohe Bank aus hellem Sand auf einem großen Riff, mit bis zu einem Dutzend Palmen. Etwa jeder achte ist ein Ring aus Inselchen um eine 4 bis 8\u00a0m tiefe Lagune. Fotografiere ihn von über den Wellen wegen der Palmen und des Sandes, von unten wegen des Riffs im Flachwasser oder von der Wasserlinie aus für beides zugleich. Das Lemon-U-Boot, das Riffe liebt, findet sie am häufigsten.',
     ],
     fun: 'Die Malediven, ein Land aus Korallenatollen, sind das niedrigste Land der Welt: Ihr höchster natürlicher Punkt liegt nur etwa 2,4\u00a0m über dem Meer.',
+  },
+  mangrove: {
+    name: 'Mangrovenküste',
+    hint: 'Niedrige Bänke aus dunklem Schlamm auf Stelzenwurzeln, mit grünem Blätterdach über einer weiten, flachen Zone aus bräunlichem Wasser. Sie wächst nur dort, wo das Meer warm ist.',
+    facts: [['Gefunden mit', 'Lemon-U-Boot, in den Tropen'], ['Seltenheit', 'Selten'], ['Gefahr', 'Zu flach für das U-Boot']],
+    text: [
+      'Mangroven sind Bäume, die mit den Füßen im Salzwasser stehen. Sie wachsen an geschützten tropischen Küsten, wo Flüsse Schlick heranbringen und die Wellen klein sind. Rote Mangroven stehen auf Stelzen: Gebogene Stützwurzeln reichen vom Stamm hinunter in den Schlamm und halten den Baum im weichen Boden aufrecht. Andere Wurzeln, dünne Spitzen namens Pneumatophoren, ragen wie Schnorchel aus dem Schlamm, um zu atmen, denn im Schlamm gibt es kaum Luft.',
+      'Das Wurzelgewirr ist eine der besten Kinderstuben des Meeres. Junge Fische, Garnelen und Krabben verstecken sich darin vor größeren Jägern, und das flache Wasser ringsum ist warm und voller Nahrung. Haie und Rochen bringen an solchen Orten ihre Jungen zur Welt, damit sie außer Reichweite der Erwachsenen aufwachsen. Auf dem Schlamm über der Wasserlinie leben Schlammspringer, die auf ihren Flossen herumhüpfen, und Winkerkrabben, und in den Rinnen, die sich zwischen den Dickichten winden, begegnest du vielleicht Seekühen und Tarpunen. Mangroven dämpfen außerdem Sturmwellen und fangen Schlick, weshalb ganze Küsten von ihnen abhängen.',
+      'In Drift ist eine Mangrovenküste eine Gruppe niedriger Schlammbänke von 30 bis 60\u00a0m Durchmesser, die in einer flachen Zone aus bräunlich-grünem Wasser von 0,2 bis 3\u00a0m Tiefe stehen, durch die sich ein paar Rinnen winden. Die Wurzeln sind dicht genug, um ein U-Boot aufzuhalten. Die großen U-Boote laufen auf der flachen Zone auf, aber das Mini-U-Boot passt durch die Rinnen. Das Wasser darin ist trüber als das offene Meer. Sie wachsen nur im warmen tropischen Meer, und das Lemon-U-Boot, das flache Bänke liebt, findet sie am häufigsten. Fotografiere eine von über den Wellen wegen des Blätterdachs, oder treibe an der Wasserlinie, um Wurzeln und Himmel zugleich zu sehen.',
+    ],
+    fun: 'Manche Mangroven können in Wasser stehen, das zehnmal salziger ist als normales Meerwasser: Sie filtern das Salz an den Wurzeln heraus, und manche scheiden es sogar über die Blätter aus.',
+  },
+  iceberg: {
+    name: 'Eisberg',
+    hint: 'Ein schwimmender Berg aus Eis, über den Wellen weiß und darunter blau leuchtend. Das meiste versteckt sich unter Wasser.',
+    facts: [['Gefunden mit', 'Jedem U-Boot, in den Polarmeeren'], ['Seltenheit', 'Häufig im Polarmeer'], ['Gefahr', 'Harte Eiswände unter den Wellen']],
+    text: [
+      'Ein Eisberg ist ein Brocken Süßwassereis, der von einem Gletscher oder Schelfeis abgebrochen ist und auf dem Meer davontreibt. Eis ist etwas leichter als Meerwasser, deshalb ragt nur etwa ein Zehntel eines Bergs aus dem Wasser. Der Rest hängt darunter, und ein Berg, der 15\u00a0m hoch aufragt, kann mehr als 100\u00a0m tief reichen. Flache Tafeleisberge brechen von den Rändern der großen antarktischen Schelfeise ab, während Eisberge arktischer Gletscher oft zerklüfteter sind.',
+      'Altes, dichtes Eis verschluckt rotes Licht und lässt blaues hindurch, deshalb leuchtet der Unterwasserteil eines Bergs türkis und tiefblau, und Risse in der weißen Oberseite sehen ebenfalls blau aus. Wellen und wärmeres Wasser schneiden Kerben in die Wasserlinie, graben Bögen und Höhlen ins Eis und machen den Berg langsam kopflastig, bis er kentert. Ständig brechen kleine Stücke ab: Eisbrocken so groß wie eine Hütte und Growler, die kaum aus dem Wasser schauen.',
+      'In Drift ist ein Eisberg ein Tafelblock von 15 bis 120\u00a0m mit flacher weißer Oberseite, blauen Spalten, einem niedrigen Absatz an ein oder zwei Seiten und Tunneln und Höhlen unter der Wasserlinie, durch die ein U-Boot schwimmen kann. Er wiegt sich auf der Dünung, treibt mit der Strömung ein paar Meter und ist von Eisbrocken umgeben. Tiere des Eises ruhen auf den niedrigen Absätzen. Fotografiere ihn von über den Wellen wegen der weißen Wände, von knapp darunter wegen des leuchtenden Eises oder von der Wasserlinie aus für beides zugleich.',
+    ],
+    fun: 'Der Riesen-Eisberg B-15, der im Jahr 2000 vom Ross-Schelfeis abbrach, war etwa 295\u00a0km lang und größer als die Insel Jamaika.',
+  },
+  seaice: {
+    name: 'Meereis',
+    hint: 'Lockere weiße Platten, die auf einem eiskalten Meer treiben. Von unten leuchten sie wie Papierlaternen.',
+    facts: [['Gefunden mit', 'Jedem U-Boot, in den Polarmeeren'], ['Seltenheit', 'Häufig im Polarmeer'], ['Gefahr', 'Keine']],
+    text: [
+      'Meereis ist gefrorenes Meerwasser. Erreicht die Oberfläche eines kalten Meers etwa minus zwei Grad Celsius, bilden sich winzige Kristalle, die zu Brei werden und zu Platten gefrieren, den Pfannkuchen, die zu Schollen zusammenwachsen. Schollen treiben mit Wind und Strömung, brechen zu offenen Rinnen auf und schieben sich zu Rücken auf. Anders als ein Eisberg, der als Landeis begann, besteht Meereis aus Salzwasser, das beim Gefrieren sein Salz ausgeschieden hat.',
+      'Meereis ist einer der belebtesten Orte im Polarmeer. An seiner Unterseite wachsen Algen, die Krill ernähren, Krill ernährt Fische, Pinguine und Robben, und Robben und Eisbären jagen am Rand. Tiere ziehen sich zum Ausruhen, zum Gebären und weg vom kalten Wasser auf die Schollen. Von unten ist ein Schollenfeld eine helle, weiß-blaue Decke mit dunklen Lücken, durch die das offene Wasser scheint.',
+      'In Drift ist das Polarmeer mit Schollen gesprenkelt, dünnen Platten von ein paar Metern Durchmesser, die auf der Dünung schaukeln, mit offenem Wasser dazwischen. Sie sind weich: Ein U-Boot gleitet unter ihnen oder durch sie hindurch, ohne einen Kratzer. Schau von knapp unter der Oberfläche nach oben, dann sind sie helle Flecken im Fenster aus Licht, oder tauche zwischen ihnen auf und blicke über das Feld.',
+    ],
+    fun: 'In der Arktis wachsen und schmelzen die Meereisflächen mit den Jahreszeiten so stark, dass sich ihre Fläche im Lauf eines Jahres um etwa zehn Millionen Quadratkilometer ändert, ungefähr die Fläche Kanadas.',
   },
 };

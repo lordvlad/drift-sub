@@ -26,7 +26,7 @@ const FLIPPER = [[0.08, -0.058, 0.265, 0.2, 0.026], [0.12, -0.082, 0.262, 0.178,
 const FLUKE = [[0.004, 0.006, -0.372, -0.436, 0.026], [0.04, 0.007, -0.378, -0.455, 0.018], [0.085, 0.011, -0.398, -0.482, 0.012], [0.122, 0.018, -0.43, -0.508, 0.008], [0.148, 0.027, -0.474, -0.522, 0.0045], [0.16, 0.034, -0.512, -0.528, 0.002]];
 
 /** A flattened ellipsoid (flat along local y), tilted about x and moved to `c`; colorFn(c, { lx, ly, lz }) gets the unit-sphere position. Returns { geo, m }: `m` maps a point of the scaled local frame (radii applied, not yet tilted) into model space. */
-function disc(c, radii, tilt, colorFn, { w = 14, h = 8 } = {}) {
+export function disc(c, radii, tilt, colorFn, { w = 14, h = 8 } = {}) {
   const g = new THREE.SphereGeometry(1, w, h); g.deleteAttribute('uv');
   const p = g.attributes.position, n = p.count, col = new Float32Array(n * 3), k = new THREE.Color();
   for (let i = 0; i < n; i++) { k.set(0xffffff); colorFn(k, { lx: p.getX(i), ly: p.getY(i), lz: p.getZ(i) }); col[i * 3] = k.r; col[i * 3 + 1] = k.g; col[i * 3 + 2] = k.b; }

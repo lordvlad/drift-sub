@@ -80,7 +80,7 @@ export default {
     registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }, ...ZONE_GOTO], value: '', apply: teleport });
 
     // islands (biomes-islands.js): jump to the nearest one of a kind, just under the waterline (group 'Surface')
-    for (const [type, label] of [['islet', 'rocky islet'], ['volisland', 'volcanic island'], ['cay', 'coral cay']]) {
+    for (const [type, label] of [['islet', 'rocky islet'], ['volisland', 'volcanic island'], ['cay', 'coral cay'], ['mangrove', 'mangrove coast']]) {
       registerSetting({ id: 'surface.goto.' + type, group: 'Surface', label: 'Teleport to the nearest ' + label, type: 'action', button: 'Go', run: () => teleport(type) });
     }
 

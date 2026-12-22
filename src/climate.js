@@ -112,6 +112,9 @@ export function climateAt(x, z, out = OUT) {
   return out;
 }
 
+/** the tropical zone weight 0..1 at a frame position by LATITUDE ONLY: it ignores the debug-forced zone and leaves the memoised point alone (a place that depends on it, the mangrove coast of biomes-islands.js, must not move with a debug setting) */
+export function tropicalNatural(x, z) { compute(x, z, -1); mx = NaN; return R.w.tropical; }
+
 // ---- species affinity ----
 const rows = new Map();
 /** affinity row of a species or species id: { a: [polar, temperate, subtropical, tropical], h (hemisphere 1 / -1 / 0), flat (1 everywhere) } or null (no entry anywhere: climate neutral) */

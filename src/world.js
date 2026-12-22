@@ -90,7 +90,7 @@ export function createField(seed) {
   /** biome weights 0..1: { reef, bigreef, open, deep, vent, magma, cave, trench, wreck } */
   function biomeAt(x, z, out) {
     const w = out || {};
-    w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0; w.meadow = 0;
+    w.bigreef = 0; w.vent = 0; w.magma = 0; w.cave = 0; w.trench = 0; w.wreck = 0; w.meadow = 0; w.mangrove = 0;
     const L = B.near(x, z);   // one lookup for weights, height, reef and rock
     B.weightsL(L, x, z, w);
     const h = B.heightL(L, x, z, heightBase(x, z));

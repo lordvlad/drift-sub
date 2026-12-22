@@ -16,6 +16,7 @@ import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import { drift } from '../drift.js';
+import { BergFrame } from '../ice-frame.js';
 const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a swimming seal / sea lion / walrus (Member.drift: a dugong sets its own, a haul-out member 0)
 
 /**
@@ -438,7 +439,8 @@ class WalrusParty extends Party {
  * SLIDE (a fright, or the sub within `close` metres: it follows the spot's path down to the sea, then SWIM away: splash on bus 'splash' as it crosses the waterline), GONE (out of sight for a while) and RETURN
  * (back from the sea, up the path, onto its spot again) once the sub is far and calm. Members lie on a plane fitted to the terrain mesh at their spot (`fitPlane`, `restY`: the underside probes of the species never
  * sink below it), so nothing floats or sinks. The party exposes `leaping = breaching = false` (shared photo flags); sightings carry `info.haul` for the stars.
- * Test helper: __game.pinnipeds.haulNow(id, n) puts a colony of species `id` on the nearest island (ignores the time of day and the dice).
+ * Icebergs (game.ice, `scanBergs`): the same colonies rest on the ledges of the polar north's bergs, in the berg's local frame (src/ice-frame.js).
+ * Test helper: __game.pinnipeds.haulNow(id, n, sub, 'island' | 'berg') puts a colony of species `id` on the nearest island or berg (ignores the time of day and the dice).
  */
 const LIE = 0, WATCH = 1, SLIDE = 2, SWIM = 3, GONE = 4, RETURN = 5;
 // pool: animals per colony; n: colony size; slide: land speed on the way to the sea (m/s); close: distance (m) that always sends an animal into the water; th: fright (0..1) that does; sens: alarm() sensitivity; look: head lift (rad) when it watches
@@ -447,7 +449,7 @@ const HAUL = {
   sealion: { pool: 8, n: [3, 7], slide: 3.2, close: 6.5, th: [0.25, 0.5], sens: 0.45, look: [0.35, 0.55] },
   walrus: { pool: 5, n: [2, 4], slide: 1.2, close: 4.5, th: [0.4, 0.65], sens: 0.7, look: [0.25, 0.4] },
 };
-const HOST = { islet: 0.7, volisland: 0.45, cay: 0.25 };   // share of islands (by kind) with a colony
+const HOST = { islet: 0.7, volisland: 0.45, cay: 0.25, berg: 0.5 };   // share of islands (by kind) with a colony; icebergs (a flat ledge, game.ice) rest in the polar north
 const HAUL_GAIN = 0.8;   // above the waves the sun is strong: the in-sea brightness gain is toned down
 const HAUL_INFO = { haul: true };
 let haulK = 1;
@@ -471,6 +473,7 @@ function haulSpecies(isl, site) {
 const haulPresent = (isl, id, ctx) => h01(isl, 3) < Math.min(0.96, (SP_BY_ID[id].act[ctx.phase] ?? 1) * 0.8);
 
 const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _qc = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _ax = new THREE.Vector3(1, 0, 0), _nv = new THREE.Vector3(), _n3 = [0, 1, 0], _UP3 = [0, 1, 0];
+const _mm = new THREE.Matrix4(), _sc = new THREE.Vector3(), _eu = new THREE.Euler(0, 0, 0, 'YXZ'), _wv = new THREE.Vector3();
 
 class HaulMember extends Member {
   constructor(scene, sp, geo) {
@@ -478,8 +481,18 @@ class HaulMember extends Member {
     this.st = LIE; this.tm = 0; this.lift = 0; this.liftT = 0; this.yawT = 0; this.yaw0 = 0; this.spot = null; this.pu = 0; this.sv = 0; this.slideV = 1; this.th = 0.4; this.dl = 1e9; this.scr = 0; this.calm = 0; this.gone = 0;
     this.wet = false; this.land = true; this.rc = 0.1; this.top = -1; this.ey = 0; this.swimYaw = 0; this.nx = 0; this.ny = 1; this.nz = 0; this.wt = 0;
     this.pl = { x0: 0, z0: 0, y0: 0, gx: 0, gz: 0 }; this.pn = [0, 1, 0];
+    this.fr = null; this.wp = this.pos; this.wpv = new THREE.Vector3();   // fr: the berg frame while the animal lives in berg-local metres (pos is then local, wp the world point)
+  }
+  deactivate() { super.deactivate(); this.fr = null; this.wp = this.pos; this.mesh.matrixAutoUpdate = true; }
+  /** the pose in the frame of a berg: the local pose composed with the berg's matrix (the berg bobs and sways); the world point goes to wp */
+  placeFrame() {
+    if (this.land) { _qa.setFromUnitVectors(_up, _nv.set(this.nx, this.ny, this.nz)); _qa.multiply(_qb.setFromAxisAngle(_up, this.yaw)); _qa.multiply(_qc.setFromAxisAngle(_ax, -this.lift)); }
+    else _qa.setFromEuler(_eu.set(-this.pitch, this.yaw, this.roll));
+    _mm.compose(this.pos, _qa, _sc.setScalar(this.len)).premultiply(this.fr.m); this.mesh.matrixAutoUpdate = false; this.mesh.matrix.copy(_mm); this.mesh.matrixWorldNeedsUpdate = true;
+    this.wp = this.wpv; this.fr.world(this.pos.x, this.pos.y, this.pos.z, this.wpv);
   }
   place() {
+    if (this.fr) { this.placeFrame(); return; }
     if (!this.land) { super.place(); return; }
     this.mesh.position.copy(this.pos);
     _qa.setFromUnitVectors(_up, _nv.set(this.nx, this.ny, this.nz)); _qa.multiply(_qb.setFromAxisAngle(_up, this.yaw));
@@ -488,7 +501,8 @@ class HaulMember extends Member {
   /** a plane through the terrain mesh under the animal (never above any of 5 samples), and its normal */
   fitPlane(f) {
     const d = Math.max(0.5, 0.45 * this.len), x = this.pos.x, z = this.pos.z, p = this.pl;
-    const hc = meshHeight(f, x, z), a = meshHeight(f, x + d, z), b = meshHeight(f, x - d, z), c = meshHeight(f, x, z + d), e = meshHeight(f, x, z - d);
+    const fr = this.fr, gh = fr ? (px, pz) => fr.top(px, pz, null, this.spot.y) : (px, pz) => meshHeight(f, px, pz);
+    const hc = gh(x, z), a = gh(x + d, z), b = gh(x - d, z), c = gh(x, z + d), e = gh(x, z - d);
     p.x0 = x; p.z0 = z; p.gx = (a - b) / (2 * d); p.gz = (c - e) / (2 * d);
     p.y0 = hc + Math.max(0, a - (hc + p.gx * d), b - (hc - p.gx * d), c - (hc + p.gz * d), e - (hc - p.gz * d));
     const l = Math.hypot(p.gx, 1, p.gz); this.pn[0] = -p.gx / l; this.pn[1] = 1 / l; this.pn[2] = -p.gz / l;
@@ -510,15 +524,16 @@ class HaulParty {
     this.group = group; this.sp = sp; this.id = sp.id; this.H = HAUL[sp.id];
     this.members = Array.from({ length: this.H.pool }, () => new HaulMember(scene, sp, geo));
     this.n = 0; this.active = false; this.isl = null; this.hostId = 0; this.t = 0; this.alarmT = 0; this.chk = 0; this.present = true; this.forced = false; this.leaping = false; this.breaching = false; this.rng = null; this.sid = '';
-    this.W = {};
+    this.W = {}; this.fr = null;
   }
   /** a colony of up to n animals on the island's spots, drawing from the stream of the planned `site` (entity site or debug site); false when fewer than one animal found a free spot */
   spawn(game, isl, spots, n, ctx, forced, site) {
     const sp = this.sp, H = this.H, f = game.field, R = (this.rng = site.rng).R; let k = 0; this.sid = site.sid;
-    this.isl = isl; this.hostId = isl.id; this.forced = forced; this.present = true; this.chk = 4; this.alarmT = 0; this.t = 0;
+    this.isl = isl; this.hostId = isl.id; this.forced = forced; this.present = true; this.chk = 4; this.alarmT = 0; this.t = 0; const fr = this.fr = isl.frame || null;
     for (let i = 0; i < spots.length && k < n; i++) {
       const s = spots[i], m = this.members[k], L = R(sp.len[0], sp.len[1]) * sizeMul(sp);
-      if (!loaded(game, s.x, s.z, 4) || blockedAt(game, s.x, s.z, L * 0.5)) continue;
+      if (!fr && (!loaded(game, s.x, s.z, 4) || blockedAt(game, s.x, s.z, L * 0.5))) continue;
+      m.fr = fr; if (!fr) m.wp = m.pos; m.spot = s;
       m.len = L; m.mesh.scale.setScalar(L); m.spot = s; m.pos.set(s.x, s.y, s.z); m.yaw = m.yaw0 = m.yawT = s.yaw + R(-1.1, 1.1); m.pitch = 0; m.roll = 0; m.yawRate = 0; m.v = 0; m.sv = 0; m.fs = 0; m.trick = null;
       m.lift = 0; m.liftT = 0; m.land = true; m.st = LIE; m.tm = R(2, 25); m.th = R(H.th[0], H.th[1]); m.dl = 1e9; m.scr = 0; m.calm = 0; m.wet = false; m.phi = R(0, TAU);
       let rc = 0; for (let q = 0; q < sp.probes.length; q++) rc = Math.max(rc, -sp.probes[q][1]);
@@ -529,19 +544,26 @@ class HaulParty {
       m.activate(); k++;
     }
     for (let i = k; i < this.members.length; i++) if (this.members[i].active) this.members[i].deactivate();
+    if (fr) fr.chk = 0.5;
     this.n = k; this.active = k > 0;
     return this.active;
   }
-  despawn() { this.active = false; this.isl = null; for (const m of this.members) if (m.active) m.deactivate(); this.n = 0; }
+  despawn() { this.active = false; this.isl = null; this.fr = null; for (const m of this.members) if (m.active) m.deactivate(); this.n = 0; }
   update(dt, sub, ctx) {
     this.t += dt; this.alarmT -= dt; this.chk -= dt;
     if (this.chk <= 0) { this.chk = 4; this.present = this.forced || haulPresent(this.isl, this.id, ctx); }
+    const fr = this.fr; let ls = sub;
+    if (fr) {   // on a berg: the colony lives in the berg's local frame (the sub is looked at from there)
+      if ((fr.chk -= dt) <= 0) { fr.chk = 0.5; if (!fr.refresh()) { this.despawn(); return; } this.isl.x = fr.berg.x; this.isl.z = fr.berg.z; }
+      ls = fr.localSub(sub);
+    }
     for (let i = 0; i < this.n; i++) {
       const m = this.members[i];
-      if (m.st <= WATCH) this.rest(m, dt, sub);
+      if (m.st <= WATCH) this.rest(m, dt, ls);
       else if (m.st === SLIDE || m.st === RETURN) this.walk(m, dt, ctx.field);
       else if (m.st === SWIM) this.swim(m, dt, ctx.field);
       else this.away(m, dt, sub);
+      if (m.fr && m.active) m.place();   // the berg moved
     }
     if (Math.hypot(this.isl.x - sub.pos.x, this.isl.z - sub.pos.z) > 260) this.despawn();
   }
@@ -550,7 +572,7 @@ class HaulParty {
     const H = this.H, sp = this.sp, u = m.mat.userData.u, rng = this.rng, R = rng.R;
     m.scare(sub, dt, H.sens);
     const dx = sub.pos.x - m.pos.x, dz = sub.pos.z - m.pos.z, d = Math.hypot(dx, dz);
-    if ((m.wt -= dt) <= 0) { m.wt = 0.5; if (m.dl > 1e8 && sea.waterline(m.pos.x, m.pos.z) > m.pos.y - 0.4 * m.rc) m.dl = R(0, 1.5); }   // a wave washes over the ledge: into the sea
+    if ((m.wt -= dt) <= 0) { m.wt = 0.5; if (m.dl > 1e8 && (m.fr ? 0 : sea.waterline(m.pos.x, m.pos.z)) > m.pos.y - 0.4 * m.rc) m.dl = R(0, 1.5); }   // a wave washes over the ledge: into the sea
     if (!this.present && m.dl > 1e8) m.dl = R(1, 25);
     if (m.dl > 1e8 && (m.fs > m.th * (this.alarmT > 0 ? 0.5 : 1) || d < H.close)) { m.dl = R(0, 0.7); this.alarmT = 7; }
     if (m.dl < 1e8 && (m.dl -= dt) <= 0) { this.startSlide(m); return; }
@@ -584,17 +606,21 @@ class HaulParty {
     seg = Math.min(last - 1, Math.floor(m.pu / 1.4)); const fr = m.pu / 1.4 - seg;
     const x = path[seg * 2] + (path[seg * 2 + 2] - path[seg * 2]) * fr, z = path[seg * 2 + 1] + (path[seg * 2 + 3] - path[seg * 2 + 1]) * fr;
     m.pos.x = x; m.pos.z = z;
-    const ground = meshHeight(f, x, z, _n3), yOn = ground + m.rc + 0.02, wl = sea.waterline(x, z);
+    let ground, wl;
+    if (m.fr) { ground = m.spot.pathY[seg] + (m.spot.pathY[seg + 1] - m.spot.pathY[seg]) * fr; wl = 0; _n3[0] = 0; _n3[1] = 1; _n3[2] = 0; }   // on a berg: the height along the path (local metres, the water is at 0)
+    else { ground = meshHeight(f, x, z, _n3); wl = sea.waterline(x, z); }
+    const yOn = ground + m.rc + 0.02;
     m.land = yOn > m.top + 0.04; m.pos.y = Math.max(yOn, m.top);
     const k = 1 - Math.exp(-dt * 6), tn = m.land ? _n3 : _UP3;
     m.nx += (tn[0] - m.nx) * k; m.ny += (tn[1] - m.ny) * k; m.nz += (tn[2] - m.nz) * k; const nl = Math.hypot(m.nx, m.ny, m.nz); m.nx /= nl; m.ny /= nl; m.nz /= nl;
     m.lift += (0 - m.lift) * (1 - Math.exp(-dt * 4)); m.pitch = 0;
-    if (dir > 0 && !m.wet && ground < wl - 0.1) { m.wet = true; splash(x, wl, z, this.id === 'seal' ? 0.18 : 0.26, 'in', -1.2); }
-    else if (dir < 0 && m.wet && ground > wl + 0.1) { m.wet = false; splash(x, wl, z, 0.1, 'out', 1); }
+    if (dir > 0 && !m.wet && ground < wl - 0.1) { m.wet = true; if (m.fr) { m.fr.world(x, 0, z, _wv); splash(_wv.x, sea.waterline(_wv.x, _wv.z), _wv.z, this.id === 'seal' ? 0.18 : 0.26, 'in', -1.2); } else splash(x, wl, z, this.id === 'seal' ? 0.18 : 0.26, 'in', -1.2); }
+    else if (dir < 0 && m.wet && ground > wl + 0.1) { m.wet = false; if (m.fr) { m.fr.world(x, 0, z, _wv); splash(_wv.x, sea.waterline(_wv.x, _wv.z), _wv.z, 0.1, 'out', 1); } else splash(x, wl, z, 0.1, 'out', 1); }
     u.uAmp.value = sp.mat.amp * 1.3; u.uFreq.value = 4 + m.sv * 2;
     m.place();
     if (dir > 0 && m.pu >= plen) {   // in the open water: swim away
-      m.st = SWIM; m.tm = 0; m.land = false; m.pitch = 0; m.roll = 0; m.yawRate = 0; m.ey = m.pos.y; m.swimYaw = Math.atan2(path[last * 2] - path[last * 2 - 2], path[last * 2 + 1] - path[last * 2 - 1]);
+      let yawW = 0; if (m.fr) { const b = m.fr; b.world(m.pos.x, m.pos.y, m.pos.z, _wv); m.pos.copy(_wv); yawW = b.yaw; m.yaw += yawW; m.fr = null; m.wp = m.pos; m.mesh.matrixAutoUpdate = true; }   // from the berg's frame into the world
+      m.st = SWIM; m.tm = 0; m.land = false; m.pitch = 0; m.roll = 0; m.yawRate = 0; m.ey = m.pos.y; m.swimYaw = Math.atan2(path[last * 2] - path[last * 2 - 2], path[last * 2 + 1] - path[last * 2 - 1]) + yawW;
       m.cF.ok = m.cG.ok = false; u.uFl.value = sp.fl; m.place();
     } else if (dir < 0 && m.pu <= 0) {   // back on the spot
       const R = this.rng.R;
@@ -613,17 +639,18 @@ class HaulParty {
   away(m, dt, sub) {
     if ((m.gone -= dt) > 0 || !this.present) return;
     const p = m.spot.path, last = p.length / 2 - 1, ex = p[last * 2], ez = p[last * 2 + 1];
-    if (sub.speed > 3 || Math.hypot(ex - sub.pos.x, ez - sub.pos.z) < 55 || sea.waterline(m.spot.x, m.spot.z) > m.spot.y - 0.3) { m.gone = 6; return; }   // (not while the waves reach the ledge)
-    m.st = RETURN; m.pu = last * 1.4; m.sv = 0; m.wet = true; m.land = false; m.pos.set(ex, m.top, ez);
+    const fr = this.fr; let wx = ex, wz = ez; if (fr) { fr.world(ex, 0, ez, _wv); wx = _wv.x; wz = _wv.z; }
+    if (sub.speed > 3 || Math.hypot(wx - sub.pos.x, wz - sub.pos.z) < 55 || (!fr && sea.waterline(m.spot.x, m.spot.z) > m.spot.y - 0.3)) { m.gone = 6; return; }   // (not while the waves reach the ledge)
+    m.fr = fr; m.st = RETURN; m.pu = last * 1.4; m.sv = 0; m.wet = true; m.land = false; m.pos.set(ex, m.top, ez);
     m.yaw = Math.atan2(p[last * 2 - 2] - ex, p[last * 2 - 1] - ez); m.pitch = 0; m.roll = 0; m.lift = 0; m.slideV = this.H.slide * this.rng.R(0.7, 1.0);
     m.mat.userData.u.uFl.value = this.sp.fl > 0 ? 0.9 : 0; m.activate();
   }
   sights(emit) {
-    for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active) emit(this.sp, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 180, minFrac: 0.012, flag: this, info: m.land ? HAUL_INFO : null }); }
+    for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active) emit(this.sp, 'big', m.len * 1.12, m.wp.x, m.wp.y, m.wp.z, { maxDist: 180, minFrac: 0.012, flag: this, info: m.land ? HAUL_INFO : null }); }
   }
   /** a fleeing animal startles the fish around it */
-  threat(push, r) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active && (m.st === SLIDE || m.st === SWIM || m.st === RETURN)) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); } }
-  collide(pos, vel, r) { let best = 0; for (let i = 0; i < this.n; i++) best = Math.max(best, this.members[i].hit(pos, vel, r)); return best; }
+  threat(push, r) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active && (m.st === SLIDE || m.st === SWIM || m.st === RETURN)) push({ x: m.wp.x, y: m.wp.y, z: m.wp.z, r }); } }
+  collide(pos, vel, r) { let best = 0; for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (!m.fr) best = Math.max(best, m.hit(pos, vel, r)); } return best; }
 }
 
 // ───────────────────────────── the group ─────────────────────────────
@@ -664,6 +691,7 @@ class PinnipedGroup {
     for (let i = 0; i < list.length; i++) {
       const isl = list[i]; if (this.hosting.has(isl.id)) continue;
       if (Math.hypot(isl.x - sub.pos.x, isl.z - sub.pos.z) - (isl.rho || isl.r) > 150) continue;
+      if (this.game.penguins && this.game.penguins.hosting.has('i' + isl.id)) continue;   // a penguin colony has the ledge
       const site = plan.entity(this.haulDef, isl.id | 0, 0);
       const id = haulSpecies(isl, site); if (!id) continue;
       if (!plan.admit(site, Math.min(0.95, (HOST[isl.type] ?? 0.3) * haulK * haulShare))) continue;
@@ -671,11 +699,30 @@ class PinnipedGroup {
       const p = this.haulBy[id]; if (p.active) continue;
       this.startColony(p, isl, ctx, false, 0, site);
     }
+    if (this.game.ice && this.game.ice.near) this.scanBergs(sub, ctx);
   }
+  /** the same for icebergs (game.ice): the walrus and the harbour seal rest on the ledges of the polar north, weighed by the climate at the berg; a colony lives in the berg's own frame (BergFrame) */
+  scanBergs(sub, ctx) {
+    const plan = this.plan, bl = this._bl || (this._bl = []), P = this._bp || (this._bp = { id: '', seed: 0, type: 'berg', x: 0, z: 0 });
+    this.game.ice.near(sub.pos.x, sub.pos.z, 200, bl);
+    for (let i = 0; i < bl.length; i++) {
+      const b = bl[i], key = 'b' + b.id; if (this.hosting.has(key)) continue;
+      if (Math.hypot(b.x - sub.pos.x, b.z - sub.pos.z) - (b.f.r || 20) > 150) continue;
+      if (this.game.penguins && this.game.penguins.hosting.has(key)) continue;
+      P.id = key; P.seed = b.f.seed ?? b.id; P.x = b.x; P.z = b.z;
+      const site = plan.entity(this.haulDef, b.id | 0, 2), id = haulSpecies(P, site); if (!id) continue;
+      if (!plan.admit(site, Math.min(0.95, HOST.berg * haulK * haulShare))) continue;
+      if (!haulPresent(P, id, ctx)) continue;
+      const p = this.haulBy[id]; if (p.active) continue;
+      this.startColony(p, this.bergHost(b), ctx, false, 0, site);
+    }
+  }
+  /** the island-like record of a berg for HaulParty (`frame` marks it) */
+  bergHost(b) { const r = b.f.r || 20; return { id: 'b' + b.id, seed: b.f.seed ?? b.id, type: 'berg', x: b.x, z: b.z, r, rho: r, frame: new BergFrame(this.game, b) }; }
   /** build the colony of `p` on `isl` from the stream of `site` (an entity site of the plan; scripted calls get a debug site) */
   startColony(p, isl, ctx, forced, count, site = this.plan.debugSite(isl.x, isl.z)) {
-    const all = shoreSpots(this.field, isl, 'rock'); if (all.length < 1) return false;
-    const sp = this.game.active.pos, spots = all.slice().sort((a, b) => Math.hypot(a.x - sp.x, a.z - sp.z) - Math.hypot(b.x - sp.x, b.z - sp.z));   // the colony forms around the spots nearest to the sub (a big island is only built around it)
+    const all = isl.frame ? this.game.ice.spots(isl.frame.berg, 4) : shoreSpots(this.field, isl, 'rock'); if (all.length < 1) return false;
+    const sp = isl.frame ? isl.frame.localSub(this.game.active).pos : this.game.active.pos, spots = all.slice().sort((a, b) => Math.hypot(a.x - sp.x, a.z - sp.z) - Math.hypot(b.x - sp.x, b.z - sp.z));   // the colony forms around the spots nearest to the sub (a big island is only built around it)
     const rng = this.plan.rngOf(site), n = Math.min(spots.length, count || rng.int(p.H.n[0], p.H.n[1]));
     if (!p.spawn(this.game, isl, spots, n, ctx, forced, site)) { if (site.def) site.rng = null; return false; }   // not built yet (unloaded terrain): ask again, from the start of the stream
     this.plan.use(site); this.hosting.set(isl.id, p); return true;
@@ -697,8 +744,10 @@ class PinnipedGroup {
     return null;
   }
   /** Test / debug helper (window.__game.pinnipeds.haulNow): a colony of species `id` (n animals) on the nearest island within 600 m of the sub, whatever the dice and the time of day say. Returns the party or null. */
-  haulNow(id = 'seal', n, sub = this.game.active) {
-    const p = this.haul.find((q) => q.id === id), f = this.field, list = islandsNear(f, sub.pos.x, sub.pos.z, 600);
+  haulNow(id = 'seal', n, sub = this.game.active, kind = 'island') {
+    const p = this.haul.find((q) => q.id === id), f = this.field; let list = [];
+    if (kind === 'berg') { const bl = []; if (this.game.ice) this.game.ice.near(sub.pos.x, sub.pos.z, 600, bl); list = bl.map((b) => this.bergHost(b)); }
+    else list = islandsNear(f, sub.pos.x, sub.pos.z, 600);
     if (!p || !list.length) return null;
     list.sort((a, b) => Math.hypot(a.x - sub.pos.x, a.z - sub.pos.z) - Math.hypot(b.x - sub.pos.x, b.z - sub.pos.z));
     if (p.active) { p.despawn(); this.hosting.delete(p.hostId); }

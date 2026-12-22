@@ -32,6 +32,7 @@ import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
 import { initNav } from './nav.js';
 import { initClimate, climateAt, climateMul, zoneSpot } from './climate.js';
+import { mgFog } from './mangrove.js';
 import { bridge, siteUrl } from './platform.js';
 import { addStyle, localizeDom } from './ui.js';
 import { t as tr, nameOf, locale } from './i18n.js';
@@ -104,10 +105,10 @@ function resize() {
 }
 
 // ---------- world ----------
+initNav(seed, worldKept);   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
+initClimate(seed);   // climate zones (src/climate.js): a pure function of the seed and the nav latitude, nothing stored. Before the field: the mangrove coast places (biomes-islands.js) read the natural tropical weight
 const field = createField(seed);
 field.currents = createCurrents(seed, field); drift.set(field.currents);   // a pure function of the seed: nothing is stored (the discovered part is src/features/currents.js)
-initNav(seed, worldKept);   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
-initClimate(seed);   // climate zones (src/climate.js): a pure function of the seed and the nav latitude, nothing stored
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());
 const fleet = new Fleet();
@@ -544,8 +545,9 @@ function updateWater(camY, dt) {
   weather.setCold(cold.c, cold.p);
   tmpC.copy(WT.shallow).lerp(WT.deep, Math.max(k, 0.28 * (1 - game.camWater)));   // seen from the air the open sea is a deeper colour, darker in bad weather (under the water: as ever)
   if (game.camWater < 1) tmpC.multiplyScalar(1 - (1 - game.camWater) * 0.7 * (1 - W.dim));
+  if (mgFog.k > 0.001) { const m = mgFog.k; tmpC.r *= 1 - 0.45 * m; tmpC.g *= 1 - 0.12 * m; tmpC.b *= 1 - 0.55 * m; }   // the water of a mangrove flat is greener and browner (features/mangrove.js eases mgFog.k, 0 elsewhere)
   scene.background.copy(tmpC); scene.fog.color.copy(tmpC);
-  scene.fog.density = (0.0125 + 0.003 * k) / DBG.vis;
+  scene.fog.density = (0.0125 + 0.003 * k) / DBG.vis * (1 + 2.4 * mgFog.k);   // ... and murkier inside the flat (+240% at the middle: about an 8 m view)
   if (cold.c > 0) scene.fog.density *= 1 + 0.14 * cold.c + 0.11 * cold.p;   // cold water is murkier: +11% at the temperate core, +25% in the polar sea
   const air = game.camAir, cw = game.camWater;   // above the water everything is plain daylight: no depth darkening (k is 0 there) and no water tint on the sky light
   hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k) * DBG.bright; hemi.color.copy(L.sky).lerp(tmpC, 0.2 * cw);

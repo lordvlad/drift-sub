@@ -109,7 +109,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     if (rng() > (0.03 + rm * 0.45) * (1 + 0.3 * coldK(x, z)) || field.clearAt(x, z)) continue;   // up to 30% more boulders in cold water
     let s = 0.7 + rng() * rng() * 3.2 + (rng() < 0.05 + rm * 0.12 ? R(3, 9) : 0);
     const y = ground(x, z);
-    if (y > -1.5 && field.places.islandAt(x, z)?.type === 'cay') continue;   // a cay is sand and palms, not boulders
+    if (y > -1.5) { const it = field.places.islandAt(x, z)?.type; if (it === 'cay' || it === 'mangrove') continue; }   // a cay is sand and palms, a mangrove coast mud and roots: not boulders
     const jit = R(-0.12, 0.12);
     rockTint.setRGB(1 + jit, 1 + jit * 0.6, 1 + jit * 0.2);
     out.place(pick(T.rocks), x, y - s * 0.22, z, rng() * 6.28, s, s * R(0.8, 1.2), s * R(0.8, 1.2), nrm, 0.3, rockTint);
@@ -130,7 +130,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   for (let k = 0; k < 6; k++) {
     const px = x0 + rng() * CS, pz = z0 + rng() * CS;
     const reef = field.reefBase(px, pz);   // big reefs bring their own, denser coral (landmarks.js)
-    if (reef < 0.2 || rng() > reef + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2) continue;   // a seagrass meadow is sand and blades: no coral
+    if (reef < 0.2 || rng() > reef + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2 || field.places.islandAt(px, pz)?.type === 'mangrove') continue;   // a seagrass meadow is sand and blades: no coral (nor on a mangrove flat: mud and roots)
     const pr = R(3, 8), n = Math.min(Math.floor(R(8, 22) * pr / 6 * FLORA_K), Math.max(0, 70 * FLORA_K - coralCount)); coralCount += n;
     const pal = [pick(CORAL_TINTS), pick(CORAL_TINTS)], ck = coralK(px, pz);   // corals thrive warm only (climate-decor.js): a dropped coral is drawn, not placed
     const weights = [R(0, 3), R(0, 2), R(0, 1.2), R(0, 1.5), R(0, 2), R(0, 1.2)];
@@ -155,7 +155,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   for (let k = 0; k < 5; k++) {
     const px = x0 + rng() * CS, pz = z0 + rng() * CS;
     const weed = field.weedAt(px, pz);
-    if (weed < 0.2 || rng() > weed + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2) continue;   // a meadow grows its own lawn (landmarks.js meadow)
+    if (weed < 0.2 || rng() > weed + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2 || field.places.islandAt(px, pz)?.type === 'mangrove') continue;   // a meadow grows its own lawn (landmarks.js meadow), a mangrove flat its own seagrass
     const gy = field.heightAt(px, pz);
     const kind = gy < -38 && rng() < 0.55 ? 'kelp' : (rng() < 0.65 ? 'grass' : 'tall');
     const pr = R(2.5, 5.5), n = Math.min(Math.floor(R(10, 30) * pr / 4 * FLORA_K), Math.max(0, 110 * FLORA_K - weedCount)); weedCount += n;
@@ -198,6 +198,7 @@ const L_ROCK = [0.47, 0.43, 0.38], L_ROCK_D = [0.3, 0.28, 0.26], L_GRASS = [0.3,
 const L_BLACK = [0.1, 0.095, 0.1], L_ASH = [0.27, 0.245, 0.22], L_ASH2 = [0.37, 0.32, 0.27], L_LAVA = [0.17, 0.155, 0.15], L_GREEN = [0.28, 0.4, 0.15];
 const L_SCORIA = [0.36, 0.2, 0.14];
 const L_SAND = [0.94, 0.88, 0.7], L_SAND2 = [0.84, 0.78, 0.6], L_SCRUB = [0.4, 0.52, 0.22];
+const L_MUD = [0.27, 0.22, 0.15], L_MUD_DRY = [0.42, 0.36, 0.26], L_ALGAE = [0.3, 0.38, 0.17], L_LEAF = [0.2, 0.2, 0.1];   // mangrove banks: wet silt, dried crust, green algal mat, leaf litter
 const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lmix = (c, a, t) => { c.r += (a[0] - c.r) * t; c.g += (a[1] - c.g) * t; c.b += (a[2] - c.b) * t; };
 /** colour of the ground of island kind `isl` (1 islet, 2 volcanic island, 3 cay) at height h above the waterline and surface normal y `ny`, blended in over the first 0.6 m above the water */
@@ -213,6 +214,11 @@ function landShade(c, isl, h, ny, x, z, field) {
     lmix(lc, L_LAVA, sst(0.9, 0.78, ny));
     lmix(lc, L_BLACK, (1 - sst(1.2, 2.8, h)) * sst(0.8, 0.95, ny));   // black sand beach
     lmix(lc, L_GREEN, sst(3, 8, h) * (1 - sst(30, 60, h)) * sst(0.84, 0.92, ny) * sst(0.05, 0.4, nn) * 0.7);
+  } else if (isl === 4) {
+    lmix(lc, L_MUD, 1); lc.multiplyScalar(0.88 + 0.24 * n2);
+    lmix(lc, L_MUD_DRY, sst(0.15, 0.7, h) * sst(-0.2, 0.4, nn) * 0.8);
+    lmix(lc, L_ALGAE, (1 - sst(0.1, 0.5, h)) * sst(0.1, 0.5, n2) * 0.55);
+    lmix(lc, L_LEAF, sst(0.35, 0.9, h) * 0.6);
   } else {
     lmix(lc, nn > 0.1 ? L_SAND2 : L_SAND, 1); lc.multiplyScalar(0.94 + 0.12 * n2);
     lmix(lc, L_SCRUB, sst(0.55, 1.2, h) * (0.35 + 0.65 * sst(-0.1, 0.35, nn)) * sst(0.85, 0.95, ny));

@@ -515,4 +515,50 @@ export const TERRAIN_ENTRIES = [
       wiki: 'Cay',
       links: [['Wikipedia: Cay', 'https://en.wikipedia.org/wiki/Cay'], ['Wikipedia: Atoll', 'https://en.wikipedia.org/wiki/Atoll']],
     } },
+
+  { id: 'mangrove', group: 'Islands', name: 'Mangrove Coast',
+    hint: 'Low banks of dark mud on stilts of roots, with a green canopy over a wide, shallow flat of brownish water. It only grows where the sea is warm.', depth: [0, 3],
+    facts: [['Depth', '0–3 m'], ['Found by', 'Lemon sub, in the tropics'], ['Rarity', 'Rare'], ['Hazard', 'Too shallow for the sub']],
+    criterion: 'a mangrove coast within 400 m, ≥ 6 % of frame height, photographed from above or below the water',
+    sheet: {
+      text: [
+        'Mangroves are trees that grow with their feet in salt water. They live along sheltered tropical coasts, where rivers bring silt and the waves are small. Red mangroves stand on stilts: arching prop roots reach from the trunk down into the mud and hold the tree up in soft ground. Other roots, thin spikes called pneumatophores, poke out of the mud like snorkels to breathe, because the mud has almost no air.',
+        'The tangle of roots is one of the best nurseries in the sea. Young fish, shrimps and crabs hide in it from larger hunters, and the shallow water around it is warm and full of food. Sharks and rays give birth in such places, so that their pups can grow up out of reach of the adults. On the mud above the waterline live mudskippers, which hop about on their fins, and fiddler crabs, and in the creeks that wind between the thickets you may meet manatees and tarpon. Mangroves also soften storm waves and trap silt, which is why whole coasts depend on them.',
+        'In Drift a mangrove coast is a cluster of low mud banks 30 to 60 m across, standing in a flat of shallow brown-green water 0.2 to 3 m deep with a few creeks winding through it. The roots are thick enough to stop a sub. The big subs run aground on the flat, but the mini sub fits through the creeks. The water inside is murkier than the open sea. They only grow in the warm tropical sea, and the Lemon sub, which loves shallow banks, finds them most often. Photograph one from above the waves for the canopy, or float at the waterline to see the roots and the sky at once.',
+      ],
+      fun: 'Some mangrove trees can sit in water that is ten times saltier than a normal sea: they filter out the salt at the roots, and some even push it out through their leaves.',
+      wiki: 'Mangrove',
+      links: [['Wikipedia: Mangrove', 'https://en.wikipedia.org/wiki/Mangrove'], ['Wikipedia: Pneumatophore', 'https://en.wikipedia.org/wiki/Pneumatophore']],
+    } },
+
+  // ---------------------------------------------------------------- Polar
+  { id: 'iceberg', group: 'Polar', name: 'Iceberg',
+    hint: 'A floating mountain of ice, white above the waves and glowing blue below. Most of it hides under the water.', depth: [0, 120],
+    facts: [['Depth', '0–120 m'], ['Found by', 'Any sub, in the polar seas'], ['Rarity', 'Common in the polar sea'], ['Hazard', 'Hard ice walls under the waves']],
+    criterion: 'an iceberg within 700 m, ≥ 8 % of frame height, photographed from above or below the water',
+    sheet: {
+      text: [
+        'An iceberg is a chunk of freshwater ice that has broken off a glacier or an ice shelf and floats away on the sea. Ice is a little lighter than seawater, so only about a tenth of a berg shows above the waves. The rest hangs underneath, and a berg that stands 15 m tall can reach more than 100 m down. Flat-topped tabular bergs break off the edges of the great Antarctic ice shelves, while bergs from Arctic glaciers are often craggier.',
+        'Old, dense ice swallows red light and lets blue through, so the underwater part of a berg glows turquoise and deep blue, and cracks in the white top look blue too. Waves and warm water cut notches at the waterline, carve arches and caves into the ice, and slowly make the berg top-heavy until it rolls over. Small pieces break off all the time: bergy bits the size of a hut, and growlers that barely show above the water.',
+        'In Drift an iceberg is a tabular block of 15 to 120 m with a flat white top, blue crevices, a low ledge on one or two sides, and tunnels and caves under the waterline that a sub can swim through. It bobs on the swell and drifts a few metres with the current, and bergy bits float around it. Animals of the ice rest on the low ledges. Photograph it from above the waves for the white walls, from just below for the glowing ice, or from the waterline for both.',
+      ],
+      fun: 'The giant iceberg B-15, which broke off the Ross Ice Shelf in 2000, was about 295 km long and bigger than the island of Jamaica.',
+      wiki: 'Iceberg',
+      links: [['Wikipedia: Iceberg', 'https://en.wikipedia.org/wiki/Iceberg'], ['Wikipedia: Ice shelf', 'https://en.wikipedia.org/wiki/Ice_shelf']],
+    } },
+
+  { id: 'seaice', group: 'Polar', name: 'Sea Ice',
+    hint: 'Loose white plates drifting at the surface of a freezing sea. From below they glow like paper lanterns.', depth: [0, 2],
+    facts: [['Depth', '0–2 m'], ['Found by', 'Any sub, in the polar seas'], ['Rarity', 'Common in the polar sea'], ['Hazard', 'none']],
+    criterion: 'a field of at least six ice floes in frame, photographed from above or from just below the waterline in the polar sea',
+    sheet: {
+      text: [
+        'Sea ice is frozen seawater. When the surface of a cold sea reaches about minus two degrees Celsius, tiny crystals form, thicken into slush, and freeze into plates called pancakes that grow together into floes. Floes drift with wind and currents, crack apart into open channels called leads, and pile up against each other in ridges. Unlike an iceberg, which began as land ice, sea ice is made of salt water that has turned its salt out as it froze.',
+        'Sea ice is one of the busiest places in the polar sea. Algae grow on its underside and feed krill, krill feed fish, penguins and seals, and seals and polar bears hunt along the edge. Animals haul out on the floes to rest, to give birth and to stay out of the cold water. From below a field of floes is a bright, white-blue ceiling with dark gaps where the open water shows through.',
+        'In Drift the polar sea is dotted with floes, thin plates a few metres across that rock on the swell, with open water between them. They are soft: a sub slides under them or through them without a scratch. Look up from just below the surface to see them as bright patches in the window of light, or float up between them and look across the field.',
+      ],
+      fun: 'In the Arctic, sea ice grows and melts so much with the seasons that its area changes by about ten million square kilometres in a year, roughly the area of Canada.',
+      wiki: 'Sea ice',
+      links: [['Wikipedia: Sea ice', 'https://en.wikipedia.org/wiki/Sea_ice'], ['Wikipedia: Pack ice', 'https://en.wikipedia.org/wiki/Pack_ice']],
+    } },
 ];

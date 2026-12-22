@@ -61,9 +61,9 @@ export class Daylight {
     this.cold = { c: 0, p: 0 }; this.tw = { shallow: new THREE.Color(), deep: new THREE.Color(), surf: new THREE.Color() }; this._warm = 1; this._coldSnap = true;
     const c = this.cur;
     /** the sky above the water (src/sky.js, audio): colours are live (eased) objects, directions are unit vectors (y up) that ease with the light.
-     *  sunUp / moonUp 0..1 (0 below the horizon), moonPhase 0..1 (0 new, 0.5 full, from the real date), stars 0..1, lightDir: where the daylight comes from */
+     *  sunUp / moonUp 0..1 (0 below the horizon), moonPhase 0..1 (0 new, 0.5 full, from the real date), stars 0..1, aurora 0..1 (polar share of `cold.p` x deep night, 0 in the warm sea), lightDir: where the daylight comes from */
     this.sky = { zenith: c.zenith, horizon: c.horizon, sunDisc: c.disc, sunDir: new THREE.Vector3(0.6, 0.7, 0.4).normalize(), moonDir: new THREE.Vector3(-0.4, 0.5, 0.7).normalize(),
-      lightDir: new THREE.Vector3(0.3, 1, 0.2).normalize(), sunUp: 1, moonUp: 0, moonPhase: moonPhase(), stars: 0 };
+      lightDir: new THREE.Vector3(0.3, 1, 0.2).normalize(), sunUp: 1, moonUp: 0, moonPhase: moonPhase(), stars: 0, aurora: 0 };
     this._sd = new THREE.Vector3(); this._md = new THREE.Vector3(); this._ld = new THREE.Vector3();
   }
   get hour() { if (this.mode !== 'auto') return HOUR[this.mode]; const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
@@ -90,6 +90,7 @@ export class Daylight {
     S.sunDir.lerp(this._sd, k).normalize(); S.moonDir.lerp(this._md, k).normalize(); S.lightDir.lerp(this._ld, k).normalize();
     S.sunUp = sm(S.sunDir.y, -0.06, 0.1); S.moonUp = sm(S.moonDir.y, -0.06, 0.1);
     S.stars = sm(this.darkness, 0.6, 0.85);
+    S.aurora = sm(this.cold.p, 0.08, 0.6) * sm(this.darkness, 0.72, 0.86);   // polar sea (a little into the temperate high latitudes, `cold.p` is eased) x night / deep dusk: exactly 0 from warm 0.4 up
     if (this._mp !== (this._mp = Math.floor(Date.now() / 600000))) S.moonPhase = moonPhase();   // the moon moves slowly: every ten minutes is plenty
   }
   /** the `warm` of the climate at the camera (climateAt): the sea follows it eased over a couple of seconds, so teleports and zone crossings never pop */

@@ -124,7 +124,7 @@ const LM_TEXT = {
 /** shallowest sub depth that reaches each landmark kind - only used when the live terrain cannot be asked (conservative) */
 const LM_DEPTH = { arch: 5, bigreef: 5, wreck: 15, cave: 20, vent: 30, magma: 30, volcano: 25, trench: 60, garden: 15, canyon: 25, seamount: 30, dropoff: 30 };
 const HABITAT_SPECIAL = new Set(['vent', 'magma', 'volcano', 'cave', 'trench', 'wreck']);
-const ISLANDS = ['islet', 'volisland', 'cay'];   // landmark kinds of the islands (field.featuresNear types); not every build registers them
+const ISLANDS = ['islet', 'volisland', 'cay', 'mangrove'];   // landmark kinds of the islands (field.featuresNear types); not every build registers them
 const WHALE_IDS = new Set(['humpback', 'blue', 'orca']);   // species that breach
 const isBird = (s) => !!(s && s.bird);   // seabird species carry `bird: true` (registered by the birds group once it exists)
 const airSpot = (s) => !!(s.air || s.leap);   // the animal is out of the water: its height over the waterline, or its own breaching / leaping flag

@@ -200,6 +200,7 @@ class DugongGroup {
     if (p.active) { p.update(dt, sub, ctx); return; }
     if ((p.scan -= dt) > 0) return;
     p.scan = 0.5;
+    if (this.game.manatee && this.game.manatee.nearSub(sub)) return;   // one sirenian near the sub at a time: the manatee (groups/manatee.js) has a party here
     const rate = (SP.act[ctx.phase] ?? 1) * spawnMul(SP, 'dugong'), f = ctx.field, plan = this.plan;
     let site = plan.claim(this.meadowDef, sub, rate, f, ctx);
     if (site) { p.spawn(site, meadowArea(f, site), true, sub, ctx); plan.follow(site, p, p.members[0].pos); return; }
