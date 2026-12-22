@@ -22,6 +22,7 @@ export const CLADES = [
   { id: 'cephalopods', name: 'Cephalopods', sci: 'squid, octopus, cuttlefish, nautilus', where: 'near the seabed and in open water', near: 'near reefs and rocky seabed' },
   { id: 'crustaceans', name: 'Crustaceans', sci: 'shrimp, crabs, isopods', where: 'on the seabed', near: 'on the seabed, among rocks and reefs' },
   { id: 'molluscs', name: 'Bivalves and other molluscs', sci: 'clams, oysters, snails', where: 'on the seabed', near: 'on hard, rocky seabed', how: 'It sits still and closes up when something moves close.' },
+  { id: 'echinoderms', name: 'Echinoderms', sci: 'sea stars, sea urchins, sea cucumbers', where: 'on the seabed', near: 'on reefs, rubble and sand', how: 'It creeps along very slowly and draws itself in when something rushes close.' },
   { id: 'jellies', name: 'Jellyfish and comb jellies', sci: 'Cnidaria, Ctenophora', where: 'drifting in open water', near: 'in open water, where the current drifts', how: 'It drifts with the water rather than swimming against it.' },
   { id: 'seabirds', name: 'Seabirds', sci: 'gulls, boobies, albatrosses, pelicans, puffins', where: 'at the surface and in the air', near: 'near the surface, over open water or near islands' },
   { id: 'other', name: 'Other', sci: '', where: 'in the sea', near: 'in open water or near reefs' },
@@ -39,6 +40,7 @@ const BY_ID = {
   cephalopods: 'reefsquid firefly giantsquid dumbo vampire octopus ventoctopus cuttlefish nautilus blueringed',
   crustaceans: 'isopod yeti shrimp',
   molluscs: 'oyster giantclam hardclam pearloyster',
+  echinoderms: 'bluestar crownofthorns sunflowerstar diadema pencilurchin flowerurchin leopardcucumber californiacucumber blackcucumber',
   jellies: 'atolla moonjelly compassjelly',
   seabirds: 'browngull laughinggull booby frigatebird albatross puffin pelican',
 };
@@ -55,6 +57,7 @@ const BY_RULE = [
   ['cephalopods', /octopus|squid|cuttlefish|nautilus|sepia|argonaut|cephalopod|blueringed|blue-ringed/],
   ['crustaceans', /crab|shrimp|prawn|lobster|krill|isopod|amphipod|barnacle|crayfish|langoustine|copepod|crustacean/],
   ['molluscs', /clam|oyster|mussel|scallop|snail|nudibranch|sea slug|conch|whelk|limpet|abalone|chiton|cowrie|shell|bivalve|mollus|\bcone\b/],
+  ['echinoderms', /starfish|sea star|sea urchin|urchin|sea cucumber|holothur|brittle star|sand dollar|echinoderm/],
   ['jellies', /jelly|jellies|ctenophore|comb jelly|siphonophore|medusa|hydroid|portuguese man|sea nettle|cnidaria/],
   ['bony', /fish|\beel\b|tuna|barracuda|grouper|snapper|wrasse|goby|seahorse|pipefish|trevally|mackerel|sardine|anchov|herring|marlin|swordfish|sailfish|cod\b|\bschool\b|moray|\bbass|parrot|angel|butterfly|damsel|chromis|tang\b|clown|lionfish|scorpion|stonefish|flounder|sole\b|halibut|pufferfish|boxfish|trigger/],
 ];

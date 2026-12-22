@@ -53,6 +53,9 @@ const OVERUNDER = {
   hint: 'two worlds in one frame',
 };
 /** Species-specific ★★★ rules: id -> { test(ctx), hint } where ctx = { s (spot), sh (shot), sp, cls, others (other spots) } */
+/** a sea star mid-crawl, arms spread, in focus; a sea cucumber crawling with its tentacles out (not contracted) */
+const starWalk = (s, sh) => !!(s.crawl && s.spread) && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2;
+const cucFeed = (s, sh) => !!(s.crawl && s.relaxed) && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2;
 const RULES = {
   blue: { test: ({ s, sh }) => (s.frac || 0) >= 0.05 && (sh.blur ?? 0) <= 0.6, hint: 'a giant among giants' },
   giantsquid: { test: ({ s, sh }) => (s.frac || 0) >= 0.05 && (sh.blur ?? 0) <= 0.6, hint: 'it is rarely seen at all' },
@@ -87,6 +90,16 @@ const RULES = {
   frigatebird: { test: ({ s, sh }) => decent(s, sh, 0.03) && (count(s) >= 2 || hasLM(sh, ['islet', 'volisland', 'cay'])), hint: 'a master of the wind' },
   albatross: { test: ({ s, sh }) => !!s.air && decent(s, sh, 0.03) && !hasLM(sh, ['islet', 'volisland', 'cay']), hint: 'it rides the wind over the open sea' },
   puffin: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.02), hint: 'above the waves, this is a rare sight' },
+  // echinoderms (groups/echinoderms.js): s.crawl = on the move, s.spread = arms not curled, s.relaxed = not contracted, s.fanned = spines out, s.open = the flower urchin's pedicellariae fully open
+  bluestar: { test: ({ s, sh }) => starWalk(s, sh) || (count(s) >= 3 && decent(s, sh, 0.05)), hint: 'a slow walk, and good company' },
+  crownofthorns: { test: ({ s, sh }) => starWalk(s, sh) || (count(s) >= 3 && decent(s, sh, 0.05)), hint: 'where one thrives, more follow' },
+  sunflowerstar: { test: ({ s, sh }) => starWalk(s, sh) || (count(s) >= 2 && decent(s, sh, 0.08)), hint: 'a giant that never stops walking' },
+  diadema: { test: ({ s, sh }) => (night(sh) && !!s.fanned && decent(s, sh, 0.08)) || (count(s) >= 6 && decent(s, sh, 0.04)), hint: 'it comes out when the light is gone' },
+  pencilurchin: { test: ({ s, sh }) => (count(s) >= 3 && decent(s, sh, 0.05)) || (!!s.fanned && decent(s, sh, 0.2)), hint: 'sturdy, and happiest in company' },
+  flowerurchin: { test: ({ s, sh }) => !!s.open && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2, hint: 'it opens up for the patient' },
+  leopardcucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 2 && decent(s, sh, 0.08)), hint: 'it feeds slowly, tentacles out' },
+  californiacucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 2 && decent(s, sh, 0.06)), hint: 'it likes it cool, and keeps a slow pace' },
+  blackcucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 3 && decent(s, sh, 0.05)), hint: 'a quiet gathering on the sand' },
   greenturtle: { test: ({ s, sh }) => !!s.nest && decent(s, sh, 0.04), hint: 'it comes ashore when the sea is dark' },   // s.nest: ashore, digging, laying or covering a nest (groups/turtles.js)
 };
 const CLASS_RULES = {

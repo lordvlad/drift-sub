@@ -31,6 +31,8 @@ On the seabed, oysters, giant clams and hard clams open and close their shells, 
 
 Crabs go about their business on rock, reef and sand. Sally Lightfoot crabs scuttle sideways in groups and run for a crevice if you rush, a giant spider crab raises its long claws if you stay calm, and a hermit crab pulls into its shell when you come too fast.
 
+Sea stars, sea urchins and sea cucumbers creep over the seabed: blue sea stars, crown-of-thorns starfish, sunflower sea stars, long-spined black urchins, slate pencil urchins, flower urchins, leopard sea cucumbers, giant California sea cucumbers and black sea cucumbers.
+
 On the islands, seals, sea lions and walruses rest on the rocks and slide into the sea if you come too fast or too close, Sally Lightfoot crabs scuttle over the shore rocks, and green turtles crawl up the sandy beaches at night.
 
 The light follows your clock: dawn, day, evening and night. Above the waves the sky follows it too, with the sun, the moon in its real phase, stars at night and clouds that thicken when the sea gets rough. Wave height follows the wind where you are, if you allow the game to look up your approximate location. Without it the sea stays calm. At the surface the water ripples around your hull, a cruising sub pushes a bow wave and leaves a foamy wake, and waves that wash over the hull throw spray and leave it wet.

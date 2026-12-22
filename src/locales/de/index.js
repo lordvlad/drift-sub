@@ -20,6 +20,7 @@ import './cephalopods.js';
 import './surface-economy.js';   // surface photos, surface commissions, leap / island logbook counters
 import './birds.js';
 import './turtles.js';
+import './echinoderms.js';   // sea stars, sea urchins and sea cucumbers
 import './nav.js';   // navigation HUD, shop items Navigation and Full map
 import './map.js';   // Map panel
 import './sync.js';   // device sync dialog, title screen entry and messages
