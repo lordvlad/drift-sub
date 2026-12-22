@@ -14,16 +14,16 @@ import { hash, smooth } from './kit.js';
 
 const TAU = Math.PI * 2;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-const vn = (x, y) => {
+export const vn = (x, y) => {
   const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const a = hash(ix, iy), b = hash(ix + 1, iy), c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
   return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
 };
-const K = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);   // colours below are authored in sRGB
-const mixc = (c, k, a) => c.lerp(k, clamp(a, 0, 1));
+export const K = (r, g, b) => new THREE.Color().setRGB(r, g, b, THREE.SRGBColorSpace);   // colours below are authored in sRGB
+export const mixc = (c, k, a) => c.lerp(k, clamp(a, 0, 1));
 
-/** vertex / triangle collector */
-class Mesh {
+/** vertex / triangle collector (also used by src/models/gastropods.js) */
+export class Mesh {
   constructor() { this.p = []; this.c = []; this.k = []; this.d = []; this.i = []; }
   get n() { return this.p.length / 3; }
   v(x, y, z, col, k0 = 0, k1 = 0, k2 = 0, d0 = 0, d1 = 0, d2 = 0, d3 = 0) { this.p.push(x, y, z); this.c.push(col.r, col.g, col.b); this.k.push(k0, k1, k2); this.d.push(d0, d1, d2, d3); return this.n - 1; }

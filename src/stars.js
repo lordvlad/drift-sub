@@ -100,6 +100,16 @@ const RULES = {
   leopardcucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 2 && decent(s, sh, 0.08)), hint: 'it feeds slowly, tentacles out' },
   californiacucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 2 && decent(s, sh, 0.06)), hint: 'it likes it cool, and keeps a slow pace' },
   blackcucumber: { test: ({ s, sh }) => cucFeed(s, sh) || (count(s) >= 3 && decent(s, sh, 0.05)), hint: 'a quiet gathering on the sand' },
+  // gastropods (groups/gastropods.js): s.swim = the Spanish dancer rippling through the water, s.spread = not contracted, s.hop = the conch mid-hop, s.out = the cone snail out of its tuck, s.mantle = the cowrie's mantle fully out,
+  // s.fanned = the blue dragon's cerata spread, s.below = the camera under the surface looking up through Snell's window at the raft
+  spanishdancer: { test: ({ s, sh }) => !!s.swim && decent(s, sh, 0.08) && (sh.blur ?? 0) <= 0.3, hint: 'it dances, for those who keep their distance' },
+  chromodoris: { test: ({ s, sh }) => count(s) >= 3 && decent(s, sh, 0.04), hint: 'jewels look best together' },
+  seahare: { test: ({ s, sh }) => !!(s.crawl && s.spread) && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2, hint: 'slow and soft, and worth a patient look' },
+  bluedragon: { test: ({ s, sh }) => (!!s.below && count(s) >= 2 && decent(s, sh, 0.015)) || (!!s.fanned && decent(s, sh, 0.05)), hint: 'it sails upside down, and shows its fingers to the patient' },
+  conesnail: { test: ({ s, sh }) => !!s.out && (sh.phase === 'evening' || night(sh)) && decent(s, sh, 0.1), hint: 'it wakes at dusk, and hunts in the dark' },
+  triton: { test: ({ s, sh, others }) => decent(s, sh, 0.06) && others.some((o) => o.id === 'crownofthorns' && (o.frac || 0) >= 0.03), hint: 'it follows a thorny trail' },
+  queenconch: { test: ({ s, sh }) => !!s.hop && decent(s, sh, 0.1) && (sh.blur ?? 0) <= 0.2, hint: 'it moves in leaps, not in steps' },
+  tigercowrie: { test: ({ s, sh }) => !!s.mantle && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2, hint: 'it wears its coat only when it feels safe' },
   greenturtle: { test: ({ s, sh }) => !!s.nest && decent(s, sh, 0.04), hint: 'it comes ashore when the sea is dark' },   // s.nest: ashore, digging, laying or covering a nest (groups/turtles.js)
 };
 const CLASS_RULES = {

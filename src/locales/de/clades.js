@@ -22,7 +22,7 @@ registerStrings('de', {
   'sea turtles': 'Meeresschildkröten',
   'squid, octopus, cuttlefish, nautilus': 'Tintenfische, Kraken, Sepien, Nautilus',
   'shrimp, crabs, isopods': 'Garnelen, Krabben, Asseln',
-  'clams, oysters, snails': 'Muscheln, Austern, Schnecken',
+  'clams, oysters, snails, sea slugs': 'Muscheln, Austern, Schnecken, Seeschnecken',
 
   // hint shop
   'Buy a hint': 'Hinweis kaufen',
@@ -53,7 +53,7 @@ registerStrings('de', {
   'in open water over the shelf': 'im offenen Wasser über dem Schelf',
   'Stay calm and slow, and it may come to take a look at you.': 'Bleib ruhig und langsam, dann kommt es vielleicht herüber und schaut dich an.',
   'It grazes slowly, nose to the seabed.': 'Es weidet langsam, die Nase am Meeresboden.',
-  'It sits still and closes up when something moves close.': 'Es sitzt still und macht zu, wenn sich etwas nähert.',
+  'It moves slowly or sits still, and draws itself in when something moves close.': 'Es bewegt sich langsam oder sitzt still und zieht sich zusammen, wenn sich etwas nähert.',
   'It drifts with the water rather than swimming against it.': 'Es treibt mit dem Wasser, statt gegen es anzuschwimmen.',
 
   // where the groups live (tier 1) and where to try (tier 3)
@@ -71,7 +71,6 @@ registerStrings('de', {
   'in open water, away from the seabed': 'im offenen Wasser, weit weg vom Meeresboden',
   'near reefs and rocky seabed': 'bei Riffen und felsigem Meeresboden',
   'on the seabed, among rocks and reefs': 'auf dem Meeresboden, zwischen Felsen und Riffen',
-  'on hard, rocky seabed': 'auf hartem, felsigem Meeresboden',
   'in open water, where the current drifts': 'im offenen Wasser, wo die Strömung treibt',
   'in open water or near reefs': 'im offenen Wasser oder bei Riffen',
 
