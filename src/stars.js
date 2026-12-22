@@ -111,6 +111,14 @@ const RULES = {
   queenconch: { test: ({ s, sh }) => !!s.hop && decent(s, sh, 0.1) && (sh.blur ?? 0) <= 0.2, hint: 'it moves in leaps, not in steps' },
   tigercowrie: { test: ({ s, sh }) => !!s.mantle && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.2, hint: 'it wears its coat only when it feels safe' },
   greenturtle: { test: ({ s, sh }) => !!s.nest && decent(s, sh, 0.04), hint: 'it comes ashore when the sea is dark' },   // s.nest: ashore, digging, laying or covering a nest (groups/turtles.js)
+  // crustaceans (groups/crustaceans.js): s.hidden = in a crevice (antennae and eyes only), s.queue = walking nose to tail in single file, s.claws = the lobster's claws raised, s.strike = the mantis shrimp's club mid-strike,
+  // s.eyes = both mantis eyes turned head-on to the camera, s.open = the barnacle's cirri fully out, s.hole = a krill swarm parted round the sub (a whale or dolphin in the frame counts through the other spots)
+  spinylobster: { test: ({ s, sh }) => (night(sh) && !!s.queue && count(s) >= 2 && decent(s, sh, 0.05)) || (!!s.hidden && decent(s, sh, 0.06) && (sh.blur ?? 0) <= 0.25), hint: 'by day it hides, by night it walks with friends' },
+  europeanlobster: { test: ({ s, sh }) => !!s.claws && decent(s, sh, 0.12) && (sh.blur ?? 0) <= 0.25, hint: 'it stands up to those who come slowly' },
+  peacockmantis: { test: ({ s, sh }) => (!!s.strike && decent(s, sh, 0.1) && (sh.blur ?? 0) <= 0.25) || (!!s.eyes && decent(s, sh, 0.15) && (sh.blur ?? 0) <= 0.2), hint: 'it watches with both eyes, and has a quick hand' },
+  goosebarnacle: { test: ({ s, sh }) => !!s.open && count(s) >= 4 && decent(s, sh, 0.04) && (sh.blur ?? 0) <= 0.3, hint: 'it combs the water with feathery fingers' },
+  giantbarnacle: { test: ({ s, sh }) => !!s.open && decent(s, sh, 0.1) && (sh.blur ?? 0) <= 0.25, hint: 'it opens its crown to the patient' },
+  krill: { test: ({ s, sh, others }) => (decent(s, sh, 0.12) && !!s.hole) || (decent(s, sh, 0.1) && others.some((o) => (o.cls === 'whale' || o.cls === 'dolphin') && (o.frac || 0) >= 0.04)), hint: 'a cloud that parts for the big ones' },
 };
 const CLASS_RULES = {
   shark: { test: ({ s, sh, others }) => hunt(s, sh, others) || (decent(s, sh, 0.1) && count(s) >= 3), hint: 'dinner is served?' },

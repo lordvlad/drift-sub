@@ -26,6 +26,7 @@ import birds from './groups/birds.js';   // seabirds above the waves, and the fl
 import turtles from './groups/turtles.js';   // green turtles: swimmers, and nesting turtles on the beaches of cays at night (page after the seabirds')
 import echinoderms from './groups/echinoderms.js';   // sea stars, sea urchins and sea cucumbers (their pages come after the turtle's)
 import gastropods from './groups/gastropods.js';   // sea slugs and snails, and the blue dragon at the surface (their pages come after the echinoderms')
+import crustaceans from './groups/crustaceans.js';   // lobsters, a mantis shrimp, barnacles and krill swarms (their pages come after the gastropods')
 import pursuit from './features/pursuit.js';
 import dance from './features/dance.js';
 import canyon from './features/canyon.js';
@@ -44,4 +45,4 @@ import map from './features/map.js';   // the Map panel (key 8, Full map item), 
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
 import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
-export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, navHud, map, debug];
+export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, crustaceans, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, navHud, map, debug];

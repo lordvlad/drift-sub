@@ -22,6 +22,7 @@ import './birds.js';
 import './turtles.js';
 import './echinoderms.js';   // sea stars, sea urchins and sea cucumbers
 import './gastropods.js';   // sea slugs and snails
+import './crustaceans.js';   // lobsters, mantis shrimp, barnacles and krill
 import './nav.js';   // navigation HUD, shop items Navigation and Full map
 import './map.js';   // Map panel
 import './sync.js';   // device sync dialog, title screen entry and messages

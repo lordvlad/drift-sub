@@ -70,6 +70,16 @@ const capY = (x, z, r) => sea.waterline(x, z) - r - 0.08;
  * `lamp` (0..1) is the glare of white lamps in the dark (0 for red light, lamps off, or daylight).
  */
 export const stealth = { noise: 1, lamp: 0 };
+/**
+ * Krill swarms (groups/crustaceans.js, groups/krill.js) that baleen whales and dolphin pods swim to and feed on: the group refills { n, x, y, z, r } (centre and cloud radius) every frame; `feederNear` returns the index of the
+ * nearest swarm within `range` metres (horizontal) of a point, or -1, and leaves its distance in `feeders.d`. A whale or pod that finds one turns toward it, slows down to feed and takes its depth.
+ */
+export const feeders = { n: 0, x: new Float32Array(4), y: new Float32Array(4), z: new Float32Array(4), r: new Float32Array(4), d: 0 };
+export function feederNear(x, z, range = 120) {
+  let k = -1, bd = range;
+  for (let i = 0; i < feeders.n; i++) { const d = Math.hypot(feeders.x[i] - x, feeders.z[i] - z); if (d < bd) { bd = d; k = i; } }
+  feeders.d = bd; return k;
+}
 /** How alarming the sub is at a given distance: grows steeply with its speed, so a slow approach allows close-ups. 0..1 */
 export function alarm(sub, x, y, z, sens = 1) {
   const dx = x - sub.pos.x, dy = y - sub.pos.y, dz = z - sub.pos.z, d = Math.hypot(dx, dy, dz);
@@ -425,14 +435,18 @@ class Whale extends Big {
     if (this.bState === 2) { this.breachStep(dt, field, sub); return; }
     const away = this.scare(sub, dt, 1.4);
     // a startled whale swings away in a slow, banked arc: the turn rate is eased in (and capped at ~0.2 rad/s), never snapped
-    const tw = 0.03 * Math.sin(t * 0.04) + 0.02 * Math.sin(t * 0.11) + clamp(angDiff(this.yaw, away), -1, 1) * 0.2 * this.fear;
+    let tw = 0.03 * Math.sin(t * 0.04) + 0.02 * Math.sin(t * 0.11) + clamp(angDiff(this.yaw, away), -1, 1) * 0.2 * this.fear, feedK = 1, feedY = NaN;
+    if (feeders.n && this.fear < 0.25 && this.bState === 0 && !this.surf) {   // a krill swarm within 120 m: turn to it, slow down to feed, take its depth
+      const k = feederNear(this.pos.x, this.pos.z, 120);
+      if (k >= 0) { tw += clamp(angDiff(this.yaw, Math.atan2(feeders.x[k] - this.pos.x, feeders.z[k] - this.pos.z)), -1, 1) * 0.14; feedK = 0.35 + 0.65 * clamp((feeders.d - feeders.r[k]) / 70, 0, 1); feedY = feeders.y[k]; }
+    }
     this.yawRate += (tw - this.yawRate) * (1 - Math.exp(-dt * 0.7));
     const ppx = this.pos.x, ppy = this.pos.y, ppz = this.pos.z;
     this.yaw += this.yawRate * dt;
     const ax = Math.sin(this.yaw), az = Math.cos(this.yaw);
     const gA = this.aheadGround(field, ax, az, [15, 30, 50, 80]);
-    let wantY = this.bandY(Math.max(gA + 14, this.pos.y + Math.sin(t * 0.08) * 2), gA, 12);
-    const spd = swim(this, dt, this.speed, this.speed * 1.4, 0.3, 0.2);   // whales cannot outrun the sub, they just lumber away
+    let wantY = this.bandY(Math.max(gA + 14, feedY === feedY ? feedY : this.pos.y + Math.sin(t * 0.08) * 2), gA, 12);
+    const spd = swim(this, dt, this.speed * feedK, this.speed * 1.4, 0.3, 0.2);   // whales cannot outrun the sub, they just lumber away
     const wl = sea.waterline(this.pos.x, this.pos.z), dSub = Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z);
     // a rare breach: a humpback that was picked for one first dives to 15-20 m (if the seabed allows), then rises on the script of breach.js
     if (this.bState === 0 && this.bPlan > 0 && this.bClock > this.bPlan && dSub > 50 && dSub < 150 && this.surf === 0) {
@@ -630,6 +644,11 @@ class Pod {
     // the pod cannot pivot on the spot: the leader's turn radius stays above ~1.2 x the pod's half width, so the members on the inside of a turn always swim forward
     let offR = 1; for (let i = 0; i < this.n; i++) { const q = Math.hypot(this.OFF[i * 3], this.OFF[i * 3 + 2]); if (q > offR) offR = q; }
     const wMax = Math.max(0.05, Math.min(o.turn, (this.v === undefined ? cruise : this.v) / (1.2 * offR)));
+    let kwy = NaN;
+    if (feeders.n && this.sp.id === 'dolphin' && this.rp === 0 && this.fear < 0.2) {   // dolphins find a krill swarm within 120 m: turn to it and slow down to feed
+      const k = feederNear(this.pos.x, this.pos.z, 120);
+      if (k >= 0) { steer += clamp(angDiff(this.yaw, Math.atan2(feeders.x[k] - this.pos.x, feeders.z[k] - this.pos.z)), -1, 1) * 0.9; cruise *= 0.35 + 0.65 * clamp((feeders.d - feeders.r[k]) / 60, 0, 1); kwy = feeders.y[k]; }
+    }
     const target = clamp(0.12 * Math.sin(t * 0.08) + 0.08 * Math.sin(t * 0.21 + 1) + clamp(angDiff(this.yaw, away), -1, 1) * this.fear * 1.2 + steer, -wMax, wMax);
     this.yawRate += clamp((target - this.yawRate) * (1 - Math.exp(-dt * (0.5 + this.fear * 0.8))), -o.yawAcc * dt, o.yawAcc * dt);
     const lx = this.pos.x, ly = this.pos.y, lz = this.pos.z;
@@ -642,6 +661,7 @@ class Pod {
     const porping = this.porp && porpoiseK > 0 && this.rp === 0 && sub.pos.y > -16;
     if (this.sp.breach === 'full' && this.rp === 0) wantY = this.surfaceLife(dt, wantY, wl0, gA, dSub);
     else if (porping) wantY = this.bandY(-2.2 - 0.6 * (0.5 + 0.5 * Math.sin(t * 0.06)), gA);   // near the surface: the members leap from here
+    else if (kwy === kwy) wantY = this.bandY(Math.max(kwy, gA + L * 0.8), gA);
     const dy = clamp((wantY - this.pos.y) * 0.2, -1.2, 2.2);
     const spd = swim(this, dt, cruise, o.burst, o.acc, o.jerk);
     this.fq = easeTo(this.fq, Math.min(o.beat[2], o.beat[0] + spd * o.beat[1]), dt, 1.2);   // tail beat eased: no sudden changes in rhythm
