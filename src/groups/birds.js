@@ -8,6 +8,7 @@ import { BIRD_SHEETS } from '../data/bird-sheets.js';
 import * as BM from '../models/birds.js';
 import { PELAGIC } from './pelagic.js';
 import { sea } from '../sea.js';
+import { climateMul } from '../climate.js';
 import { bus } from '../bus.js';
 import { shared } from '../materials.js';
 
@@ -50,7 +51,7 @@ export const BIRDS = [
     act: { night: 0.3, dawn: 1.2, morning: 1.3, day: 1.2, evening: 1.2 }, prof: { lemon: 0.6, manta: 0.8, barracuda: 1.6, squid: 1.4 } },
   { id: 'puffin', name: 'Atlantic puffin', cls: 'bird', bird: true, zone: 'Above the waves', where: 'at the surface and in the air', look: 'near the surface, over open water or near islands', late: true,
     min: 0, max: 0, value: 90, rare: true, weight: 1, len: [0.28, 0.32], span: 0.55, count: [3, 8], isl: ['islet'], cruise: [14, 17], alt: [2, 7], rad: [30, 80], freq: 55, amp: 0.9, flap: 1, rest: 0.45,
-    act: { night: 0.1, dawn: 1.2, morning: 1.4, day: 1.3, evening: 1.1 }, prof: { lemon: 0.35, manta: 0.5, barracuda: 0.8, squid: 3 } },   // the cold-water bird: the squid's deep, dark waters tilt it up
+    act: { night: 0.1, dawn: 1.2, morning: 1.4, day: 1.3, evening: 1.1 }, prof: { lemon: 1, manta: 1, barracuda: 1, squid: 1 } },   // the cold-water bird: it follows the climate now (polar and temperate, northern hemisphere: data/climates.js), no longer the sub's profile
 ];
 registerSpecies(PELAGIC.filter((sp) => sp.late));   // the flying fish page (groups/pelagic.js), then these: new pages come last
 registerSpecies(BIRDS);
@@ -265,7 +266,7 @@ class BirdGroup {
     for (const sp of BIRDS) {
       const f = new Flock(game.scene, sp); f.group = this; this.flocks.push(f); this.by[sp.id] = f; f.scanT = 0.13 * k++;
       // island-bound species: one site per island, slot and window (plan.entity); the others: cell sites on the old 70-190 m ring (the old island rule for gulls lives in spawnSite)
-      f.def = plan.define(`birds.${sp.id}`, { dens: sp.isl ? 0 : DENS[sp.id], win: sp.isl ? undefined : FAST, k: sp.isl ? ISLAND_K[sp.id] : 1, cap: 3, minD: 70, maxD: 190, test: sp.isl ? null : water, species: () => sp.id });
+      f.def = plan.define(`birds.${sp.id}`, { dens: sp.isl ? 0 : DENS[sp.id], win: sp.isl ? undefined : FAST, k: sp.isl ? ISLAND_K[sp.id] : 1, cap: 3, minD: 70, maxD: 190, test: sp.isl ? null : water, species: () => sp.id, clim: sp });
     }
     game.fauna.addGroup(this);
   }
@@ -297,7 +298,7 @@ class BirdGroup {
       const it = L[i]; if (!types.includes(it.type)) continue;
       for (let k = 0; k < ISLAND_SLOTS; k++) {
         const s = plan.entity(f.def, (it.id ?? 0) | 0, k);
-        if (!plan.admit(s, rate)) continue;
+        if (!plan.admit(s, rate, climateMul(f.sp, it.x, it.z))) continue;   // the island's climate
         plan.use(s); plan.rngOf(s);
         this.spawnSite(f, s, sub, field, it);
         return;

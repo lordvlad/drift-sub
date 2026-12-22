@@ -42,9 +42,10 @@ import ruins from './features/ruins.js';   // ruins.rarity debug setting (sunken
 import seamap from './features/seamap.js';   // discovered-map storage (IndexedDB), see features/seamap.js
 import currents from './features/currents.js';   // ocean currents: discovery, HUD arrow, debug API (field: src/currents.js, physics: sub.js), see features/currents.js
 import currentFx from './features/current-fx.js';   // currents you can see: drifting snow and bubbles, flow streaks inside a current
+import climate from './features/climate.js';   // zone names, the zone-change message (game.climateInfo), see features/climate.js
 import navHud from './features/nav-hud.js';   // navigation overlays (compass ribbon, minimap, target chip, waypoint marker, beacon button), see features/nav-hud.js
 import map from './features/map.js';   // the Map panel (key 8, Full map item), see features/map.js
 import debug from './features/debug.js';   // hidden developer menu (ten quick lamp taps), see features/debug.js
 import surface from './features/surface.js';   // surface physics, game side: trim gurgle, launch / placeBelowSurface debug hooks
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
-export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, crustaceans, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, currents, currentFx, navHud, map, debug];
+export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, deep, jellies, places, pelagic, pinnipeds, dugong, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, crustaceans, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, currents, currentFx, climate, navHud, map, debug];

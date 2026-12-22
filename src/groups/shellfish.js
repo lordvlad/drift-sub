@@ -317,7 +317,7 @@ class ShellfishGroup {
       this.mats[id] = shellMaterial(id, CFG[id]);
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(new Patch(this, id));
       this.retry[id] = 0;
-      this.defs[id] = plan.define('shellfish.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id });
+      this.defs[id] = plan.define('shellfish.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id, clim: id });
     }
     game.fauna.addGroup(this);
   }

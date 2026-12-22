@@ -1,6 +1,6 @@
 /**
  * The hint shop of locked Encyclopedia pages (fauna, flora, terrain, wrecks): three tiers of plain-text hints a player can buy with pearls.
- *   tier 1  where it lives (depth range and habitat / biome)
+ *   tier 1  where it lives (depth range and habitat / biome; for species of the cold or the warm seas only, a climate phrase from their climate row: "Lives in cold polar seas, in the northern hemisphere.")
  *   tier 2  when and how (rarity, group size, time of day or behaviour; for plants, landforms and wrecks what to look for)
  *   tier 3  a nudge to the closest known place type, with a narrowed depth band
  * The texts come from the species / page data already in the game (depth, rare, habitat, cls, facts, the clade of src/data/clades.js);
@@ -12,6 +12,7 @@ import { t } from '../i18n.js';
 import { bus } from '../bus.js';
 import { enc } from './api.js';
 import { cladeOf } from '../data/clades.js';
+import { climateRow } from '../climate.js';
 
 const KEY = 'drift-enc-hints';
 export const TIERS = 3;
@@ -64,6 +65,21 @@ function activeTime(s) {
 const range = (v) => (Array.isArray(v) && v.length === 2 && v[0] > 0 && v[1] >= v[0] ? v : null);
 const sentence = (...s) => s.filter(Boolean).join(' ');
 
+/**
+ * The climate phrase of a species whose climate row (src/climate.js, data/climates.js: affinities [polar, temperate, subtropical, tropical] and hemisphere) is restricted to the cold or the warm
+ * seas: 'Lives in cold polar seas.', 'Lives in cool seas, in the northern hemisphere.', 'Lives in warm tropical seas.'. A wide row (anything else) gets none. Built from translated parts so each
+ * language orders the words its own way.
+ */
+function climateText(s) {
+  const r = climateRow(s); if (!r) return '';
+  const [po, te, su, tr] = r.a;
+  let sea = '';
+  if (Math.max(po, te) >= 0.5 && su + tr <= 0.3) sea = po >= 0.5 && te < 0.5 ? t('cold polar seas') : t('cool seas');
+  else if (Math.max(su, tr) >= 0.5 && po + te <= 0.3) sea = tr >= 0.5 ? t('warm tropical seas') : t('warm seas');
+  if (!sea) return '';
+  return r.h ? t('Lives in {sea}, {hemi}.', { sea, hemi: t(r.h > 0 ? 'in the northern hemisphere' : 'in the southern hemisphere') }) : t('Lives in {sea}.', { sea });
+}
+
 function faunaTexts(s) {
   const c = cladeOf(s), deep = s.max >= 100;
   const where = deep ? t('in the dark, deep water') : s.habitat === 'reef' ? t('around coral reefs') : s.habitat === 'open' ? t('in open water') : t(c.where);
@@ -76,13 +92,13 @@ function faunaTexts(s) {
   const near = s.habitat === 'reef' ? t('near big reefs') : s.habitat === 'open' ? t('in open water over the shelf') : t(c.near);
   if (s.zone) {   // surface species (birds, flying fish): no depth band, a zone instead
     return [
-      t('Found {where}.', { where: t(s.where || c.where) }),
+      sentence(t('Found {where}.', { where: t(s.where || c.where) }), climateText(s)),
       sentence(rarity, group, time, c.how ? t(c.how) : ''),
       t('Look {near}.', { near: t(s.look || c.near) }),
     ];
   }
   return [
-    t('Lives between {a} and {b} m, {where}.', { a: s.min, b: s.max, where }),
+    sentence(t('Lives between {a} and {b} m, {where}.', { a: s.min, b: s.max, where }), climateText(s)),
     sentence(rarity, group, time, c.how ? t(c.how) : ''),
     t('Look {near}, between {a} and {b} m.', { near, a: lo, b: hi }),
   ];

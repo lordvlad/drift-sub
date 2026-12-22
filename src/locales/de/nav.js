@@ -10,7 +10,7 @@ registerStrings('de', {
   'Buoy extension III': 'Bojen-Erweiterung III',
   '+5 buoys (12 in total). Applies to all submarines.': '+5 Bojen (insgesamt 12). Gilt für alle U-Boote.',
   'Full map': 'Gesamtkarte',
-  'A chart of everything you have seen so far: terrain, depth and places (8, or double tap the minimap). Pick a place or a buoy on it to set your course. Applies to all submarines.': 'Eine Karte von allem, was du bisher gesehen hast: Gelände, Tiefe und Orte (8 oder Doppeltippen auf die Minikarte). Tippe auf einen Ort oder eine Boje, um deinen Kurs zu setzen. Gilt für alle U-Boote.',
+  'A chart of everything you have seen so far: terrain, depth, places and climate (8, or double tap the minimap). Pick a place or a buoy on it to set your course. Applies to all submarines.': 'Eine Karte von allem, was du bisher gesehen hast: Gelände, Tiefe, Orte und Klima (8 oder Doppeltippen auf die Minikarte). Tippe auf einen Ort oder eine Boje, um deinen Kurs zu setzen. Gilt für alle U-Boote.',
   'Drop a buoy (B), hold to pick one up': 'Boje setzen (B), gedrückt halten zum Einholen',
   'Buoy': 'Boje',
   'Position': 'Position',

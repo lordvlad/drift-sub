@@ -30,6 +30,24 @@ function sample(h, out) {
 }
 const blank = () => ({ shallow: new THREE.Color(), deep: new THREE.Color(), sun: new THREE.Color(), sky: new THREE.Color(), surf: new THREE.Color(), zenith: new THREE.Color(), horizon: new THREE.Color(), disc: new THREE.Color(), sunI: 0, hemiI: 0, shaft: 0, lean: 0 });
 
+// ---- climate tint of the sea (src/climate.js `warm` at the camera) ----
+// warm >= 0.75 (subtropical and tropical) is the sea above, untouched. Colder water shifts to a grey-green (temperate, warm 0.4) and a dark steel blue-grey (polar, warm 0): the colour keeps the
+// brightness of the time of day and depth (it only changes the hue: `lum x hue`), so the polar sea is never darker than POLAR_LUM x the temperate one.
+// c = 1 - smoothstep(0.25, 0.75, warm) (0 from warm 0.75 up, 0.78 at the temperate core, 1 below warm 0.25), p = 1 - smoothstep(0, 0.4, warm) (the polar share, 0 from the temperate core up).
+const WARM_C = [0.25, 0.75], WARM_P = [0, 0.4], COLD_RATE = 1.2;
+const hueOf = (hex) => { const c = new THREE.Color(hex); return c.multiplyScalar(1 / (c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722)); };
+const HUE_TEMPERATE = hueOf(0x5a8f78), HUE_POLAR = hueOf(0x4a6a80);   // unit-luminance hues: grey-green, steel blue-grey
+const POLAR_LUM = 0.85;                                              // the polar sea is 15% darker than the temperate one at the same depth and hour
+const TINT_S = { shallow: 0.85, deep: 0.8, surf: 0.5 };              // how far each colour travels towards the hue (the lit surface keeps most of its sun and sky colour)
+const _tc = new THREE.Color();
+/** `out` = `base` tinted by the cold shares c, p; s = strength of this colour (0..1) */
+function tintInto(out, base, c, p, s) {
+  const lum = base.r * 0.2126 + base.g * 0.7152 + base.b * 0.0722;
+  out.copy(base).lerp(_tc.copy(HUE_TEMPERATE).multiplyScalar(lum), c * s);
+  if (p > 0) out.lerp(_tc.copy(HUE_POLAR).multiplyScalar(lum * POLAR_LUM), p * s);
+  return out;
+}
+
 export function phaseName(h) { return h < 5 || h >= 21 ? 'night' : h < 7 ? 'dawn' : h < 10.5 ? 'morning' : h < 16.5 ? 'day' : 'evening'; }
 
 /** 0 (new moon) .. 0.5 (full) .. 1: the age of the moon in the 29.53 day cycle, from the real date (reference new moon 2000-01-06 18:14 UTC) */
@@ -39,6 +57,8 @@ export function moonPhase(ms = Date.now()) { const p = ((ms / 86400000 - 10962.7
 export class Daylight {
   constructor(onChange) {
     this.mode = 'auto'; this.onChange = onChange; this.cur = sample(12, blank()); this.tgt = blank(); this.snap = true;
+    /** the cold shares of the sea at the camera (smoothed, exactly 0 in the subtropical and tropical sea) and the tinted water colours `tw` (valid while cold.c > 0; else read `cur`) */
+    this.cold = { c: 0, p: 0 }; this.tw = { shallow: new THREE.Color(), deep: new THREE.Color(), surf: new THREE.Color() }; this._warm = 1; this._coldSnap = true;
     const c = this.cur;
     /** the sky above the water (src/sky.js, audio): colours are live (eased) objects, directions are unit vectors (y up) that ease with the light.
      *  sunUp / moonUp 0..1 (0 below the horizon), moonPhase 0..1 (0 new, 0.5 full, from the real date), stars 0..1, lightDir: where the daylight comes from */
@@ -57,6 +77,7 @@ export class Daylight {
     const k = this.snap ? 1 : 1 - Math.exp(-dt * 0.7); this.snap = false;
     const c = this.cur, t = this.tgt;
     for (const n of COLS) c[n].lerp(t[n], k);
+    this._tint(dt);
     for (const n of ['sunI', 'hemiI', 'lean']) c[n] += (t[n] - c[n]) * k;
     c.shaft += (t.shaft - c.shaft) * (k === 1 ? 1 : 1 - Math.exp(-dt * 2.5)); if (t.shaft === 0 && c.shaft < 0.004) c.shaft = 0;
     // sun and moon on their arcs (sun up 5.5 .. 19.5, moon up 19 .. 6); the light follows the sun by day and the moon at night
@@ -70,5 +91,21 @@ export class Daylight {
     S.sunUp = sm(S.sunDir.y, -0.06, 0.1); S.moonUp = sm(S.moonDir.y, -0.06, 0.1);
     S.stars = sm(this.darkness, 0.6, 0.85);
     if (this._mp !== (this._mp = Math.floor(Date.now() / 600000))) S.moonPhase = moonPhase();   // the moon moves slowly: every ten minutes is plenty
+  }
+  /** the `warm` of the climate at the camera (climateAt): the sea follows it eased over a couple of seconds, so teleports and zone crossings never pop */
+  setWarm(warm) { this._warm = warm; }
+  _tint(dt) {
+    const w = this._warm, q = this.cold, T = THREE.MathUtils.smoothstep;
+    const tc = w >= WARM_C[1] ? 0 : 1 - T(w, WARM_C[0], WARM_C[1]), tp = w >= WARM_P[1] ? 0 : 1 - T(w, WARM_P[0], WARM_P[1]);
+    if (this._coldSnap) { this._coldSnap = false; q.c = tc; q.p = tp; }
+    else if (q.c !== tc || q.p !== tp) {
+      const k = 1 - Math.exp(-dt * COLD_RATE);
+      q.c += (tc - q.c) * k; q.p += (tp - q.p) * k;
+      if (Math.abs(tc - q.c) < 0.002) q.c = tc;
+      if (Math.abs(tp - q.p) < 0.002) q.p = tp;
+    }
+    if (q.c === 0) return;   // the sea above: nothing is touched, `cur` is read as it is
+    const c = this.cur, tw = this.tw, d = 0.5 + 0.5 * Math.min(1, c.sunI / 1.1);   // by night the tint is half as strong: the sea is nearly black anyway
+    tintInto(tw.shallow, c.shallow, q.c, q.p, TINT_S.shallow * d); tintInto(tw.deep, c.deep, q.c, q.p, TINT_S.deep * d); tintInto(tw.surf, c.surf, q.c, q.p, TINT_S.surf * d);
   }
 }

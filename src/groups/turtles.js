@@ -12,6 +12,7 @@ import { bus } from '../bus.js';
 import { hash2 } from '../noise.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { climateMul } from '../climate.js';
 import { drift } from '../drift.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import './birds.js';   // the page of this species comes after the seabirds' (page numbers of the older species never move)
@@ -315,7 +316,7 @@ class TurtleGroup {
   init(game) {
     this.game = game; const geo = greenTurtleGeometry(), plan = this.plan = game.fauna.plan;
     for (let i = 0; i < SLOTS; i++) this.slots.push(new Turtle(game.scene, geo, this));
-    this.swimDef = plan.define('turtles.swim', { dens: SWIM_DENS, win: FAST, cap: 3, minD: TUNE.ring[0], maxD: TUNE.ring[1], test: (site, rng, f) => swimOk(plan, f, site), species: (site, f) => (swimOk(plan, f, site) ? SP.id : null) });
+    this.swimDef = plan.define('turtles.swim', { dens: SWIM_DENS, win: FAST, cap: 3, minD: TUNE.ring[0], maxD: TUNE.ring[1], test: (site, rng, f) => swimOk(plan, f, site), species: (site, f) => (swimOk(plan, f, site) ? SP.id : null), clim: SP });
     // nesters: one stable site per island beach spot and window; whether the island hosts turtles tonight stays the hash of hosts() (cap 1: every fresh site is admitted at rate 1)
     this.nestDef = plan.define('turtles.nest', { dens: 0, cap: 1, minD: TUNE.range[0], maxD: TUNE.range[1], species: () => SP.id });
     game.fauna.addGroup(this);
@@ -363,7 +364,7 @@ class TurtleGroup {
       for (let k = 0; k < m; k++) {
         const spot = spots[k], key = isl.id * 16 + k;
         if ((this.cool.get(key) ?? 0) > this.clock || this.liveKey(key)) continue;
-        const site = plan.entity(this.nestDef, isl.id | 0, k); if (!plan.admit(site, 1)) continue;   // this spot's visit of the window was already made
+        const site = plan.entity(this.nestDef, isl.id | 0, k); if (!plan.admit(site, 1, climateMul(SP, spot.x, spot.z))) continue;   // this spot's visit of the window was already made
         const d = Math.hypot(spot.x - sub.pos.x, spot.z - sub.pos.z); if (d < TUNE.range[0] || d > TUNE.range[1]) continue;
         const pd = prep(f, spot), e = pd.n * 2;
         if (!loaded(game, spot.x, spot.z, 10) || !loaded(game, spot.path[e - 2], spot.path[e - 1], 6)) continue;

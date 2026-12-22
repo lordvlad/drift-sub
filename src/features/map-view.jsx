@@ -2,6 +2,7 @@
  * Map panel (Preact): the DOM around the canvas of map-render.js: target list with the coordinate field, zoom slider, readout chip, the round buttons of
  * the bottom row, empty state. The drawing and all map data live in MapView; the beacons and the target live in nav.js (bus 'nav'), so this file only
  * calls their setters and re-renders on the event. `ctl` holds what outlives one opening (layer, track switch, the list fold) and the live view.
+ * Layers (pills Terrain / Depth / Places / Climate; the L key cycles them) and the readout of the pointed place (latitude / longitude, bearing, distance, depth, sea temperature and climate zone) live here.
  * Keys while open (map.js routes keydown here first): arrows pan, + / - zoom, C centre on the sub, B beacon at the cursor (map centre on touch), T track, L layers.
  */
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'preact/hooks';
@@ -10,8 +11,11 @@ import { addStyle, registerIcons } from '../ui.js';
 import { bus } from '../bus.js';
 import { IconButton, Tabs, useBus } from '../ui/index.js';
 import { bearing, dist, fmtBearing, fmtDepthDiff, fmtDist, fmtPos, getBeacons, getTarget, setTarget, clearTarget, addBeacon, renameBeacon, removeBeacon, beaconName, parseCoords, beaconCap, MAX } from '../nav.js';
-import { MapView, LAYERS, BAND_LABELS, bandColor } from './map-render.js';
+import { MapView, LAYERS, BAND_LABELS, bandColor, ZONE_COLOR } from './map-render.js';
 import { flowAt } from './currents.js';
+import { climateAt } from '../climate.js';
+import { ZONES } from '../data/climates.js';
+import { zoneLabel, fmtTemp } from './climate.js';
 
 registerIcons({
   mapFold: 'M3 6.5l6-2.5 6 2.5 6-2.5v13.5l-6 2.5-6-2.5-6 2.5z M9 4v13.5 M15 6.5V20',
@@ -27,7 +31,7 @@ registerIcons({
   mpCurrent: 'M3 8c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 M3 14c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0 M17.5 4.5L21 8l-3.5 3.5 M3 20c2.5-2.5 4.5 2.5 7 0s4.5 2.5 7 0',
 });
 
-const FO = { x: 0, z: 0, speed: 0 }, KN = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const FO = { x: 0, z: 0, speed: 0 }, CL = { w: {} }, KN = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const store = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
 const load = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 
@@ -50,19 +54,21 @@ addStyle(`#mapPanel .fbar{align-items:baseline}#mapPanel .fbar .ib{align-self:ce
 #mapPanel .mp-rb{flex:1;min-width:0;display:flex;align-items:center;gap:8px;background:none;border:0;border-radius:10px;padding:6px 8px;text-align:left}
 .mp-rb .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-rb .ds{flex:none;opacity:.65;font-size:12px}.mp-rb svg{flex:none}
 .mp-ed{flex:1;margin:3px 4px}.mp-none{padding:2px 12px 10px;opacity:.6;font-size:12px}
-.mp-ro{position:absolute;right:68px;bottom:10px;max-width:calc(100% - 90px);padding:7px 12px;border-radius:12px;background:#031420e6;border:1px solid #9fe3ff33;font-size:12.5px;line-height:1.4;pointer-events:none;text-align:left}
-.mp-ro b{font-weight:600;display:block}.mp-ro i{font-style:normal;display:block;color:#9fe8ff}.mp-ro i[hidden]{display:none}.mp-ro[hidden]{display:none}
+.mp-rw{position:absolute;right:68px;bottom:10px;max-width:calc(100% - 90px);display:flex;flex-direction:column;align-items:flex-end;gap:6px;pointer-events:none}
+.mp-ro{padding:7px 12px;border-radius:12px;background:#031420e6;border:1px solid #9fe3ff33;font-size:12.5px;line-height:1.4;pointer-events:none;text-align:left}
+.mp-ro b{font-weight:600;display:block}.mp-ro i{font-style:normal;display:block;color:#9fe8ff}.mp-ro i[hidden]{display:none}.mp-ro[hidden]{display:none}.mp-ro .cl{display:block;color:#bfe6f6;opacity:.9}
 .mp-zc{position:absolute;right:10px;top:76px;bottom:12px;width:44px;display:flex;flex-direction:column;align-items:center;gap:8px}
 .mp-zs{flex:1;min-height:60px;margin:0;writing-mode:vertical-lr;direction:rtl;width:28px;appearance:slider-vertical;background:transparent;cursor:pointer;accent-color:#ffd21f}
 .mp-leg{position:absolute;left:10px;bottom:50px;display:flex;font-size:10.5px;color:#cfeefc;pointer-events:none}.mp-leg span{display:flex;flex-direction:column;align-items:flex-start;min-width:30px}.mp-leg i{display:block;height:8px;width:100%}.mp-leg em{font-style:normal;margin-top:2px;opacity:.85}
+.mp-zl{position:absolute;left:10px;bottom:50px;max-width:calc(100% - 100px);display:flex;flex-wrap:wrap;justify-content:flex-start;gap:3px 12px;padding:5px 10px;border-radius:10px;background:#031420c4;border:1px solid #9fe3ff22;font-size:11px;line-height:1.3;color:#cfeefc;pointer-events:none}.mp-zl span{display:flex;align-items:center;gap:5px;white-space:nowrap}.mp-zl i{flex:none;width:9px;height:9px;border-radius:50%;box-shadow:0 0 0 1px #031420}
 .mp-empty{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100% - 80px));text-align:center;padding:16px 20px;border-radius:14px;background:#031420d9;border:1px solid #9fe3ff2a;pointer-events:none;font-size:14px;line-height:1.5}.mp-empty small{display:block;margin-top:8px;opacity:.65;font-size:12px}
 .mp-bar{flex:none;display:flex;justify-content:center;gap:clamp(8px,2.6vw,26px);padding:8px 4px max(10px,env(safe-area-inset-bottom))}
-.mp-cl{position:absolute;left:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 100px);padding:5px 10px;border-radius:10px;background:#031420c4;border:1px solid #9fe3ff22;font-size:11.5px;color:#cfeefc;pointer-events:none}.mp-cl i{flex:none;width:44px;height:8px;border-radius:4px;background:linear-gradient(90deg,#7de8ff33,#7de8ffaa,#ffe88cdd)}.mp-cl svg{flex:none}
+.mp-cl{position:absolute;left:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 100px);padding:5px 10px;border-radius:10px;background:#031420c4;border:1px solid #9fe3ff22;font-size:11.5px;color:#cfeefc;pointer-events:none}.mp-cl.cz{bottom:84px}.mp-cl i{flex:none;width:44px;height:8px;border-radius:4px;background:linear-gradient(90deg,#7de8ff33,#7de8ffaa,#ffe88cdd)}.mp-cl svg{flex:none}
 .mp-b{display:flex;flex-direction:column;align-items:center;gap:3px;width:76px;font-size:11px;color:#bfe6f6;text-align:center;line-height:1.2}
 #mapPanel .mp-b button.on{background:#ffd21f2e;border-color:#ffd21faa;color:#ffd21f}
 body.kbhint #mapPanel .mp-b [data-key]::after,body.kbhint #mapPanel .mp-zc [data-key]::after{top:-4px;bottom:auto;transform:translate(-50%,-100%)}
-@media (max-width:560px){.mp-list{max-height:42%}#mapPanel .fbar{flex-wrap:wrap;row-gap:0}#mapPanel .mp-pills{order:5;flex:1 0 100%;margin:4px 0 0}#mapPanel .mp-pills .ctab{min-height:36px;padding:0 14px;font-size:14px}
-.mp-zc{right:6px;width:40px}.mp-ro{right:54px;bottom:8px;font-size:12px}.mp-b{width:62px;font-size:10.5px}.mp-leg{bottom:46px}}
+@media (max-width:560px){.mp-list{max-height:42%}#mapPanel .fbar{flex-wrap:wrap;row-gap:0}#mapPanel .mp-pills{order:5;flex:1 0 100%;margin:4px 0 0;overflow-x:auto;scrollbar-width:none}#mapPanel .mp-pills::-webkit-scrollbar{display:none}#mapPanel .mp-pills .ctab{min-height:36px;padding:0 12px;font-size:14px}
+.mp-zc{right:6px;width:40px}.mp-rw{right:54px;bottom:8px}.mp-ro{font-size:12px}.mp-b{width:62px;font-size:10.5px}.mp-leg{bottom:46px}.mp-zl{bottom:46px}.mp-cl.cz{bottom:108px}}
 @media (max-height:520px){.mp-b span{display:none}.mp-bar{padding-top:4px}}`);
 
 // ---- actions (buttons and keys) ----
@@ -122,7 +128,7 @@ export function mapKey(e) {
 }
 
 // ---- pieces ----
-const LayerTabs = [{ id: 'terrain', label: 'Terrain' }, { id: 'depth', label: 'Depth' }, { id: 'places', label: 'Places' }];
+const LayerTabs = [{ id: 'terrain', label: 'Terrain' }, { id: 'depth', label: 'Depth' }, { id: 'places', label: 'Places' }, { id: 'climate', label: 'Climate' }];
 /** the layer pills (mounted in the panel bar by map.js) */
 export function Layers() {
   useBus('maplayer');
@@ -194,7 +200,14 @@ function CurrentLegend({ game }) {
   useBus(['maplayer', 'currents']);
   const st = game.currents && game.currents.store;
   if (!ctl.currents || !st || !st.cells) return null;
-  return <div class="mp-cl" style={{ bottom: ctl.layer === 'depth' ? '78px' : '50px' }} aria-hidden="true"><svg viewBox="-8 -8 16 16" width="16" height="16"><path d="M-5 3L0-5 5 3" fill="none" stroke="#ecfaff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span>{t('Ocean current: the arrows point downstream, brighter water flows faster')}</span><i /></div>;
+  return <div class={'mp-cl' + (ctl.layer === 'climate' ? ' cz' : '')} style={ctl.layer === 'climate' ? undefined : { bottom: ctl.layer === 'depth' ? '78px' : '50px' }} aria-hidden="true"><svg viewBox="-8 -8 16 16" width="16" height="16"><path d="M-5 3L0-5 5 3" fill="none" stroke="#ecfaff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg><span>{t('Ocean current: the arrows point downstream, brighter water flows faster')}</span><i /></div>;
+}
+
+/** the colours of the Climate layer: one dot and the zone name each (the names come from features/climate.js, the same as the readout and the minimap) */
+function ClimateLegend() {
+  useBus('maplayer');
+  if (ctl.layer !== 'climate') return null;
+  return <div class="mp-zl" aria-hidden="true">{ZONES.map((z) => <span key={z}><i style={{ background: ZONE_COLOR[z] }} />{zoneLabel(z)}</span>)}</div>;
 }
 
 function Legend() {
@@ -226,6 +239,7 @@ export function MapPanel({ game }) {
       { const cur = ro.children[2]; let txt = '';
         if (ctl.currents && game.currents && game.currents.discovered(x, z)) { const dg = flowAt(x, z, FO); if (dg === dg) txt = t('Current') + ' ' + t('{v} kn', { v: KN.format(FO.speed * 1.94384) }) + ' \u00b7 ' + t('flows towards') + ' ' + fmtBearing(dg); }
         cur.textContent = txt; cur.hidden = !txt; }
+      { const k = climateAt(x, z, CL); ro.children[3].textContent = fmtTemp(k.temp) + ' \u00b7 ' + zoneLabel(k.zone); }   // the sea temperature and the climate zone of the pointed place (frame coordinates, as above)
       ro.hidden = false;
     };
     const v = viewRef.current = new MapView(cv, game, {
@@ -281,7 +295,8 @@ export function MapPanel({ game }) {
       <div class="mp-stage" ref={stageRef}>
         <canvas class="mp-cv" ref={cvRef} tabindex={0} role="application" aria-label={t('Map')} />
         {v && <Targets v={v} g={game} />}
-        <div class="mp-ro" ref={roRef} hidden><b></b><span></span><i hidden></i></div>
+        <ClimateLegend />
+        <div class="mp-rw"><div class="mp-ro" ref={roRef} hidden><b></b><span></span><i hidden></i><span class="cl"></span></div></div>
         <div class="mp-zc">
           <IconButton icon="mpPlus" label="Zoom in" keyHint="+" onClick={() => act.zoom(1.4)} />
           <input ref={zRef} class="mp-zs" type="range" min="0" max="1000" step="1" aria-label={t('Map zoom')} onInput={(e) => viewRef.current && viewRef.current.setFrac(+e.currentTarget.value / 1000)} />

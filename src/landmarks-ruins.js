@@ -12,6 +12,7 @@
 import { mulberry32, hash2, createNoise } from './noise.js';
 import { RUIN_BUILDERS } from './models/landmarks-ruins.js';
 import { FK, coralKind, weedKind, variant } from './templates.js';
+import { coralK, coldK, coralKeep, coldTint } from './climate-decor.js';
 
 const nz = createNoise(6217);
 const GROUPS = {};
@@ -225,6 +226,7 @@ export function cityLayout(f) {
 // ------------------------------------------------------------------------------------------------------------ decor
 let _ti = 0, _wi = 0;
 function growthAt(c, L, g) {
+  if (g.kind < 2 && !coralKeep(coralK(g.x, g.z), g.x, g.z)) return;   // corals thrive warm only (climate-decor.js); each growth has its own rng, so skipping one shifts nothing
   const rng = mulberry32(g.seed), { out } = c, y = c.ground(g.x, g.z), s = g.s;
   if (g.kind === 0) { const tp = pickFrom(rng, c.CORAL_TINTS); _ti = c.CORAL_TINTS.indexOf(tp); out.place(pickFrom(rng, L.gorgonians), g.x, y - 0.2, g.z, rng() * 6.283, s, s, s, UPN, 0, c.tint(rng() < 0.75 ? tp[0] : tp[1], (rng() - 0.5) * 0.2), 1); c.addFlora(FK['sea-fan'], g.x, y - 0.2, g.z, s); c.corals.push(g.x, y + s * 0.5, g.z); }
   else if (g.kind === 1) {
@@ -234,7 +236,7 @@ function growthAt(c, L, g) {
     c.addFlora(fk, g.x, y - 0.1, g.z, s); c.corals.push(g.x, y + s * 0.5, g.z);
   } else {
     _wi = Math.floor(rng() * c.WEED_TINTS.length);
-    const fk = weedKind('grass', _wi), col = c.tint(c.WEED_TINTS[_wi], (rng() - 0.5) * 0.3);
+    const fk = weedKind('grass', _wi), col = coldTint(c.tint(c.WEED_TINTS[_wi], (rng() - 0.5) * 0.3), coldK(g.x, g.z));
     out.place(variant(c.T.flora[fk], rng()), g.x, y - 0.05, g.z, rng() * 6.283, s, s, s, UPN, 0, col);
     c.weeds.push(g.x, y, g.z, 2 * s); c.addFlora(fk, g.x, y, g.z, s);
   }

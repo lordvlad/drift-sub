@@ -5,6 +5,8 @@ import { decorLandmarks } from './landmarks.js';
 import { FLORA_SIZE, coralKind, weedKind } from './templates.js';
 import { registerSetting } from './settings.js';
 import { wrapIdx, WORLD_P } from './world-size.js';
+import { climateAt } from './climate.js';
+import { coralK, coldK, coralKeep, coldTint } from './climate-decor.js';
 
 /** debug setting 'world.flora': multiplier of the background coral / seaweed patch sizes (x1 = unchanged; features/debug.js rebuilds the chunks) */
 let FLORA_K = 1;
@@ -104,7 +106,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   for (let i = 0; i < 70; i++) {
     const x = x0 + rng() * CS, z = z0 + rng() * CS;
     const rm = field.rockAt(x, z);
-    if (rng() > 0.03 + rm * 0.45 || field.clearAt(x, z)) continue;
+    if (rng() > (0.03 + rm * 0.45) * (1 + 0.3 * coldK(x, z)) || field.clearAt(x, z)) continue;   // up to 30% more boulders in cold water
     let s = 0.7 + rng() * rng() * 3.2 + (rng() < 0.05 + rm * 0.12 ? R(3, 9) : 0);
     const y = ground(x, z);
     if (y > -1.5 && field.places.islandAt(x, z)?.type === 'cay') continue;   // a cay is sand and palms, not boulders
@@ -130,18 +132,20 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     const reef = field.reefBase(px, pz);   // big reefs bring their own, denser coral (landmarks.js)
     if (reef < 0.2 || rng() > reef + 0.1 || field.clearAt(px, pz) || field.meadowAt(px, pz) > 0.2) continue;   // a seagrass meadow is sand and blades: no coral
     const pr = R(3, 8), n = Math.min(Math.floor(R(8, 22) * pr / 6 * FLORA_K), Math.max(0, 70 * FLORA_K - coralCount)); coralCount += n;
-    const pal = [pick(CORAL_TINTS), pick(CORAL_TINTS)];
+    const pal = [pick(CORAL_TINTS), pick(CORAL_TINTS)], ck = coralK(px, pz);   // corals thrive warm only (climate-decor.js): a dropped coral is drawn, not placed
     const weights = [R(0, 3), R(0, 2), R(0, 1.2), R(0, 1.5), R(0, 2), R(0, 1.2)];
     const wsum = weights.reduce((a, b) => a + b, 0.0001);
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.28, d = pr * Math.sqrt(rng());
-      const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
+      const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d, live = coralKeep(ck, x, z);
       let r = rng() * wsum, ki = 0; while (ki < 5 && r > weights[ki]) { r -= weights[ki]; ki++; }
       const tp = pick(pal), k = coralKind(ki, CORAL_TINTS.indexOf(tp));
       const col = tint(rng() < 0.75 ? tp[0] : tp[1], R(-0.1, 0.1));
-      const y = ground(x, z);
+      const y = live ? ground(x, z) : 0;
       const s = R(0.7, 1.9) * (ki === 5 ? 0.8 : 1);
-      out.place(pick(T.flora[k]), x, y, z, rng() * 6.28, s, s * R(0.8, 1.3), s, nrm, 0.35, col);
+      const tpl = pick(T.flora[k]), yaw = rng() * 6.28, sy = s * R(0.8, 1.3);
+      if (!live) continue;
+      out.place(tpl, x, y, z, yaw, s, sy, s, nrm, 0.35, col);
       corals.push(x, y + s * 0.5, z); addFlora(k, x, y, z, s);
       if (ki === 1 || (ki === 2 && s > 1.4)) colliders.push(x, y + s * (ki === 1 ? 0.2 : 0.7), z, s * (ki === 1 ? 0.9 : 1.2), 0.6);
     }
@@ -155,12 +159,12 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     const gy = field.heightAt(px, pz);
     const kind = gy < -38 && rng() < 0.55 ? 'kelp' : (rng() < 0.65 ? 'grass' : 'tall');
     const pr = R(2.5, 5.5), n = Math.min(Math.floor(R(10, 30) * pr / 4 * FLORA_K), Math.max(0, 110 * FLORA_K - weedCount)); weedCount += n;
-    const baseTint = kind === 'kelp' ? pick(KELP_TINTS) : pick(WEED_TINTS), fk = weedKind(kind, WEED_TINTS.indexOf(baseTint));
+    const baseTint = kind === 'kelp' ? pick(KELP_TINTS) : pick(WEED_TINTS), fk = weedKind(kind, WEED_TINTS.indexOf(baseTint)), cold = coldK(px, pz);   // cold water: kelp-brown weed
     for (let i = 0; i < n; i++) {
       const a = rng() * 6.28, d = pr * Math.sqrt(rng());
       const x = px + Math.cos(a) * d, z = pz + Math.sin(a) * d;
       const y = ground(x, z);
-      const col = tint(baseTint, R(-0.15, 0.15));
+      const col = coldTint(tint(baseTint, R(-0.15, 0.15)), cold);
       const tpl = pick(T.flora[fk]);
       const s = R(0.75, 1.3);
       out.place(tpl, x, y - 0.05, z, rng() * 6.28, s, s * R(0.8, 1.2), s, nrm, 0.1, col);
@@ -185,7 +189,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
   return { geometry: g, colliders, corals: new Float32Array(corals), weeds: new Float32Array(weeds), flora: new Float32Array(flora), emitters, heat: new Float32Array(heat), plumeRng: rng };
 }
 
-const SAND = new THREE.Color(0xe3cf9a), DEEP = new THREE.Color(0x6b7378), ROCK = new THREE.Color(0x7d7872), REEFSAND = new THREE.Color(0xcdc196);
+const SAND = new THREE.Color(0xe3cf9a), DEEP = new THREE.Color(0x6b7378), ROCK = new THREE.Color(0x7d7872), REEFSAND = new THREE.Color(0xcdc196), PALE = new THREE.Color(0xd3cdbf);   // PALE: the grey-beige sand and gravel of the cold seas
 const _c = new THREE.Color();
 const _s = { k: 0, r: 0, g: 0, b: 0, glow: 0, isl: 0 };
 
@@ -217,11 +221,17 @@ function landShade(c, isl, h, ny, x, z, field) {
 }
 const _lc = new THREE.Color();
 
-/** vertex colour of the seabed / land at (x, z): height h, surface normal y `ny`. Writes the colour into `c` (a THREE.Color) and returns the glow (lava). The terrain chunks and the island LOD meshes (features/island-lod.js) both shade through this, so their colours agree. */
-export function groundShade(c, field, x, z, h, ny) {
+/**
+ * vertex colour of the seabed / land at (x, z): height h, surface normal y `ny`. Writes the colour into `c` (a THREE.Color) and returns the glow (lava). The terrain chunks and the island LOD meshes (features/island-lod.js) both shade through this, so their colours agree.
+ * `warm` = the climate warmth at (x, z) (climate.js): the sand pales toward grey-beige in cold seas, 0.6 x (1 - smoothstep(0, 0.5, warm)) (nothing from warm 0.5 up, 0.06 at the temperate core, 0.6 polar). The chunk builder passes warmth interpolated
+ * from 3 x 3 samples; without it (the island LOD meshes) the climate is asked here.
+ */
+export function groundShade(c, field, x, z, h, ny, warm = climateAt(x, z, _cw).warm) {
   const rm = field.rockAt(x, z), reef = field.reefAt(x, z);
   const dep = Math.min(1, Math.max(0, (-h - 18) / 55));
-  c.copy(SAND).lerp(REEFSAND, reef * 0.6).lerp(DEEP, dep * 0.75);
+  c.copy(SAND).lerp(REEFSAND, reef * 0.6);
+  if (warm < 0.5) c.lerp(PALE, 0.6 * (1 - sst(0, 0.5, warm)));
+  c.lerp(DEEP, dep * 0.75);
   const steep = Math.min(1, Math.max(0, (0.93 - ny) / 0.12));
   const rock = Math.max(steep, rm * 0.55 * Math.min(1, Math.max(0, (0.985 - ny) / 0.05)));
   c.lerp(ROCK, rock);
@@ -233,22 +243,29 @@ export function groundShade(c, field, x, z, h, ny) {
   return _s.glow;
 }
 
+const _cw = { w: {} }, _wg = new Float32Array(9);
 function buildTerrain(cx, cz, field, indexAttr) {
   const x0 = cx * CS, z0 = cz * CS, W = RES + 3;
   const H = new Float32Array(W * W);
   for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) H[j * W + i] = field.heightAt(x0 + (i - 1) * STEP, z0 + (j - 1) * STEP);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) _wg[j * 3 + i] = climateAt(x0 + i * CS / 2, z0 + j * CS / 2, _cw).warm;   // warmth on a 3 x 3 grid (chunk edges are shared with the neighbours: no seam), interpolated per vertex
   const V = (RES + 1) * (RES + 1);
   const pos = new Float32Array(V * 3), nor = new Float32Array(V * 3), col = new Float32Array(V * 3), glow = new Float32Array(V);
-  for (let j = 0; j <= RES; j++) for (let i = 0; i <= RES; i++) {
-    const v = j * (RES + 1) + i, hi = (j + 1) * W + (i + 1);
-    const x = x0 + i * STEP, z = z0 + j * STEP, h = H[hi];
-    pos[v * 3] = i * STEP; pos[v * 3 + 1] = h; pos[v * 3 + 2] = j * STEP;   // local to the chunk origin (the mesh sits at x0, z0)
-    const dx = H[hi + 1] - H[hi - 1], dz = H[hi + W] - H[hi - W];
-    const l = Math.hypot(dx, 2 * STEP, dz);
-    const nx = -dx / l, ny = 2 * STEP / l, nz = -dz / l;
-    nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz;
-    glow[v] = groundShade(_c, field, x, z, h, ny);
-    col[v * 3] = _c.r; col[v * 3 + 1] = _c.g; col[v * 3 + 2] = _c.b;
+  for (let j = 0; j <= RES; j++) {
+    const gj = Math.min(1, Math.floor(j * 2 / RES)), fj = j * 2 / RES - gj;
+    for (let i = 0; i <= RES; i++) {
+      const v = j * (RES + 1) + i, hi = (j + 1) * W + (i + 1);
+      const x = x0 + i * STEP, z = z0 + j * STEP, h = H[hi];
+      pos[v * 3] = i * STEP; pos[v * 3 + 1] = h; pos[v * 3 + 2] = j * STEP;   // local to the chunk origin (the mesh sits at x0, z0)
+      const dx = H[hi + 1] - H[hi - 1], dz = H[hi + W] - H[hi - W];
+      const l = Math.hypot(dx, 2 * STEP, dz);
+      const nx = -dx / l, ny = 2 * STEP / l, nz = -dz / l;
+      nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz;
+      const gi = Math.min(1, Math.floor(i * 2 / RES)), fi = i * 2 / RES - gi, w0 = gj * 3 + gi;
+      const warm = (_wg[w0] * (1 - fi) + _wg[w0 + 1] * fi) * (1 - fj) + (_wg[w0 + 3] * (1 - fi) + _wg[w0 + 4] * fi) * fj;
+      glow[v] = groundShade(_c, field, x, z, h, ny, warm);
+      col[v * 3] = _c.r; col[v * 3 + 1] = _c.g; col[v * 3 + 2] = _c.b;
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));

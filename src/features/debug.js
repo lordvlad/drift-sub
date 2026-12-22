@@ -19,9 +19,11 @@ import { SUB_IDS, ITEMS } from '../fleet.js';
 import { DebugMenu } from './debug-menu.jsx';
 
 export const TAPS = 10, TAP_MS = 600;
+/** teleports to the nearest stretch of a climate zone (places.js `goto('zone:...')`, climate.js `zoneSpot`) */
+const ZONE_GOTO = ['tropical', 'subtropical', 'temperate', 'polar'].flatMap((z) => [{ value: 'zone:' + z, label: 'climate: ' + z + ' (nearest)' }, { value: 'zone:' + z + ':north', label: 'climate: ' + z + ', north' }, { value: 'zone:' + z + ':south', label: 'climate: ' + z + ', south' }]);
 const LAMPS = '#lampBtn, #vfLamp';
 const FLEET_IDS = new Set(['sub.thrust', 'sub.top', 'sub.turn', 'sub.noise', 'sub.depth']);
-const TERRAIN_IDS = (id) => id.startsWith('places.') || id === 'wrecks.rare' || id === 'world.flora' || id === 'world.wrap';
+const TERRAIN_IDS = (id) => id.startsWith('places.') || id === 'wrecks.rare' || id === 'world.flora' || id === 'world.wrap' || id === 'world.climate';
 
 addStyle('.dbg-fps{position:fixed;left:8px;top:8px;z-index:15;pointer-events:none;font:12px/1.3 ui-monospace,monospace;color:#9fffa8;background:#00000080;border-radius:6px;padding:3px 7px;white-space:pre}');
 
@@ -75,7 +77,7 @@ export default {
       game.toast(f ? 'teleported to ' + type : 'no ' + type + ' within 4 km');
       queueMicrotask(() => setSetting('misc.teleport', ''));
     };
-    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }], value: '', apply: teleport });
+    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }, ...ZONE_GOTO], value: '', apply: teleport });
 
     // islands (biomes-islands.js): jump to the nearest one of a kind, just under the waterline (group 'Surface')
     for (const [type, label] of [['islet', 'rocky islet'], ['volisland', 'volcanic island'], ['cay', 'coral cay']]) {

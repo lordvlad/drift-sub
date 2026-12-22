@@ -923,6 +923,7 @@ class PelagicGroup {
       dens, win: FAST, cap, minD, maxD,
       test: (site, rng, f, ctx) => placeFor(sp, f, site, rngFor(plan.seed, site.sid, 'pl'), ctx.sub, minD, maxD),   // its own stream: the animal's stream stays untouched by the placement
       species: (site, f) => (placeFor(sp, f, { x: site.x, z: site.z, spot: null }, rngFor(plan.seed, site.sid, 'pl'), null, minD, maxD) ? sp.id : null),
+      clim: sp,
     });
   }
   /** spawn-rate multiplier for a slot: the sub's places, time of day, species weight; the second slot only runs for the matching submarine */

@@ -199,6 +199,7 @@ export function defineCell(game, key, def, { dens, cap = 3, benthic = false, min
     dens, win: FAST, cap, minD, maxD,
     test: (s, rng, field, ctx) => rng() < Math.pow(Math.min(1, biomeWeight(def, ctx, s.x, s.z, field.heightAt(s.x, s.z), benthic) * 1.1), 3),
     species: (s, field) => (biomeWeight(def, bctx, s.x, s.z, field.heightAt(s.x, s.z), benthic) > 0 ? def.id : null),
+    clim: def,   // the dark-sea animals are climate independent (data/climates.js); the jellies of groups/jellies.js share this source and do follow the climate
   });
 }
 

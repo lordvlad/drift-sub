@@ -31,6 +31,7 @@ import { Bestiary } from './bestiary.js';
 import { Encyclopedia } from './encyclopedia.js';
 import { bus } from './bus.js';
 import { initNav } from './nav.js';
+import { initClimate, climateAt, climateMul, zoneSpot } from './climate.js';
 import { bridge, siteUrl } from './platform.js';
 import { addStyle, localizeDom } from './ui.js';
 import { t as tr, nameOf, locale } from './i18n.js';
@@ -106,6 +107,7 @@ function resize() {
 const field = createField(seed);
 field.currents = createCurrents(seed, field); drift.set(field.currents);   // a pure function of the seed: nothing is stored (the discovered part is src/features/currents.js)
 initNav(seed, worldKept);   // navigation model (src/nav.js): per-seed geographic origin, beacons, overlay switch
+initClimate(seed);   // climate zones (src/climate.js): a pure function of the seed and the nav latitude, nothing stored
 const templates = buildDecorTemplates();
 const terrain = new Terrain(scene, field, templates, seed, makeTerrainMaterial(), makeDecorMaterial());
 const fleet = new Fleet();
@@ -532,15 +534,19 @@ function angLerp(a, b, k) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
   cam.pos.set(sub.pos.x - Math.sin(sub.yaw) * 6, sub.pos.y + 1.6, sub.pos.z - Math.cos(sub.yaw) * 6);
 }
 
-const tmpC = new THREE.Color();
+const tmpC = new THREE.Color(), _clim = { w: {} };
 const SUN_UNDER = new THREE.Vector3(0.3, 1, 0.2).normalize(), _litC = new THREE.Color();
 function updateWater(camY, dt) {
   const W = weather.cur, L = daylight.cur, d = clamp(-camY / 80, 0, 1), k = Math.pow(d, 0.7);
+  climateAt(camera.position.x, camera.position.z, _clim); daylight.setWarm(_clim.warm);   // the sea's colour, fog and weather follow the climate at the camera (eased inside Daylight; nothing changes while warm >= 0.75)
   daylight.update(dt);
-  tmpC.copy(L.shallow).lerp(L.deep, Math.max(k, 0.28 * (1 - game.camWater)));   // seen from the air the open sea is a deeper colour, darker in bad weather (under the water: as ever)
+  const cold = daylight.cold, WT = cold.c > 0 ? daylight.tw : L;   // tinted water colours (grey-green .. steel blue-grey) in cold seas, else the daylight colours untouched
+  weather.setCold(cold.c, cold.p);
+  tmpC.copy(WT.shallow).lerp(WT.deep, Math.max(k, 0.28 * (1 - game.camWater)));   // seen from the air the open sea is a deeper colour, darker in bad weather (under the water: as ever)
   if (game.camWater < 1) tmpC.multiplyScalar(1 - (1 - game.camWater) * 0.7 * (1 - W.dim));
   scene.background.copy(tmpC); scene.fog.color.copy(tmpC);
   scene.fog.density = (0.0125 + 0.003 * k) / DBG.vis;
+  if (cold.c > 0) scene.fog.density *= 1 + 0.14 * cold.c + 0.11 * cold.p;   // cold water is murkier: +11% at the temperate core, +25% in the polar sea
   const air = game.camAir, cw = game.camWater;   // above the water everything is plain daylight: no depth darkening (k is 0 there) and no water tint on the sky light
   hemi.intensity = L.hemiI * W.dim * (1 - 0.55 * k) * DBG.bright; hemi.color.copy(L.sky).lerp(tmpC, 0.2 * cw);
   sun.intensity = L.sunI * W.dim * (1 - 0.8 * k) * DBG.bright; sun.color.copy(L.sun);
@@ -553,7 +559,7 @@ function updateWater(camY, dt) {
   const hr = daylight.hour, sunny = sstep(6.8, 8, hr) * (1 - sstep(16.3, 17.8, hr)) * (1 - sstep(0.4, 0.7, W.cloud ?? 0.3)) * sstep(0.65, 0.92, W.dim);
   shafts.u.uInt.value = L.shaft * sunny * (1 - 0.75 * k) * (1 + W.gust * 0.3);
   const su = surface.u; su.uAmp.value = W.amp; su.uFreq.value = W.freq; su.uSpeed.value = W.speed; su.uGust.value = W.gust;
-  shared.uSwayK.value = W.sway; shared.uGust.value = W.gust; shared.uSwell.value = W.speed; su.uLight.value.copy(L.surf).multiplyScalar(W.dim);
+  shared.uSwayK.value = W.sway; shared.uGust.value = W.gust; shared.uSwell.value = W.speed; su.uLight.value.copy(WT.surf).multiplyScalar(W.dim);
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
   snow.u.uBright.value = 1 - 0.6 * k;
   shafts.mesh.visible = shafts.u.uInt.value > 0.003;
@@ -808,6 +814,8 @@ const game = { worldKept, camAir: false, camWater: 1, sky, sea, THREE, scene, ca
   get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini,
   /** true once any sub has floated at the waterline (localStorage 'drift-surfaced', set by sub.js); surface content (commissions, logbook rows) waits for it */
   get surfaced() { try { return localStorage.getItem('drift-surfaced') === '1'; } catch { return false; } } };
+/** `__game.climate(x, z, out?)` = climateAt (a fresh result object when `out` is omitted); `.at` writes into a shared object; `.mul(speciesOrId, x, z)` the species affinity there; `.spot(zone, hemi, nx, nz)` the nearest zone centre */
+game.climate = Object.assign((x, z, out = { w: {} }) => climateAt(x, z, out), { at: climateAt, mul: climateMul, spot: zoneSpot });
 window.__game = game;
 for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });

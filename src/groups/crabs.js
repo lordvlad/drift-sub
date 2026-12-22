@@ -10,6 +10,7 @@ import { registerModel } from '../models/registry.js';
 import { islandsNear, shoreSpots, loaded as chunksLoaded } from '../shore.js';
 import { mulberry32, hash2 } from '../noise.js';
 import { DEFER } from '../spawnplan.js';
+import { climateMul } from '../climate.js';
 
 /**
  * Crabs of the shallows (the "crabs" fauna group; the dark sea has its own in groups/deep.js): Sally Lightfoot crab, giant spider crab, common hermit crab.
@@ -432,7 +433,7 @@ class CrabsGroup {
       this.mats[id] = crabMaterial(id, CFG[id]);
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(new Patch(this, id));
       this.retry[id] = 0;
-      this.defs[id] = plan.define('crabs.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, r, f), species: () => id });
+      this.defs[id] = plan.define('crabs.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, r, f), species: () => id, clim: id });
     }
     for (let i = 0; i < SHORE.patches; i++) this.patches.push(new Patch(this, 'lightfoot', true));
     this.retry.shore = 0;
@@ -494,7 +495,7 @@ class CrabsGroup {
         const x = s[q], z = s[q + 1], d = Math.hypot(x - sx, z - sz);
         if (d > SHORE.range || d < 8) continue;
         const e = plan.entity(this.shoreDef, isl.id | 0, q >> 1);
-        if (!plan.admit(e, rate) || (best && e.u >= best.u) || this.crowded(x, z, 14) || !chunksLoaded(this.game, x, z, 12)) continue;
+        if (!plan.admit(e, rate, climateMul('lightfoot', x, z)) || (best && e.u >= best.u) || this.crowded(x, z, 14) || !chunksLoaded(this.game, x, z, 12)) continue;
         best = e; bx = x; bz = z;
       }
     }

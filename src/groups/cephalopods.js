@@ -256,7 +256,7 @@ class CephalopodGroup {
     for (const [id, share] of SLOTS) {
       const a = id === 'nautilus' ? new Nautilus(game.scene, SP[id], geos[id], count[id]++) : new BlueRing(game.scene, SP[id], geos[id], count[id]++);
       a.group = this; a.share = share; this.slots.push(a);
-      if (!this.defs[id]) this.defs[id] = plan.define('cephalopods.' + id, { dens: DENS[id], win: FAST, minD: 92, maxD: 150, test: (s, r, f) => siteOk(SP[id], f, r, s.x, s.z), species: () => id });   // one def per species: its slots share the sites
+      if (!this.defs[id]) this.defs[id] = plan.define('cephalopods.' + id, { dens: DENS[id], win: FAST, minD: 92, maxD: 150, test: (s, r, f) => siteOk(SP[id], f, r, s.x, s.z), species: () => id, clim: id });   // one def per species: its slots share the sites
     }
     game.fauna.addGroup(this);
   }

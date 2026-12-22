@@ -11,6 +11,7 @@ import { registerSetting } from '../settings.js';
 import { hash2 } from '../noise.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { climateMul } from '../climate.js';
 import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
@@ -432,7 +433,7 @@ class WalrusParty extends Party {
 /**
  * Colonies resting on islands: a flat spot is a ledge or beach of an island (src/shore.js `shoreSpots`: the wave-cut ledge of an islet, the black sand of a volcanic island, a cay's beach), 0.3-1.8 m over the mean sea level.
  * Which islands host a colony, and of which species, is a seeded roll per (island, 10-minute window) of the spawn plan (src/spawnplan.js `entity`): `haulSpecies` picks the species from a hash of (island seed, window),
- * the site's own roll `u` decides whether the island hosts one at all, and who is out at a given hour follows a fixed roll per island against the species' own `act` table (`haulPresent`: dusk and dawn show the most animals and the night the fewest; the walrus only for the squid's cold, dark waters). A HaulParty is built when the sub
+ * the site's own roll `u` decides whether the island hosts one at all, and who is out at a given hour follows a fixed roll per island against the species' own `act` table (`haulPresent`: dusk and dawn show the most animals and the night the fewest; the walrus only in the polar seas of the northern hemisphere: `haulSpecies` weighs the three species by their climate affinity at the island). A HaulParty is built when the sub
  * comes within ~150 m of the island and recycled at 260 m. Each animal is a state machine: LIE (flat on the rock, now and then a head lift, a flipper scratch), WATCH (head up, turning toward a sub that comes closer),
  * SLIDE (a fright, or the sub within `close` metres: it follows the spot's path down to the sea, then SWIM away: splash on bus 'splash' as it crosses the waterline), GONE (out of sight for a while) and RETURN
  * (back from the sea, up the path, onto its spot again) once the sub is far and calm. Members lie on a plane fitted to the terrain mesh at their spot (`fitPlane`, `restY`: the underside probes of the species never
@@ -454,10 +455,17 @@ registerSetting({ id: 'surface.haulouts', group: 'Surface', label: 'Haul-outs: s
 const h01 = (isl, k) => hash2(isl.seed | 0, k, 0x4a11) / 4294967296;
 const splash = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
 
-/** the species that rests on island `isl` in the window of its planned `site`: a stable roll of (island, window), by the sub's waters and the island's kind */
-function haulSpecies(isl, site, ctx) {
-  const u = hash2(isl.seed | 0, site.win, 0x4a12) / 4294967296;
-  return ctx.profile === 'squid' ? (u < 0.35 ? 'walrus' : u < 0.7 ? 'seal' : 'sealion') : isl.type === 'cay' ? (u < 0.3 ? 'seal' : 'sealion') : u < 0.55 ? 'seal' : 'sealion';
+const HAUL_IDS = ['seal', 'sealion', 'walrus'], HAUL_BASE = { cay: [0.3, 0.7, 0.3], other: [0.55, 0.45, 0.3] }, haulW = [0, 0, 0];
+/** the share (0..1) of the island's colony chance the climate leaves: the climate weight of the species that can rest on the island over the weight they had in the old game (set by `haulSpecies`) */
+let haulShare = 1;
+/** the species that rests on island `isl` in the window of its planned `site`: a stable roll of (island, window) over the species weighed by the island's kind and the climate at the island (harbour seal: temperate and polar seas; sea lion: warm; walrus: polar, northern hemisphere); null when none lives there */
+function haulSpecies(isl, site) {
+  const u = hash2(isl.seed | 0, site.win, 0x4a12) / 4294967296, b = isl.type === 'cay' ? HAUL_BASE.cay : HAUL_BASE.other;
+  let t = 0; for (let i = 0; i < 3; i++) t += haulW[i] = b[i] * climateMul(HAUL_IDS[i], isl.x, isl.z);
+  haulShare = Math.min(1, t / (b[0] + b[1]));
+  if (!(t > 0)) return null;
+  let r = u * t; for (let i = 0; i < 3; i++) { r -= haulW[i]; if (r < 0) return HAUL_IDS[i]; }
+  return HAUL_IDS[2];
 }
 /** is the colony of species `id` on island `isl` out at this time of day? (a fixed roll per island against the species' activity) */
 const haulPresent = (isl, id, ctx) => h01(isl, 3) < Math.min(0.96, (SP_BY_ID[id].act[ctx.phase] ?? 1) * 0.8);
@@ -629,7 +637,7 @@ class PinnipedGroup {
     for (const sp of PINNIPEDS) {
       const p = new CLASSES[sp.id](this, sp, game.scene, GEOS[sp.id]()); this.parties.push(p); p.scan = 0.1 * this.parties.length;
       // the old ring of findSpot (85-140 m around the sub) with its filters applied once to each planned site
-      p.def = plan.define(`pinnipeds.${sp.id}`, { dens: DENS[sp.id], win: FAST, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(plan.seed, f, site, sp), species: (site, f) => (spotOk(plan.seed, f, site, sp) ? sp.id : null) });
+      p.def = plan.define(`pinnipeds.${sp.id}`, { dens: DENS[sp.id], win: FAST, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(plan.seed, f, site, sp), species: (site, f) => (spotOk(plan.seed, f, site, sp) ? sp.id : null), clim: sp });
     }
     for (const sp of PINNIPEDS) { const h = new HaulParty(this, sp, game.scene, GEOS[sp.id]()); this.haul.push(h); this.haulBy[sp.id] = h; }
     this.haulDef = plan.define('pinnipeds.haul', { dens: 0, cap: 1 });   // island-bound: one entity site per island and window, thinned by the island kind's share (HOST x the debug setting)
@@ -657,8 +665,9 @@ class PinnipedGroup {
       const isl = list[i]; if (this.hosting.has(isl.id)) continue;
       if (Math.hypot(isl.x - sub.pos.x, isl.z - sub.pos.z) - (isl.rho || isl.r) > 150) continue;
       const site = plan.entity(this.haulDef, isl.id | 0, 0);
-      if (!plan.admit(site, Math.min(0.95, (HOST[isl.type] ?? 0.3) * haulK))) continue;
-      const id = haulSpecies(isl, site, ctx); if (!haulPresent(isl, id, ctx)) continue;
+      const id = haulSpecies(isl, site); if (!id) continue;
+      if (!plan.admit(site, Math.min(0.95, (HOST[isl.type] ?? 0.3) * haulK * haulShare))) continue;
+      if (!haulPresent(isl, id, ctx)) continue;
       const p = this.haulBy[id]; if (p.active) continue;
       this.startColony(p, isl, ctx, false, 0, site);
     }

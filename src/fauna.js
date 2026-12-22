@@ -13,6 +13,7 @@ import { sea } from './sea.js';
 import { Breach } from './breach.js';
 import { Spouts } from './spout.js';
 import { SpawnPlan, FAST } from './spawnplan.js';
+import { climateMul } from './climate.js';
 import { rngFor } from './rng.js';
 import { registerSetting } from './settings.js';
 import { drift } from './drift.js';
@@ -40,14 +41,17 @@ function ringSite(field, sub, dist, spread, shallow = 0) {
 /** what a school site would be: habitat (reef or open water), the reef acceptance roll and the species by depth, all from the site's species stream */
 function swarmRoll(site, field, pool, phase) {
   const rs = spStream(site), g = field.heightAt(site.x, site.z), type = pool === FISH && rs() < 0.5 ? 'reef' : 'open', gate = rs();
-  return { type, g, gate, sp: pick(pool, -g - 1.5, (f) => f.habitat === type, (f) => (f.glow ? SQUID_W[phase] || 1 : 1), rs) };
+  return { type, g, gate, sp: pick(pool, -g - 1.5, (f) => f.habitat === type, (f) => (f.glow ? SQUID_W[phase] || 1 : 1), rs), cg: rs() };   // cg: the climate roll (drawn after the species, so every older draw is unchanged)
 }
+/** a school site whose species does not live in the climate here is dropped: the climate thins the pool by the picked species' affinity at the site (a seeded roll, so the same site always decides the same way) */
+const swarmClimate = (c, site) => !c.sp || c.cg < climateMul(c.sp, site.x, site.z);
 const swarmTest = (pool) => (site, rng, field, fauna) => {
   const c = site.cfg = swarmRoll(site, field, pool, fauna.phase);
   if (c.g > -4) return false;   // islands: a school never starts in land
+  if (!swarmClimate(c, site)) return false;
   return c.type !== 'reef' || c.gate < REEF.base + REEF.k * (field.reefAt(site.x, site.z) + field.rockAt(site.x, site.z) * 0.5);
 };
-const swarmSpecies = (pool) => (site, field) => { const c = swarmRoll(site, field, pool, 'day'); return c.g > -4 ? null : c.sp.id; };
+const swarmSpecies = (pool) => (site, field) => { const c = swarmRoll(site, field, pool, 'day'); return c.g > -4 || !swarmClimate(c, site) ? null : c.sp.id; };
 /**
  * Spawn definition of a single animal or pod whose species comes from the seabed depth under its site (sharks, whales, mantas, giant squid, pods): the species is picked from the site's species
  * stream; `land`: the seabed must be deeper than this (islands: never in land); `thin`: also reject a site too shallow for the species picked (`min` + margin, as the old spawn did).
@@ -55,6 +59,7 @@ const swarmSpecies = (pool) => (site, field) => { const c = swarmRoll(site, fiel
 function depthDef(plan, key, list, margin, o) {
   const at = (site, field) => { const g = field.heightAt(site.x, site.z); return g > -(o.land || 0) ? null : pick(list, -g - margin, null, null, spStream(site)); };
   return plan.define(key, { dens: o.dens, win: FAST, cap: o.cap, minD: o.minD, maxD: o.maxD,
+    clim: (site, field) => { const sp = at(site, field); return sp ? climateMul(sp, site.x, site.z) : 1; },   // the climate affinity of the species the site would spawn (data/climates.js)
     test: (site, rng, field) => { const sp = at(site, field); return !!sp && (!o.thin || -field.heightAt(site.x, site.z) >= sp.min + margin); },
     species: (site, field) => { const sp = at(site, field); return sp && (!o.thin || -field.heightAt(site.x, site.z) >= sp.min + margin) ? sp.id : null; } });
 }

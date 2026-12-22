@@ -3,7 +3,7 @@
  * Each part is hidden on the title screen, while a panel is open and in the camera view.
  *   - round minimap, top left, ALWAYS sub up: the arrow is fixed pointing up, the map and the N marker on the rim turn. What it shows depends on the gear:
  *       Navigation: discovered cells of game.seamap (colour by kind and depth), landmarks, buoys, target, the track of the last ten minutes (nav.js trackAt), the N marker on the
- *         rim and the position (latitude / longitude, monospace, no frame) right under the circle. The terrain canvas is redrawn at 4 Hz and only turned by CSS in between.
+ *         rim and the position (latitude / longitude, monospace, no frame) right under the circle. A third, smaller and dimmer line under it is the sea surface temperature of the sub's place (climate.js `temp`, whole degrees, "27 °C"; written only when the rounded number changes). The terrain canvas is redrawn at 4 Hz and only turned by CSS in between.
  *       Sonar: the echoes of the automatic ping (animals as dots sized by the animal, places as gold diamonds; dots light up as the ping ring passes and fade), the ping ring
  *         and a dim arc around the rim that fills clockwise from the top while the next ping charges. Sonar alone has no terrain, no N marker and no position.
  *       Both: everything on the same circle. Neither: nothing.
@@ -31,6 +31,8 @@ import { frameShift, delta } from '../world-size.js';
 import { TILE, CELL } from '../seamap-store.js';
 import { KIND_COLOR, SONAR } from './equipment-hud.js';
 import { paintCells, chevrons } from './currents.js';
+import { climateAt } from '../climate.js';
+import { fmtTemp } from './climate.js';
 
 const CFG = { radius: 200, arrive: 20 };
 registerSetting({ id: 'nav.radius', group: 'Misc', label: 'Minimap radius (m)', type: 'number', min: 50, max: 1000, step: 10, value: 200, apply: (v) => { CFG.radius = v; } });
@@ -202,7 +204,7 @@ function fitMax() {
   const bottom = sg && sg.offsetHeight ? sg.getBoundingClientRect().top : innerHeight - 198;
   const avail = bottom - 8 - r.top;
   let m = avail;
-  if (own) { m = avail / 1.2992; if (m < 87) m = (avail - 20.8) / 1.06; }   // circle + gap (6 %) + two text lines (9.2 % of the size, at least 8 px, line height 1.3)
+  if (own) { m = avail / 1.4021; if (m < 87) m = (avail - 29.8) / 1.06; }   // circle + gap (6 %) + two text lines (9.2 % of the size, at least 8 px, line height 1.3) + the temperature line (0.86 of that)
   if (tl && tl.offsetHeight) m = Math.min(m, tl.getBoundingClientRect().left - 8 - r.left);
   return m;
 }
@@ -305,11 +307,15 @@ function chipUpdate(px, pz, py) {
   const rel = Math.round(angleDiff(hd, w.brg) / 2) * 2;
   if (rel !== lastChipRot) { lastChipRot = rel; chipArr.style.transform = 'rotate(' + rel + 'deg)'; }
 }
+const tmp = { w: {} };
+let tempR = 1e9;
 function posUpdate(px, pz) {
   if (Math.abs(px - posX) < 3 && Math.abs(pz - posZ) < 3) return;
-  posX = px; posZ = pz; const g = fmtPos(px, pz);
-  if (posEl.firstChild.textContent !== g.lat) posEl.firstChild.textContent = g.lat;
-  if (posEl.lastChild.textContent !== g.lon) posEl.lastChild.textContent = g.lon;
+  posX = px; posZ = pz; const g = fmtPos(px, pz), kids = posEl.children;
+  if (kids[0].textContent !== g.lat) kids[0].textContent = g.lat;
+  if (kids[1].textContent !== g.lon) kids[1].textContent = g.lon;
+  const r = Math.round(climateAt(px, pz, tmp).temp);   // sea temperature of the sub's place: whole degrees, the text is written only when the number changes
+  if (r !== tempR) { tempR = r; kids[2].textContent = fmtTemp(r); }
 }
 let _v;
 function placeMarkers(py) {
@@ -348,6 +354,7 @@ body.kbhint #navMapBox[data-key]::after{left:auto;right:7%;top:7%;transform:tran
 #navGrip:hover{opacity:1}#navGrip svg{width:70%;height:70%;stroke:#ffd21f;stroke-width:1.6;stroke-linecap:round;fill:none}
 body.touch #navGrip{display:none}
 #navPos{margin-top:calc(var(--nm,120px)*.06);display:flex;flex-direction:column;align-items:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:max(8px,calc(var(--nm,120px)*.092));line-height:1.3;white-space:nowrap;text-shadow:0 1px 3px #000b,0 0 8px #0008}#navPos[hidden]{display:none}
+#navPos .tp{font-size:.86em;opacity:.72;letter-spacing:.02em}
 #navChip{position:absolute;left:50%;bottom:calc(max(24px,env(safe-area-inset-bottom)) + 88px);transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:6px 8px 6px 12px;border-radius:999px;background:#0b2f44aa;border:1px solid #9fe3ff44;backdrop-filter:blur(6px);max-width:min(400px,calc(100vw - 24px));box-sizing:border-box;opacity:0;transition:opacity .9s ease;pointer-events:none;text-shadow:0 1px 4px #0008}
 #navChip[hidden]{display:none}#navChip.on{opacity:1;pointer-events:auto;transition-duration:.3s}
 #navChipArr{flex:none;width:28px;height:28px;fill:${GOLD};stroke:#04141f;stroke-width:1.2;stroke-linejoin:round}
@@ -378,7 +385,7 @@ const feature = {
     root.innerHTML = '<div id="navWrap" hidden><div id="navMapBox"><button id="navMap" type="button"><span id="navTurn"><canvas></canvas></span></button>'
       + '<svg id="navArrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-8L6 7 0 4-6 7z"/></svg><canvas id="navTop"></canvas>'
       + '<i id="navGrip" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 12L12 4M8 13.5L13.5 8"/></svg></i></div>'
-      + '<div id="navPos" hidden><span></span><span></span></div></div>'
+      + '<div id="navPos" hidden><span></span><span></span><span class="tp"></span></div></div>'
       + '<div id="navChip" hidden><svg id="navChipArr" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-10L8 9 0 5-8 9z"/></svg><div class="nm"><div class="l1"><b></b><i></i></div><div class="l2"></div></div><button id="navChipX" class="ib" type="button"></button></div>'
       + '<div id="navWorld" hidden></div>';
     document.body.appendChild(root);

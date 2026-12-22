@@ -51,8 +51,6 @@ export const GASTROPODS = [
 registerSpecies(GASTROPODS);
 registerSheets(GASTROPOD_SHEETS);
 const SP = Object.fromEntries(GASTROPODS.map((s) => [s.id, s]));
-/** the sub's places (profile) change how often the cold-water animals turn up: more in manta and squid worlds */
-const COLD = { lemon: 0.8, manta: 1.5, barracuda: 0.5, squid: 1.7 };
 /** the cone snail by daylight phase: how far it has drawn its body in (and sunk into the sand), and how fast it creeps (x) */
 const CONE_TUCK = { night: 0, dawn: 0.3, morning: 0.75, day: 0.9, evening: 0.1 }, CONE_WALK = { night: 1.3, dawn: 0.8, morning: 0.3, day: 0.1, evening: 1.2 };
 /** the Spanish dancer: share of its time it keeps still, how often it dances (chance per planned dance) and how fast it crawls, by phase */
@@ -571,15 +569,15 @@ class GastropodsGroup {
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(CFG[id].kind === 'dragon' ? new Raft(this, id) : new Patch(this, id));
       this.retry[id] = 0;
       const raft = CFG[id].kind === 'dragon';
-      this.defs[id] = plan.define('gastropods.' + id, { dens: DENS[id], win: raft ? FAST : undefined, minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id });
+      this.defs[id] = plan.define('gastropods.' + id, { dens: DENS[id], win: raft ? FAST : undefined, minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id, clim: id });
     }
     game.fauna.addGroup(this);
   }
   live(id) { let k = 0; for (const p of this.patches) if (p.active && p.id === id) k++; return k; }
   /** a ground patch is switched off by distance (or hidden): its site may be claimed again in the window, so a revisit shows the identical patch (a raft has drifted off its site: it just goes) */
   retire(p) { if (p.kind !== 'dragon') this.plan.release(p.site); p.deactivate(); }
-  /** spawn-rate multiplier of a species: its time-of-day table, the cold-water animals' bias by the sub's places, the species weight and the debug settings */
-  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * (id === 'seahare' ? COLD[ctx.profile] ?? 1 : 1) * spawnMul(sp, 'gastropods'); }
+  /** spawn-rate multiplier of a species: its time-of-day table, the species weight and the debug settings (the climate thins the sites: `clim` of the definitions) */
+  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * spawnMul(sp, 'gastropods'); }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); this.now += dt; this.phase = ctx.phase;
     const now = this.now, rb = 3 + Math.pow(sub.speed, 1.4) * 3.2, nz = stealth.noise;

@@ -15,6 +15,7 @@ import { pickRare, applyRare } from './wrecks/place.js';
 import { bus } from './bus.js';
 import { createIslandPlaces } from './biomes-islands.js';
 import { registerSetting } from './settings.js';
+import { coralK } from './climate-decor.js';
 
 export const CELL = 256;
 const INV = 1 / CELL, CELL_KM2 = (CELL * CELL) / 1e6;
@@ -948,7 +949,7 @@ export function createBiomes(seed, base) {
       case 'bigreef': {
         if (reefW(f, x, z) <= 0) return;
         const lag = RLAG; mixTint(o, lag * 0.75, 0.9, 0.86, 0.68);
-        const m = N.n1((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) + 0.5 * N.n2((x - f.sx) * 0.42 + f.o, (z - f.sz) * 0.42), m2 = 0.8 + 0.4 * N.n3((x - f.sx) * 0.8, (z - f.sz) * 0.8), k = RW * 0.6 * (1 - lag * 0.9);   // coral-covered rock: saturated blotches of pink, orange, olive and teal
+        const m = N.n1((x - f.sx) * 0.09 + f.o, (z - f.sz) * 0.09) + 0.5 * N.n2((x - f.sx) * 0.42 + f.o, (z - f.sz) * 0.42), m2 = 0.8 + 0.4 * N.n3((x - f.sx) * 0.8, (z - f.sz) * 0.8), k = RW * 0.6 * (1 - lag * 0.9) * coralK(x, z);   // coral-covered rock: saturated blotches of pink, orange, olive and teal; bare rock where the sea is too cold for corals (climate-decor.js)
         if (m > 0.55) mixTint(o, k, 0.8 * m2, 0.26 * m2, 0.4 * m2); else if (m > 0.15) mixTint(o, k, 0.85 * m2, 0.5 * m2, 0.12 * m2); else if (m > -0.3) mixTint(o, k, 0.5 * m2, 0.5 * m2, 0.16 * m2); else mixTint(o, k, 0.14 * m2, 0.5 * m2, 0.42 * m2);
         break;
       }

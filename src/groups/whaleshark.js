@@ -318,7 +318,7 @@ class WhaleSharkGroup {
     this.game = game; this.field = game.field; const plan = this.plan = game.fauna.plan;
     this.enc = new Encounter(this, SP, game.scene);
     // the old ring (85-140 m around the sub); the planned site replaces the best-of-10 random spot
-    this.def = plan.define('whaleshark.shark', { dens: DENS, win: FAST, cap: 2, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, SP, rng), species: (site, f) => (spotOk(f, site, SP, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null) });
+    this.def = plan.define('whaleshark.shark', { dens: DENS, win: FAST, cap: 2, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, SP, rng), species: (site, f) => (spotOk(f, site, SP, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null), clim: SP });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day, sub profile, species weight */

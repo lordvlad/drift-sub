@@ -348,7 +348,7 @@ class CuttlefishGroup {
     this.ink = new Ink(game.scene);
     for (let i = 0; i < 2; i++) { const p = new Party(this, game.scene, geo); p.scan = 0.2 + 0.25 * i; this.parties.push(p); }
     // both parties draw from the same ring (the old 85-140 m); the planned sites replace the old random spots
-    this.def = plan.define('cuttlefish.party', { dens: DENS, win: FAST, cap: 3, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, rng), species: (site, f) => (spotOk(f, site, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null) });
+    this.def = plan.define('cuttlefish.party', { dens: DENS, win: FAST, cap: 3, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(f, site, rng), species: (site, f) => (spotOk(f, site, rngFor(plan.seed, site.sid, 'sp')) ? SP.id : null), clim: SP });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */

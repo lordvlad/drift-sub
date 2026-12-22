@@ -3,6 +3,7 @@
  * terrain around the player first (the world keeps the profile that generated it, see regions.js).
  */
 import { warmLandmarks } from '../landmarks.js';
+import { zoneSpot } from '../climate.js';
 
 let said = 0, hooked = false;
 
@@ -17,9 +18,15 @@ const DEFAULT_VANTAGE = {
 function install(game) {
   const { field, sub, terrain } = game, sim = window.__sim;
   if (!sim || sim.goto) return;
-  /** jump to the nearest landmark of `type` (string or array) and face it; opts: { dist (m, or <=3 = fraction of the feature radius), up (m above the seabed), yaw (view angle around it), maxR }.
+  /** jump to the nearest landmark of `type` (string or array; 'zone:<polar|temperate|subtropical|tropical>[:north|:south]' = the nearest climate zone stretch, see climate.js zoneSpot) and face it; opts: { dist (m, or <=3 = fraction of the feature radius), up (m above the seabed), yaw (view angle around it), maxR }.
    *  type 'runcanyon': the nearest long canyon with a marker (see runCanyons), `dist` m before its entrance (default 90) looking in, opts.skip = n skips the n nearest */
   sim.goto = (type, opts = {}) => {
+    if (typeof type === 'string' && type.startsWith('zone:')) {   // 'zone:polar', 'zone:tropical:north', 'zone:temperate:south': the nearest stretch of that climate zone (either hemisphere unless given), 8 m deep (opts.y)
+      const [, zone, hs] = type.split(':'), p = zoneSpot(zone, hs === 'south' ? -1 : hs === 'north' ? 1 : 0, sub.pos.x, sub.pos.z);
+      if (!p) return null;
+      sim.gotoXZ(p.x, p.z, opts.y ?? -8);
+      return { type: 'zone', zone, x: p.x, z: p.z };
+    }
     if (type === 'runcanyon') {
       const c = sim.runCanyons(opts.maxR || 4000)[opts.skip || 0];
       if (!c) return null;

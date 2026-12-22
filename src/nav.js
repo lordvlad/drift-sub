@@ -14,17 +14,15 @@
  */
 import { lang, t } from './i18n.js';
 import { bus } from './bus.js';
-import { WORLD_P, wrap, frameShift, delta, dist as wsDist } from './world-size.js';
+import { wrap, delta, dist as wsDist } from './world-size.js';
+import { DEG_PER_M, M_PER_DEG, setOrigin, navOrigin, setNear, toGeo, fromGeo, poleQ } from './geo.js';
 
 const MAX_BEACONS = 12, BASE_BEACONS = 2;   // the Navigation kit includes BASE_BEACONS buoys; extension items raise the cap (setBeaconCap) up to MAX_BEACONS
-/** degrees per metre (both axes) */
-export const DEG_PER_M = 360 / WORLD_P;
-/** metres per degree: 221.87 */
-export const M_PER_DEG = WORLD_P / 360;
+export { DEG_PER_M, M_PER_DEG, navOrigin, setNear, toGeo, fromGeo, poleQ };
 let cap = BASE_BEACONS;
-let seed = 0, fixed = false, lat0 = 0, lon0 = 0;
+let seed = 0, fixed = false;
 let beacons = [], target = null, nextId = 1;
-const NEAR = { x: 0, z: 0 };
+
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const emit = (what) => bus.emit('nav', { what });
@@ -34,7 +32,7 @@ export function initNav(s, isFixed) {
   seed = s | 0; fixed = !!isFixed;
   // origin: latitude -45..45, longitude -180..180 (a mulberry-style hash of the seed, stable across runs)
   let a = (seed ^ 0x9e3779b9) >>> 0; const r = () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  lat0 = (r() - 0.5) * 90; lon0 = (r() - 0.5) * 360;
+  const lat0 = (r() - 0.5) * 90, lon0 = (r() - 0.5) * 360; setOrigin(lat0, lon0);
   beacons = []; target = null; nextId = 1;
   if (fixed) try { const j = JSON.parse(localStorage.getItem('drift-beacons-' + seed) || 'null'); if (j) { beacons = (j.b || []).slice(0, MAX_BEACONS).map((b) => { b.x = wrap(b.x); b.z = wrap(b.z); return b; }); nextId = j.n || beacons.length + 1; } } catch {}
 }
@@ -42,32 +40,7 @@ const save = () => { if (fixed) try { localStorage.setItem('drift-beacons-' + se
 export const navSeed = () => seed;
 /** true when the seed came from ?seed=N: the world (and what is stored per seed) is kept between visits */
 export const navFixed = () => fixed;
-/** the geographic origin (z = 0, x = 0) of the seed: { lat, lon } in degrees */
-export const navOrigin = (out = {}) => { out.lat = lat0; out.lon = lon0; return out; };
-
-// ---- geographic conversion ----
-/** the frame position `fromGeo` / `parseCoords` answer near (set every frame by trackSample, or by hand in tests) */
-export function setNear(x, z) { NEAR.x = x; NEAR.z = z; }
-/** the unfolded latitude phi in degrees: lat0 - z * DEG_PER_M. It runs on without a bound; strip n = floor((phi + 90) / 180) is one hemisphere-wide band (even: the latitude is phi - 180 n, odd: 180 n - phi) */
-const strip = (phi) => Math.floor((phi + 90) / 180);
-/** metres -> { lat, lon } in decimal degrees (the latitude is a triangle wave of z, lon -180..180; past a pole lat folds back and lon jumps by 180) */
-export function toGeo(x, z, out = {}) {
-  const phi = lat0 - z * DEG_PER_M, n = strip(phi), odd = n & 1;
-  out.lat = odd ? 180 * n - phi : phi - 180 * n;
-  const l = lon0 + x * DEG_PER_M + (odd ? 180 : 0);
-  out.lon = l - 360 * Math.floor((l + 180) / 360);
-  return out;
-}
-/** decimal degrees -> { x, z } in metres: the position with that latitude and longitude nearest to (nx, nz) (default: setNear). Two places answer to every coordinate (the two sides of the pole fold), in every lap: the nearest one wins */
-export function fromGeo(lat, lon, out = {}, nx = NEAR.x, nz = NEAR.z) {
-  const zA = (lat0 - lat) / DEG_PER_M, xA = (lon - lon0) / DEG_PER_M;               // on the side with the same longitude ramp
-  const zB = (lat0 - 180 + lat) / DEG_PER_M, xB = (lon - lon0 - 180) / DEG_PER_M;   // over the pole: latitude mirrored, longitude + 180
-  const ax = xA + frameShift(xA, nx), az = zA + frameShift(zA, nz), bx = xB + frameShift(xB, nx), bz = zB + frameShift(zB, nz);
-  const useA = lat <= -90 || (lat < 90 && Math.hypot(ax - nx, az - nz) <= Math.hypot(bx - nx, bz - nz));   // the poles themselves belong to one side only
-  out.x = useA ? ax : bx; out.z = useA ? az : bz; return out;
-}
-/** the continuous pole coordinate of z: integer exactly on a pole line, so floor() of it changes when the sub goes over a pole (circ.js) */
-export const poleQ = (z) => (lat0 - z * DEG_PER_M - 90) / 180;
+// ---- geographic conversion: src/geo.js (pure numbers, re-exported here: toGeo, fromGeo, setNear, poleQ, navOrigin, DEG_PER_M, M_PER_DEG) ----
 
 const dec = (s) => (lang() === 'de' ? s.replace('.', ',') : s);
 function dm(v, pad) {   // 12°34,52′ (degrees, decimal minutes, minutes rounded to 0.01)
@@ -151,7 +124,7 @@ const trk = new Float32Array(TRACK_N * 2), trkT = new Float64Array(TRACK_N);
 let trkHead = 0, trkLen = 0, trkLast = 0;
 /** record the sub's position (call every frame; points come at most every 3 s and at least 10 m apart); also the position `fromGeo` / `parseCoords` answer near */
 export function trackSample(x, z) {
-  NEAR.x = x; NEAR.z = z;
+  setNear(x, z);
   const now = Date.now();
   if (trkLen) { const i = ((trkHead - 1 + TRACK_N) % TRACK_N) * 2; if (now - trkLast < TRACK_MS || Math.hypot(x - trk[i], z - trk[i + 1]) < TRACK_GAP) return; }
   trk[trkHead * 2] = x; trk[trkHead * 2 + 1] = z; trkT[trkHead] = trkLast = now;

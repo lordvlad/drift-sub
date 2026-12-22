@@ -186,12 +186,12 @@ class DugongGroup {
     this.field = game.field; this.game = game; const plan = this.plan = game.fauna.plan;
     this.party = new DugongParty(this, game.scene, dugongGeometry());
     // meadows: 50-165 m from the sub (the old ring). sand: 60-130 m, and only while no meadow lies within 150 m of the sub (the old "no meadow spot" fallback); until the meadows are known the site waits
-    this.meadowDef = plan.define('dugong.meadow', { dens: MEADOW_DENS, win: FAST, cap: 3, minD: 50, maxD: 165, test: (site, rng, f) => meadowOk(plan, f, site), species: (site, f) => (meadowOk(plan, f, site) ? SP.id : null) });
+    this.meadowDef = plan.define('dugong.meadow', { dens: MEADOW_DENS, win: FAST, cap: 3, minD: 50, maxD: 165, test: (site, rng, f) => meadowOk(plan, f, site), species: (site, f) => (meadowOk(plan, f, site) ? SP.id : null), clim: SP });
     this.sandDef = plan.define('dugong.sand', { dens: SAND_DENS, win: FAST, cap: 3, minD: 60, maxD: 130, test: (site, rng, f, ctx) => {
       if (!sandOk(f, site)) return false;
       if (ctx.sub) for (const m of f.featuresNear(ctx.sub.pos.x, ctx.sub.pos.z, 150)) if (m.type === 'meadow') return DEFER;
       return true;
-    }, species: (site, f) => (sandOk(f, site) ? SP.id : null) });
+    }, species: (site, f) => (sandOk(f, site) ? SP.id : null), clim: SP });
     game.fauna.addGroup(this);
   }
   update(dt, sub, ctx) {

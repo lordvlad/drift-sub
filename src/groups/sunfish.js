@@ -345,7 +345,7 @@ class SunfishGroup {
     this.fish = new Sunfish(game.scene, sp, sunfishGeometry());
     this.fish.scan = 0.25;
     // the old ring of findSpot (85-140 m around the sub) with its filters applied once to each planned site
-    this.def = plan.define('sunfish.mola', { dens: DENS, win: FAST, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(plan.seed, f, site, sp), species: (site, f) => (spotOk(plan.seed, f, site, sp) ? sp.id : null) });
+    this.def = plan.define('sunfish.mola', { dens: DENS, win: FAST, minD: 85, maxD: 140, test: (site, rng, f) => spotOk(plan.seed, f, site, sp), species: (site, f) => (spotOk(plan.seed, f, site, sp) ? sp.id : null), clim: sp });
     game.fauna.addGroup(this);
   }
   /** spawn-rate multiplier: time of day and species weight */

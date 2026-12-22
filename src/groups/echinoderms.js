@@ -13,12 +13,12 @@ import { DEFER } from '../spawnplan.js';
  * Echinoderms of the seabed (the "echinoderms" fauna group): three sea stars, three sea urchins, three sea cucumbers, all drawn larger than life like the clams.
  *   bluestar         Blue sea star: five smooth arms, singly or a few on rock and rubble of shallow reefs, 2-30 m
  *   crownofthorns    Crown-of-thorns starfish: 15 spiny arms, on coral, 3-40 m, a little rarer
- *   sunflowerstar    RARE Sunflower sea star: 20 soft arms, the cold-water giant, 15-60 m (more often where the sub's places are cool: manta and squid worlds), a quick walker for a star
+ *   sunflowerstar    RARE Sunflower sea star: 20 soft arms, the cold-water giant, 15-60 m (a cold-water animal: temperate and polar seas, see the climate), a quick walker for a star
  *   diadema          Long-spined black urchin: groups of 4-12 on rock and reef, 2-30 m; by day tucked toward crevices (fewer out, spines drawn in, sunk a little, the group walks to the nearest boulder), at night out and wandering
  *   pencilurchin     Slate pencil urchin: thick blunt spines, alone or 3-6 on shallow reef, 2-20 m
  *   flowerurchin     RARE Flower urchin: pale, flower-like heads of pink and white pedicellariae, alone or 3-6 on seagrass and sand-rubble edges, 3-25 m; the flowers close when something comes near
  *   leopardcucumber  Leopard sea cucumber: alone or a loose pair on sandy rubble and reef flats, 2-30 m
- *   californiacucumber Giant California sea cucumber: cold rock and rubble, 8-60 m (cold bias as the sunflower star)
+ *   californiacucumber Giant California sea cucumber: cold rock and rubble, 8-60 m (cold seas only, as the sunflower star)
  *   blackcucumber    Black sea cucumber: groups of 2-6 on lagoon sand and seagrass edges, 2-20 m
  * Static pooled InstancedMesh patches (one geometry and material per species, like the shellfish and crabs), but they live: every animal creeps a few cm/s (sea stars glide, urchins amble and slowly turn, cucumbers crawl along their own axis),
  * kept inside the patch's home range on the terrain mesh's own grid (a cached copy of the heights and of where the species may stand, made at spawn: no terrain probe afterwards), always touching the ground with their lowest point
@@ -48,8 +48,6 @@ export const ECHINODERMS = [
 registerSpecies(ECHINODERMS);
 registerSheets(ECHINODERM_SHEETS);
 const SP = Object.fromEntries(ECHINODERMS.map((s) => [s.id, s]));
-/** the sub's places (profile) change how often the cold-water animals turn up: more in manta and squid worlds */
-const COLD = { lemon: 0.8, manta: 1.5, barracuda: 0.5, squid: 1.7 };
 /** the share of the daylight phases a species hides in the crevices: tuck level the urchins aim for, and how fast they walk */
 const DIADEMA_TUCK = { night: 0, dawn: 0.25, morning: 0.55, day: 0.65, evening: 0.25 }, DIADEMA_WALK = { night: 2.4, dawn: 1.3, morning: 0.6, day: 0.5, evening: 1.3 };
 
@@ -418,15 +416,15 @@ class EchinodermsGroup {
       this.mats[id] = material(id, CFG[id]);
       for (let i = 0; i < CFG[id].patches; i++) this.patches.push(new Patch(this, id));
       this.retry[id] = 0;
-      this.defs[id] = plan.define('echinoderms.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id });
+      this.defs[id] = plan.define('echinoderms.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id, clim: id });
     }
     game.fauna.addGroup(this);
   }
   live(id) { let k = 0; for (const p of this.patches) if (p.active && p.id === id) k++; return k; }
   /** a patch is switched off by distance (or hidden): its site may be claimed again in the window, so a revisit shows the identical patch */
   retire(p) { this.plan.release(p.site); p.deactivate(); }
-  /** spawn-rate multiplier of a species: its time-of-day table, the cold-water animals' bias by the sub's places, the species weight and the debug settings */
-  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * (id === 'sunflowerstar' || id === 'californiacucumber' ? COLD[ctx.profile] ?? 1 : 1) * spawnMul(sp, 'echinoderms'); }
+  /** spawn-rate multiplier of a species: its time-of-day table, the species weight and the debug settings (the climate thins the sites: `clim` of the definitions) */
+  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * spawnMul(sp, 'echinoderms'); }
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); this.now += dt; this.phase = ctx.phase;
     const now = this.now, rb = 3 + Math.pow(sub.speed, 1.4) * 3.2, nz = stealth.noise;

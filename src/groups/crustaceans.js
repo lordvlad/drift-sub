@@ -12,16 +12,17 @@ import { islandsNear, meshHeight, loaded as chunksLoaded } from '../shore.js';
 import { hash2, mulberry32 } from '../noise.js';
 import { sea } from '../sea.js';
 import { wrap } from '../world-size.js';
+import { climateMul } from '../climate.js';
 import { KrillSwarm, KRILL } from './krill.js';
 
 /**
  * Crustaceans (the "crustaceans" fauna group): two lobsters, a mantis shrimp, two barnacles and a krill swarm, drawn larger than life like the crabs and clams (the krill members are NOT: see groups/krill.js).
  *   spinylobster     Caribbean spiny lobster: 1-4 on reef and rock, 3-30 m; no claws, long antennae. By day tucked into a crevice of a boulder (only antennae and eyes show), at night out; a group at night sometimes walks nose to tail in single file
- *   europeanlobster  European lobster: alone on rocky ground, 6-50 m (more often where the sub's places are cool: manta and squid worlds); blue, two big claws that come up when the sub approaches slowly; shelters under rocks by day
+ *   europeanlobster  European lobster: alone on rocky ground, 6-50 m (a cold-water animal: temperate and polar seas, see the climate); blue, two big claws that come up when the sub approaches slowly; shelters under rocks by day
  *   peacockmantis    Peacock mantis shrimp: 1-3 burrows on sand and rubble, 3-40 m; sits at the burrow mouth all day, its two eyes swivel on their own and track the sub, backs down into the burrow when the sub comes close, and now and then
  *                    makes a quick club strike at nothing
  *   goosebarnacle    Goose barnacle: clusters of 6-14 stalked barnacles on the wave-washed rocks of islets at the waterline (the cirri open while a wave covers them), on rock outcrops 2-20 m and on wrecks; sessile; the cirri sweep, the plates close when the sub rushes by
- *   giantbarnacle    Giant acorn barnacle: clumps of 2-6 volcano-shaped barnacles on rock 4-40 m (cool bias)
+ *   giantbarnacle    Giant acorn barnacle: clumps of 2-6 volcano-shaped barnacles on rock 4-40 m (cold seas only: climate)
  *   krill            Krill swarm: thousands of tiny translucent shrimps, one draw call, drifting in open water and migrating up at night; parts around the sub and around passing whales and dolphin pods; whales and dolphins steer to a swarm
  *                    within 120 m and slow down to feed (src/fauna.js `feeders`)
  * Ground animals and barnacles are pooled InstancedMesh patches like the echinoderms and crabs (one geometry and material per species, a cached copy of the terrain mesh's heights around a patch, no terrain probe afterwards,
@@ -47,8 +48,6 @@ export const CRUSTACEANS = [
 registerSpecies(CRUSTACEANS);
 registerSheets(CRUSTACEAN_SHEETS);
 const SP = Object.fromEntries(CRUSTACEANS.map((s) => [s.id, s]));
-/** the sub's places (profile) change how often the cold-water animals turn up: more in manta and squid worlds */
-const COLD = { lemon: 0.8, manta: 1.5, barracuda: 0.5, squid: 1.7 };
 /** how far a lobster aims to tuck into a crevice by daylight phase (0 out .. 1 right in); each animal has its own threshold */
 const TUCK = {
   spinylobster: { night: 0, dawn: 0.35, morning: 0.85, day: 0.95, evening: 0.4 },
@@ -632,19 +631,19 @@ class CrustaceansGroup {
       this.mats[id] = material(id, CFG[id]);
       for (let i = 0; i < CFG[id].patches; i++) (CFG[id].kind === 'barnacle' ? this.clusters : this.patches).push(CFG[id].kind === 'barnacle' ? new Cluster(this, id) : new Patch(this, id));
       this.retry[id] = 0;
-      this.defs[id] = plan.define('crustaceans.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id });
+      this.defs[id] = plan.define('crustaceans.' + id, { dens: DENS[id], minD: CFG[id].ring[0], maxD: CFG[id].ring[1], test: (s, r, f, g) => g.testSite(id, s, f), species: () => id, clim: id });
     }
     // the waterline of islets and the wrecks: entity sites (an island's rock spot, a wreck's hull spot), no cell sites
     this.shoreDef = plan.define('crustaceans.shore', { dens: 0, cap: 2, species: () => 'goosebarnacle' });
     this.hullDef = plan.define('crustaceans.hull', { dens: 0, cap: 2, species: () => 'goosebarnacle' });
     for (let i = 0; i < 2; i++) this.swarms.push(new KrillSwarm(this, SP.krill));
-    this.krillDef = plan.define('crustaceans.krill', { dens: DENS.krill, win: FAST, minD: 40, maxD: 110, test: (s, r, f, g) => g.testKrill(s, f), species: () => 'krill' });
+    this.krillDef = plan.define('crustaceans.krill', { dens: DENS.krill, win: FAST, minD: 40, maxD: 110, test: (s, r, f, g) => g.testKrill(s, f), species: () => 'krill', clim: 'krill' });
     this.retry.krill = 0; this.retry.shore = 0; this.retry.hull = 0;
     game.fauna.addGroup(this);
   }
   live(id) { let k = 0; for (const p of id === 'goosebarnacle' || id === 'giantbarnacle' ? this.clusters : this.patches) if (p.active && p.id === id) k++; return k; }
   retire(p) { this.plan.release(p.site); p.deactivate(); }
-  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * (id === 'europeanlobster' || id === 'giantbarnacle' ? COLD[ctx.profile] ?? 1 : 1) * spawnMul(sp, 'crustaceans'); }
+  rate(id, ctx) { const sp = SP[id]; return (sp.act ? sp.act[ctx.phase] ?? 1 : 1) * spawnMul(sp, 'crustaceans'); }   // (the cold-water animals follow the climate, `clim` of their definitions, not the sub's profile)
   update(dt, sub, ctx) {
     dt = Math.min(dt, 0.1); this.now += dt; this.phase = ctx.phase;
     const now = this.now, rb = 3 + Math.pow(sub.speed, 1.4) * 3.2, nz = stealth.noise;
@@ -727,7 +726,7 @@ class CrustaceansGroup {
         const x = s[q], z = s[q + 1], d = Math.hypot(x - sx, z - sz);
         if (d > 100 || d < 8) continue;
         const e = plan.entity(this.shoreDef, isl.id | 0, q >> 1);
-        if (!plan.admit(e, rate) || (best && e.u >= best.u) || this.crowded(x, z, 5) || !chunksLoaded(this.game, x, z, 10)) continue;
+        if (!plan.admit(e, rate, climateMul('goosebarnacle', x, z)) || (best && e.u >= best.u) || this.crowded(x, z, 5) || !chunksLoaded(this.game, x, z, 10)) continue;
         best = e; bx = x; bz = z;
       }
     }
@@ -762,7 +761,7 @@ class CrustaceansGroup {
       const key = (Math.floor(wrap(ft.x)) * 7919 + Math.floor(wrap(ft.z))) | 0;
       for (let s = 0; s < HULL_SPOTS; s++) {
         const e = plan.entity(this.hullDef, key, s);
-        if (!plan.admit(e, rate) || (best && e.u >= best.u)) continue;
+        if (!plan.admit(e, rate, climateMul('goosebarnacle', ft.x, ft.z)) || (best && e.u >= best.u)) continue;
         const k = this.hullSpot(ft, s); if (!k) continue;
         const d = Math.hypot(k.x - sx, k.z - sz); if (d > 100 || d < 8 || -k.y > SP.goosebarnacle.max + 2 || this.crowded(k.x, k.z, 4)) continue;
         best = e; bk = k; bf = ft; bs = s;

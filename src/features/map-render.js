@@ -4,6 +4,8 @@
  * Ground: the world is cut into blocks of 32 x 32 cells (512 m). A block is painted once into a 32 x 32 px canvas (1 px per 16 m cell, unknown cells transparent)
  * for the current layer and drawn scaled to the screen (crisp cells when zoomed in, 1/2 1/4 1/8 mip canvases when zoomed out), so panning is a few drawImage calls
  * and 100+ km2 of ground never means per-cell work per frame. Blocks are rebuilt lazily (budgeted per frame) when their tiles change.
+ * Layers: terrain, depth, places and climate (the discovered cells coloured by the climate zone weights of src/climate.js, sampled on a 9 x 9 grid per block and interpolated; repainted when the
+ * debug setting `world.climate` changes the field).
  * Tiles come from `game.seamap.readRect` (the discovered extent in the background, nearest the view first); the tiles around the sub are re-read once a second
  * while the panel is open, so the ground fills in live. Drawing happens only when something changed (dirty flag, one rAF).
  *
@@ -17,6 +19,7 @@ import { KIND, CELL, TILE } from '../seamap-store.js';
 import { RARE_WRECKS } from '../wrecks/data.js';
 import { paintCells, chevrons } from './currents.js';
 import { fmtLat, fmtLon, fmtDist, getBeacons, getTarget, trackLen, trackAt, beaconName, targetName, dist, navOrigin, DEG_PER_M, M_PER_DEG } from '../nav.js';
+import { climateAt, climateEpoch } from '../climate.js';
 import { WORLD_P, HALF, wrapOn, wrapIdx, frameShift } from '../world-size.js';
 
 const BC = 32, BM = BC * CELL, S2 = BC + 2, SENT = -32768;
@@ -27,7 +30,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const JUMP = 3000;   // m: two track points further apart than this are a teleport, not a stretch of line
 
 export const SCALE_MIN = 0.002, SCALE_MAX = 3;   // px per metre (the floor of the atlas scale, see MapView.minScale)
-export const LAYERS = ['terrain', 'depth', 'places'];
+export const LAYERS = ['terrain', 'depth', 'places', 'climate'];
 
 // ---- landmark types: [label key, icon, priority] (types of field.featuresNear) ----
 const LM = {
@@ -68,6 +71,9 @@ const bandOf = (hm) => { if (hm > -0.3) return 0; const d = -hm; let i = 0; whil
 export const BAND_LABELS = BANDS;
 export const bandColor = (i) => 'rgb(' + BAND_RGB[i].join() + ')';
 const UNKNOWN = '#06141e';
+const ZONE_RGB = [[206, 232, 246], [118, 146, 178], [176, 202, 96], [44, 192, 162]];   // climate layer: polar pale ice-blue, temperate soft blue-grey, subtropical yellow-green, tropical warm turquoise-green (order of ZONES in data/climates.js)
+/** css colour of a zone id of the climate layer (the legend of the panel) */
+export const ZONE_COLOR = { polar: 'rgb(' + ZONE_RGB[0] + ')', temperate: 'rgb(' + ZONE_RGB[1] + ')', subtropical: 'rgb(' + ZONE_RGB[2] + ')', tropical: 'rgb(' + ZONE_RGB[3] + ')' };
 const NICE = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000];
 const GRID = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 2700, 5400];   // arc minutes (1 arc minute = 3.7 m; the last steps are 20, 45 and 90 degrees for the atlas)
 
@@ -87,6 +93,7 @@ export class MapView {
     this.raf = 0; this.frame = 0; this.more = false; this.loadT = 0;
     this._h = new Int16Array(S2 * S2); this._k = new Uint8Array(S2 * S2); this._img = new ImageData(BC, BC);
     this._lr = new Float32Array(4 * 160); this._nl = 0; this._o = {}; this._cell = { h: 0, kind: '' }; this._tp = { x: 0, z: 0, t: 0 };
+    this._cg = new Float32Array(9 * 9 * 4); this._cs = { w: {} }; this._ce = -1;   // climate layer: zone weights on a 9 x 9 grid of 64 m over a block, the sampler, the climate epoch the blocks were painted at
     this._r = { bx0: 0, bx1: 0, bz0: 0, bz1: 0 };
     this.sub = { x: 0, z: 0, hd: 0 }; this.drawnSub = { x: 1e9, z: 1e9, hd: 0 };
     this.liveT = setInterval(() => this._live(), 1000);
@@ -136,7 +143,7 @@ export class MapView {
     if (this.hk.onCursor) this.hk.onCursor(this.cur.x, this.cur.z); this.invalidate();
   }
   setTouch(on) { if (on === this.touch) return; this.touch = on; this.ptr = null; this.cur.on = on; if (on) { this.cur.x = this.cx; this.cur.z = this.cz; } if (this.hk.onCursor) this.hk.onCursor(on ? this.cur.x : null, this.cur.z); this.invalidate(); }
-  setLayer(l) { if (l === this.layer) return; this.layer = l; for (const b of this.blocks.values()) { b.ok = false; b.mip = 0; } this.invalidate(); }
+  setLayer(l) { if (l === this.layer) return; this.layer = l; this._ce = climateEpoch(); for (const b of this.blocks.values()) { b.ok = false; b.mip = 0; } this.invalidate(); }
   setTrack(on) { this.track = on; this.invalidate(); }
   /** the ocean currents layer (only what the sub has discovered) on / off */
   setCurrents(on) { this.showCur = on; this.invalidate(); }
@@ -229,7 +236,8 @@ export class MapView {
         if (t0 && (t0.m & (1 << n))) { hb[o] = t0.h[n]; kb[o] = t0.k[n]; } else hb[o] = SENT;
       }
     }
-    const img = this._img, d = img.data, layer = this.layer;
+    const img = this._img, d = img.data, layer = this.layer, cg = this._cg;
+    if (layer === 'climate') this._climGrid(b);
     for (let jj = 1; jj <= BC; jj++) for (let ii = 1; ii <= BC; ii++) {
       const o = jj * S2 + ii, p = ((jj - 1) * BC + ii - 1) * 4, h = hb[o];
       if (h === SENT) { d[p] = d[p + 1] = d[p + 2] = d[p + 3] = 0; continue; }
@@ -244,6 +252,14 @@ export class MapView {
       } else if (layer === 'places') {
         const sh = 1 + clamp(lit * 0.03, -0.25, 0.25);
         if (hm > -0.3) { r = 96 * sh; g = 92 * sh; bl = 72 * sh; } else { r = 28 * sh; g = 66 * sh; bl = 86 * sh; }
+      } else if (layer === 'climate') {   // zone colours by the blended weights of the field (bilinear between the 64 m grid points), hillshade and depth lightly
+        const cu = (ii - 0.5) / 4, cv = (jj - 0.5) / 4, i0 = cu | 0, j0 = cv | 0, fu = cu - i0, fv = cv - j0, q = (j0 * 9 + i0) * 4;
+        const w00 = (1 - fu) * (1 - fv), w10 = fu * (1 - fv), w01 = (1 - fu) * fv, w11 = fu * fv;
+        let cr = 0, cgr = 0, cbl = 0;
+        for (let k = 0; k < 4; k++) { const w = w00 * cg[q + k] + w10 * cg[q + 4 + k] + w01 * cg[q + 36 + k] + w11 * cg[q + 40 + k], c = ZONE_RGB[k]; cr += w * c[0]; cgr += w * c[1]; cbl += w * c[2]; }
+        const sh = 1 + clamp(lit * 0.03, -0.22, 0.22);
+        if (hm > -0.3) { r = (cr * 0.45 + 84) * sh; g = (cgr * 0.45 + 78) * sh; bl = (cbl * 0.45 + 64) * sh; }
+        else { const dim = 1 - 0.18 * clamp(-hm / 220, 0, 1); r = cr * sh * dim; g = cgr * sh * dim; bl = cbl * sh * dim; }
       } else {
         const sh = 1 + clamp(lit * 0.05, -0.38, 0.38);
         if (hm > -0.3) { r = 205 * sh; g = 190 * sh; bl = 140 * sh; }
@@ -256,6 +272,14 @@ export class MapView {
     }
     if (!b.c) { b.c = document.createElement('canvas'); b.c.width = b.c.height = BC; b.ctx = b.c.getContext('2d'); }
     b.ctx.putImageData(img, 0, 0); b.ok = true; b.mip = 0;
+  }
+  /** the climate layer's zone weights of a block on a 9 x 9 grid of 64 m (81 `climateAt` calls instead of one per cell: the weights vary over ~900 m); frame coordinates of the canonical block */
+  _climGrid(b) {
+    const cg = this._cg, o = this._cs, x0 = b.bx * BM, z0 = b.bz * BM, st = BM / 8;
+    for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) {
+      climateAt(x0 + i * st, z0 + j * st, o); const p = (j * 9 + i) * 4, w = o.w;
+      cg[p] = w.polar; cg[p + 1] = w.temperate; cg[p + 2] = w.subtropical; cg[p + 3] = w.tropical;
+    }
   }
   _mip(b, L) {
     for (let l = b.mip + 1; l <= L; l++) {
@@ -286,6 +310,7 @@ export class MapView {
     const g = this.g, W = this.W, H = this.H, dpr = this.dpr, s = this.scale; this.frame++; this.more = false;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = UNKNOWN; g.fillRect(0, 0, W, H);
+    if (this.layer === 'climate') { const ce = climateEpoch(); if (ce !== this._ce) { this._ce = ce; for (const b of this.blocks.values()) { b.ok = false; b.mip = 0; } } }   // the debug setting world.climate changed the field
     this._readSub();
     const ox = this.cx - W / 2 / s, oz = this.cz - H / 2 / s, atlas = this.atlas = this._isAtlas(), L = WORLD_P * s;
     if (atlas) { g.save(); g.beginPath(); g.rect(W / 2 - L / 2, H / 2 - L / 2, L, L); g.clip(); }   // the atlas shows one lap, once

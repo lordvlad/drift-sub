@@ -43,6 +43,8 @@ The light follows your clock: dawn, day, evening and night. Above the waves the 
 
 Ocean currents flow in deep open water and carry your submarine, small drifters and marine snow along; the map marks the ones you have drifted through.
 
+The sea has climates. Warm turquoise reefs lie near the equator, the water turns cooler and greyer further out and cold and dark near the poles, and different animals live in each. The minimap shows the water temperature and the map has a climate layer.
+
 At night and in the dark deep, glowing plankton drifts through the water. It glows soft green and blue when the submarine, a burst of speed or a passing animal stirs it, and fades again within a couple of seconds.
 
 ## Submarines
