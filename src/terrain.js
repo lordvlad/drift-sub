@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32, hash2 } from './noise.js';
 import { buildPlumes } from './plumes.js';
 import { decorLandmarks } from './landmarks.js';
-import { FLORA_SIZE, coralKind, weedKind } from './templates.js';
+import { FLORA_SIZE, coralKind, weedKind, rockCollider } from './templates.js';
 import { registerSetting } from './settings.js';
 import { bump } from './hull.js';
 import { wrapIdx, WORLD_P } from './world-size.js';
@@ -133,8 +133,9 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     if (y > -1.5) { const it = field.places.islandAt(x, z)?.type; if (it === 'cay' || it === 'mangrove') continue; }   // a cay is sand and palms, a mangrove coast mud and roots: not boulders
     const jit = R(-0.12, 0.12);
     rockTint.setRGB(1 + jit, 1 + jit * 0.6, 1 + jit * 0.2);
-    out.place(pick(T.rocks), x, y - s * 0.22, z, rng() * 6.28, s, s * R(0.8, 1.2), s * R(0.8, 1.2), nrm, 0.3, rockTint);
-    if (s >= 1.2) colliders.push(x, y + s * 0.2, z, s * 0.85, 1);
+    const tpl = pick(T.rocks), yaw = rng() * 6.28, sy = s * R(0.8, 1.2), sz = s * R(0.8, 1.2);   // (the random stream in its old order)
+    out.place(tpl, x, y - s * 0.22, z, yaw, s, sy, sz, nrm, 0.3, rockTint);
+    if (s >= 1.2) rockCollider(colliders, x, y - s * 0.22, z, s, sy);
     const pn = s > 2 ? 2 + Math.floor(rng() * 4) : Math.floor(rng() * 3);
     for (let k = 0; k < pn; k++) {
       const a = rng() * 6.28, d = s * R(0.9, 1.8), ps = s * R(0.15, 0.4) + 0.2;

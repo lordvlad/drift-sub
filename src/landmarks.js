@@ -11,7 +11,7 @@ import { mulberry32, hash2, createNoise } from './noise.js';
 import { PLUME } from './plumes.js';
 import { buildLandmarkTemplates, buildWreck, buildArch, buildCave } from './models/landmarks.js';
 import { rareAssembly, rareExtras } from './landmarks-wrecks.js';
-import { FK, coralKind, weedKind, variant } from './templates.js';
+import { FK, coralKind, weedKind, variant, rockCollider } from './templates.js';
 import { coralK, coldK, coralKeep, coldTint } from './climate-decor.js';
 import { rockDecor, warmRock } from './landmarks-rock.js';
 import { ruinDecor, warmRuins, RUIN_STEPS } from './landmarks-ruins.js';
@@ -212,7 +212,7 @@ function vent(f, c, rng) {
     const y = c.ground(x, z), r = rng();
     if (r < 0.4) { const ws = R(rng, 0.7, 1.4); out.place(pickFrom(rng, tw), x, y - 0.05, z, rng() * 6.283, ws, ws, ws, c.nrm, 0.3, wormTint()); c.addFlora(FK['tube-worm'], x, y, z, ws); }
     else if (r < 0.75) { const ms = R(rng, 1, 2.4); out.place(pickFrom(rng, mats), x, y + 0.03, z, rng() * 6.283, ms, 1, ms, c.nrm, 0.9, c.tint(pickFrom(rng, MINERAL), (rng() - 0.5) * 0.25)); c.addFlora(FK['microbial-mat'], x, y, z, ms); }
-    else { const s = R(rng, 0.6, 2); const rt = c.tint(0x6b5a4c, (rng() - 0.5) * 0.3); out.place(pickFrom(rng, T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, rt); if (s > 1.3) colliders.push(x, y + s * 0.2, z, s * 0.85, 1); }
+    else { const s = R(rng, 0.6, 2); const rt = c.tint(0x6b5a4c, (rng() - 0.5) * 0.3); out.place(pickFrom(rng, T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, rt); if (s > 1.3) rockCollider(colliders, x, y - s * 0.2, z, s); }
   }
 }
 
@@ -270,7 +270,7 @@ function lavaBlocks(c, rng, line, density, reach) {
       if (r < 0.45) { out.place(pickFrom(rng, L.lavaRocks), x, y - 0.1, z, yaw, sc, sc, sc, c.nrm, 0.3, null); if (sc > 1.1) colliders.push(x, y + 0.4 * sc, z, 0.8 * sc, 1); }
       else if (r < 0.7) { out.place(pickFrom(rng, L.pillows), x, y - 0.1, z, yaw, sc, sc, sc, c.nrm, 0.4, null); }
       else if (r < 0.85) { out.place(pickFrom(rng, L.basalt), x, y - 0.2, z, yaw, sc, sc, sc, c.nrm, 0.2, null); colliders.push(x, y + 0.9 * sc, z, 1.0 * sc, 1); }
-      else { const rt = c.tint(0x5a5650, (rng() - 0.5) * 0.25), s2 = R(rng, 0.8, 2.6); out.place(pickFrom(rng, c.T.rocks), x, y - s2 * 0.2, z, yaw, s2, s2, s2, c.nrm, 0.3, rt); if (s2 > 1.2) colliders.push(x, y + s2 * 0.2, z, s2 * 0.85, 1); }
+      else { const rt = c.tint(0x5a5650, (rng() - 0.5) * 0.25), s2 = R(rng, 0.8, 2.6); out.place(pickFrom(rng, c.T.rocks), x, y - s2 * 0.2, z, yaw, s2, s2, s2, c.nrm, 0.3, rt); if (s2 > 1.2) rockCollider(colliders, x, y - s2 * 0.2, z, s2); }
     }
   }
 }
@@ -322,7 +322,7 @@ function volcano(f, c, rng) {
     if (r < 0.28 + up * 0.15) { out.place(pickFrom(rng, L.basalt), x, y - 0.25, z, yaw, sc, sc * R(rng, 0.8, 1.6), sc, c.nrm, 0.2, null); colliders.push(x, y + 0.9 * sc, z, 1.0 * sc, 1); }
     else if (r < 0.55) out.place(pickFrom(rng, L.pillows), x, y - 0.1, z, yaw, sc * 1.2, sc * 1.2, sc * 1.2, c.nrm, 0.4, null);
     else if (r < 0.7) { out.place(pickFrom(rng, L.lavaRocks), x, y - 0.1, z, yaw, sc, sc, sc, c.nrm, 0.3, null); if (sc > 1.1) colliders.push(x, y + 0.4 * sc, z, 0.8 * sc, 1); }
-    else { const s = R(rng, 1.2, 4.5), rt = c.tint(0x55514d, (rng() - 0.5) * 0.25); out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.22, z, yaw, s, s * R(rng, 0.8, 1.3), s, c.nrm, 0.3, rt); colliders.push(x, y + s * 0.2, z, s * 0.85, 1); }
+    else { const s = R(rng, 1.2, 4.5), rt = c.tint(0x55514d, (rng() - 0.5) * 0.25), tp = pickFrom(rng, c.T.rocks), sy = s * R(rng, 0.8, 1.3); out.place(tp, x, y - s * 0.22, z, yaw, s, sy, s, c.nrm, 0.3, rt); rockCollider(colliders, x, y - s * 0.22, z, s, sy); }
   }
 }
 
@@ -379,7 +379,7 @@ function structure(f, c, rng) {
     const a = rng() * 6.283, d = reach * Math.sqrt(rng()) , x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
     if (!inChunk(c, x, z) || c.field.places.orientedW(f, x, z) < 0.3) continue;
     const y = c.ground(x, z), r = rng();
-    if (r < 0.5) { const s = R(rng, 0.5, 1.6), rt = c.tint(0x777066, (rng() - 0.5) * 0.3); out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, rt); if (s > 1.3) colliders.push(x, y + s * 0.2, z, s * 0.85, 1); }
+    if (r < 0.5) { const s = R(rng, 0.5, 1.6), rt = c.tint(0x777066, (rng() - 0.5) * 0.3); out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, rt); if (s > 1.3) rockCollider(colliders, x, y - s * 0.2, z, s); }
     else {
       const s = R(rng, 0.8, 1.3), u = rng(), yaw = rng() * 6.283, col = coldTint(c.tint(weedTint(c, rng), (rng() - 0.5) * 0.3), coldK(x, z)), fk = weedKind('grass', _wi);
       out.place(variant(c.T.flora[fk], u), x, y - 0.05, z, yaw, s, s, s, c.nrm, 0.1, col); c.weeds.push(x, y, z, 2 * s); c.addFlora(fk, x, y, z, s);

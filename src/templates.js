@@ -159,6 +159,13 @@ function fit(tpl, size, rng) {
   return tpl;
 }
 
+/**
+ * Collision sphere of a rock (rockTemplate) placed at height y with horizontal scale s and vertical scale sy; pushes [x, y, z, r, hardness 1] onto `list`.
+ * Fitted over the five rock templates (unit size: widest ring ~1.0 just above the base, top at ~0.8): the sphere's top meets the rock's top and its
+ * girth the widest ring, so the sub's hull meets the stone it sees, not an invisible dome above it. (It reads no random numbers: the decor stream is untouched.)
+ */
+export function rockCollider(list, x, y, z, s, sy = s) { const r = 1.04 * s; list.push(x, y + 0.8 * sy - r, z, r, 1); }
+
 function rockTemplate(rng, noise, detail) {
   let geo = new THREE.IcosahedronGeometry(1, detail);
   geo.deleteAttribute('normal'); geo.deleteAttribute('uv'); geo = mergeVertices(geo, 1e-4);
