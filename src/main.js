@@ -185,6 +185,17 @@ function notify(msg, ms = 2600) {
 }
 function dismissMsg(el) { if (el.classList.contains('out')) return; clearTimeout(el._t); el.classList.add('out'); el.classList.remove('in'); setTimeout(() => el.remove(), 1400); }
 const say = notify;
+// the message stack keeps clear of the minimap with its position text (top left) and of the top bar when its buttons wrap into rows: 5 Hz, written only when a value changes (the #msgs rules in index.html read --msL and --msT; unset = where the stack always was)
+let msgFitAcc = 0, msgFitL = 0, msgFitT = 0, msgNavEl = null;
+function fitMsgs(dt) {
+  msgFitAcc += dt; if (msgFitAcc < 0.2) return; msgFitAcc = 0;
+  const W = innerWidth, edge = Math.max(W * 0.05, W / 2 - 280), tr_ = $('tools').getBoundingClientRect();
+  const nw = msgNavEl || (msgNavEl = $('navWrap')), nr = nw ? nw.getBoundingClientRect() : null;
+  const top = tr_.width > 0 && tr_.left < W - edge + 8 ? Math.ceil(tr_.bottom + 6) : 0;   // only when a top-bar button can sit above the text
+  if (top !== msgFitT) { msgFitT = top; msgBox.style.setProperty('--msT', top ? top + 'px' : ''); }
+  const left = nr && nr.width > 0 && nr.bottom + 2 > msgBox.getBoundingClientRect().top ? Math.ceil(nr.right + 12) : 0;   // only while the text would run beside the minimap's column
+  if (left !== msgFitL) { msgFitL = left; msgBox.style.setProperty('--msL', left ? left + 'px' : ''); }
+}
 const modeLabel = () => ctlName(input.mode, input.touchUI);
 const waveLabel = () => weather.mode === 'auto' ? tr('auto ({state})', { state: tr(weather.state) }) : tr(weather.mode);
 const timeLabel = () => daylight.mode === 'auto' ? tr('auto ({state})', { state: tr(daylight.phase) }) : tr(daylight.mode);
@@ -560,6 +571,7 @@ function updateWater(camY, dt) {
   const sstep = (e0, e1, x) => { const q = clamp((x - e0) / (e1 - e0), 0, 1); return q * q * (3 - 2 * q); };
   const hr = daylight.hour, sunny = sstep(6.8, 8, hr) * (1 - sstep(16.3, 17.8, hr)) * (1 - sstep(0.4, 0.7, W.cloud ?? 0.3)) * sstep(0.65, 0.92, W.dim);
   shafts.u.uInt.value = L.shaft * sunny * (1 - 0.75 * k) * (1 + W.gust * 0.3);
+  { const d0 = 0.0125 + 0.003 * k, d1 = scene.fog.density; shafts.u.uMurk.value = Math.max(0, d1 * d1 - d0 * d0); }   // water murkier than the clear value (mangrove flats, cold seas) hides the far rays as it hides the far seabed: exp(-(d1^2 - d0^2) * dist^2), 1 in clear water
   const su = surface.u; su.uAmp.value = W.amp; su.uFreq.value = W.freq; su.uSpeed.value = W.speed; su.uGust.value = W.gust;
   shared.uSwayK.value = W.sway; shared.uGust.value = W.gust; shared.uSwell.value = W.speed; su.uLight.value.copy(WT.surf).multiplyScalar(W.dim);
   shafts.u.uSun.value.set(L.lean * 0.6, -1, 0.12).normalize(); shafts.u.uCol.value.copy(L.sun).lerp(new THREE.Color(0x8fe6ff), 0.45);
@@ -670,6 +682,7 @@ function frame(now) {
   if (dt > 0.1) dt = 0.1;
   shared.uTime.value += dt;
   const t = shared.uTime.value;
+  fitMsgs(dt);
 
   const inp = !started ? idleInput : vf ? vfInput : input;
   // dynamic resolution

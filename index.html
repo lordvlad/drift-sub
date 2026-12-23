@@ -193,12 +193,13 @@
   body.kbhint #vfBar button, body.kbhint #bTabs button { position: relative; } body.kbhint { --kb: 1; }
   body.kbhint #bTabs [data-key]::after { top: auto; bottom: 1px; transform: translate(-50%, 0); font-size: 10px; line-height: 1.2; padding: 0 5px; }
   body.kbhint [hidden]::after { display: none; }
-  #msgs { position: fixed; left: 50%; top: calc(62px + var(--sat, 0px)); transform: translateX(-50%); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; width: min(90vw, 560px); }
+  /* the stack is centred between two equal margins (5vw, or the 560 px cap); main.js fitMsgs sets --msL (left edge of the minimap + its position text + 12 px) and --msT (under the top bar when its buttons wrap into rows), so on a phone the text keeps to the space beside the minimap and below the buttons; where nothing is in the way the variables are unset and the stack is where it always was */
+  #msgs { position: fixed; left: max(var(--msL, 0px), 5vw, calc(50vw - 280px)); right: max(5vw, calc(50vw - 280px)); top: max(calc(62px + var(--sat, 0px)), var(--msT, 0px)); z-index: 40; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
   #msgs .msg { font-size: 14px; letter-spacing: .04em; text-align: center; color: #eaf8ff; text-shadow: 0 1px 3px #000c, 0 0 10px #0009; opacity: 0; transform: translateY(-8px); max-height: 0; overflow: hidden; padding: 0; transition: opacity 1s ease, transform 1s cubic-bezier(.22,.61,.36,1), max-height 1s ease, padding 1s ease; }
-  #msgs .msg.in { opacity: .95; transform: none; max-height: 3.2em; padding: 2px 0; transition-duration: .8s, .8s, .8s, .8s; }
+  #msgs .msg.in { opacity: .95; transform: none; max-height: 5.6em; padding: 2px 0; transition-duration: .8s, .8s, .8s, .8s; }
   #msgs .msg.out { opacity: 0; transform: translateY(-4px); max-height: 0; padding: 0; transition-duration: 1.2s, 1.2s, 1.2s, 1.2s; transition-delay: 0s, 0s, .15s, .15s; }
-  @media (max-width: 760px) { #msgs { top: calc(112px + var(--sat, 0px)); } }
-  body.touch #msgs { top: calc(62px + var(--sat, 0px)); } @media (max-width: 760px) { body.touch #msgs { top: calc(112px + var(--sat, 0px)); } }
+  @media (max-width: 760px) { #msgs { top: max(calc(112px + var(--sat, 0px)), var(--msT, 0px)); } }
+  body.touch #msgs { top: max(calc(62px + var(--sat, 0px)), var(--msT, 0px)); } @media (max-width: 760px) { body.touch #msgs { top: max(calc(112px + var(--sat, 0px)), var(--msT, 0px)); } }
 </style>
 </head>
 <body>

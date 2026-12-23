@@ -265,7 +265,8 @@ export class Sub {
         const imp = flowing ? Math.min(-vn, Math.max(0, -vnw)) : -vn;   // the current never counts against the player: a hull that only drifts into the ground just stops
         v.x -= n[0] * vn * 1.1; v.y -= n[1] * vn * 1.1; v.z -= n[2] * vn * 1.1; this.touchedGround = Math.min(1, imp / 3);
         // how rocky is this patch? mirrors the seabed colouring: steep or rock-zone ground is hard, flat sand is soft
-        if (!flowing || imp > 0.02) this.hit(imp, this.groundHardness(n, field));
+        const settle = GRAV * SURF.gravity * Math.max(0, 1 - phi * this.B) * dt * 1.5;   // a hull resting partly out of the water sinks into the ground by one step of gravity every frame: no impact, and no engine cut, or a beached sub could never back off (fully submerged: 0, as before)
+        if ((!flowing || imp > 0.02) && imp > settle) this.hit(imp, this.groundHardness(n, field));
       }
     }
     // beaching: aground with most of the hull out of the water, sand drags the hull; stuck for 2 s, it slides slowly back down the slope into the water
