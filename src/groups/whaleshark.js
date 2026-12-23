@@ -11,6 +11,7 @@ import { arcBend } from '../bend.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
 import { drift } from '../drift.js';
+import { bump } from '../hull.js';
 const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a whale shark (its entourage holds station on it)
 
 /**
@@ -150,20 +151,12 @@ class Shark {
     out.d = best; return out;
   }
   /** sphere-chain collision with the sub (see Animal.hit in groups/pelagic.js) */
-  hit(pos, vel, radius) {
+  hit(pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
-    if (Math.abs(pos.x - this.pos.x) > L || Math.abs(pos.z - this.pos.z) > L || Math.abs(pos.y - this.pos.y) > L) return 0;
+    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
-    for (const [z, r0] of this.sp.chain) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * this.v) * nx + (vel.y - fy * this.v) * ny + (vel.z - fz * this.v) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (const [z, r0] of this.sp.chain) best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L, this.pos.z + fz * z * L, r0 * L, fx * this.v, fy * this.v, fz * this.v));
     return best;
   }
 }
@@ -331,7 +324,7 @@ class WhaleSharkGroup {
     const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
     if (site) { e.spawn(site, sub, ctx); this.plan.follow(site, e, e.shark.pos); }
   }
-  collide(pos, vel, radius) { return this.enc.active ? this.enc.shark.hit(pos, vel, radius) : 0; }
+  collide(pos, vel, hull) { return this.enc.active ? this.enc.shark.hit(pos, vel, hull) : 0; }
   sightings(emit) { if (this.enc.active) this.enc.sights(emit); }
   hideAll() { if (this.enc.active) this.enc.despawn(); }
   /** Test / debug helper: put the whale shark (with `n` riders) `dist` metres from the sub, `yawOff` radians off its heading, over seabed inside the species' depth window. Returns the encounter or null. */

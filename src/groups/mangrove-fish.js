@@ -18,6 +18,7 @@ import { climateMul } from '../climate.js';
 import { WINDOW, FRESH } from '../spawnplan.js';
 import { islandsNear, loaded } from '../shore.js';
 import { inFlat } from '../mangrove.js';
+import { bump } from '../hull.js';
 
 /**
  * Fish and sharks of the mangrove coast (the "mangrovefish" fauna group): archerfish, mangrove fry, tarpon and juvenile lemon sharks.
@@ -430,20 +431,12 @@ class Herd {
   despawn() { this.active = false; this.mesh.count = 0; this.leaping = this.breaching = false; resetBend(this.mesh); }
   threat(push, r) { for (let i = 0; i < this.n; i++) { const t = this.ths[i]; t.x = this.X[i]; t.y = this.Y[i]; t.z = this.Z[i]; t.r = r; push(t); } }
   /** sphere chain of every member (the same contract as Animal.hit in pelagic.js): pushes `pos` out, cancels the inward velocity, returns the impact speed */
-  collide(pos, vel, radius) {
+  collide(pos, vel, hull) {
     let best = 0;
     for (let i = 0; i < this.n; i++) {
-      const L = this.LEN[i]; if (Math.abs(pos.x - this.X[i]) > L || Math.abs(pos.z - this.Z[i]) > L || Math.abs(pos.y - this.Y[i]) > L) continue;
+      const L = this.LEN[i], far = L + hull.max; if (Math.abs(pos.x - this.X[i]) > far || Math.abs(pos.z - this.Z[i]) > far || Math.abs(pos.y - this.Y[i]) > far) continue;
       const cp = Math.cos(this.PIT[i]), fx = Math.sin(this.YAW[i]) * cp, fy = Math.sin(this.PIT[i]), fz = Math.cos(this.YAW[i]) * cp, speed = this.V[i];
-      for (let k = 0; k < this.chain.length; k += 2) {
-        const r = this.chain[k + 1] * L + radius, sx = this.X[i] + fx * this.chain[k] * L, sy = this.Y[i] + fy * this.chain[k] * L, sz = this.Z[i] + fz * this.chain[k] * L;
-        const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-        if (d2 >= r * r) continue;
-        const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-        pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-        const vn = (vel.x - fx * speed) * nx + (vel.y - fy * speed) * ny + (vel.z - fz * speed) * nz;
-        if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-      }
+      for (let k = 0; k < this.chain.length; k += 2) best = Math.max(best, bump(hull, pos, vel, this.X[i] + fx * this.chain[k] * L, this.Y[i] + fy * this.chain[k] * L, this.Z[i] + fz * this.chain[k] * L, this.chain[k + 1] * L, fx * speed, fy * speed, fz * speed));
     }
     return best;
   }
@@ -678,7 +671,7 @@ class MangroveFishGroup {
     else p.spawn(site, spot, sub, ctx, n);
   }
   threats(push) { for (let i = 0; i < this.all.length; i++) { const p = this.all[i]; if (p.active && p.kind === 'tarpon') p.threat(push, 3.5); else if (p.active && p.kind === 'lemonpup') p.threat(push, 2.5); } }
-  collide(pos, vel, radius) { let best = 0; for (let i = 0; i < this.all.length; i++) { const p = this.all[i]; if (p.active && p.kind !== 'archerfish' && p.kind !== 'nurseryfish') best = Math.max(best, p.collide(pos, vel, radius)); } return best; }
+  collide(pos, vel, hull) { let best = 0; for (let i = 0; i < this.all.length; i++) { const p = this.all[i]; if (p.active && p.kind !== 'archerfish' && p.kind !== 'nurseryfish') best = Math.max(best, p.collide(pos, vel, hull)); } return best; }
   sightings(emit) { for (let i = 0; i < this.all.length; i++) if (this.all[i].active) this.all[i].sights(emit); }
   hideAll() { for (const p of this.all) if (p.active) this.retire(p); if (this.fx) this.fx.clear(); }
   /**

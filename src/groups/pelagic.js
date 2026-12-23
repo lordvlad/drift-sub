@@ -14,6 +14,7 @@ import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
 import { wrap } from '../world-size.js';
 import { drift } from '../drift.js';
+import { bump } from '../hull.js';
 
 /**
  * Open-ocean animals (barracuda's places) and cave / arch / wreck / reef-labyrinth animals (manta's places).
@@ -364,20 +365,14 @@ class Animal {
    */
   bendBody(dt, spd, pitch0, yr = this.yawRate) { arcBend(this.mat.userData.u.uBend.value, dt, yr, (this.pitch - pitch0) / Math.max(dt, 1e-3), spd, this.len || 1, this.sp.bend.cap); }
   distTo(sub) { return Math.hypot(this.pos.x - sub.pos.x, this.pos.z - sub.pos.z); }
-  /** sphere-chain body: [z, r] in units of body length. Pushes (pos) out and cancels the inward velocity; returns the impact speed. */
-  hit(chain, speed, pos, vel, radius) {
+  /** sphere-chain body: [z, r] in units of body length. Pushes the hull (hull.js; `pos` = its centre) out and cancels the inward velocity; returns the impact speed. */
+  hit(chain, speed, pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
-    if (Math.abs(pos.x - this.pos.x) > L || Math.abs(pos.z - this.pos.z) > L || Math.abs(pos.y - this.pos.y) > L) return 0;
+    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
     for (const [z, r0] of chain) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * speed) * nx + (vel.y - fy * speed) * ny + (vel.z - fz * speed) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
+      best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L, this.pos.z + fz * z * L, r0 * L, fx * speed, fy * speed, fz * speed));
     }
     return best;
   }
@@ -441,7 +436,7 @@ class Sailfish extends Animal {
     if (best) { this.prey = best; this.hunt = R(4, 8); } else this.rest = R(10, 25);
   }
   threat(push) { if (this.active) push({ x: this.pos.x, y: this.pos.y, z: this.pos.z, r: this.hunt > 0 ? 22 : 9 }); }
-  collide(pos, vel, r) { return this.hit([[0.3, 0.04], [0.0, 0.05], [-0.3, 0.03]], this.v ?? this.cruise, pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[0.3, 0.04], [0.0, 0.05], [-0.3, 0.03]], this.v ?? this.cruise, pos, vel, hull); }
 }
 
 /** Goliath grouper: hangs near a wreck / cave / reef, turns to face a slow sub, and retreats (with a short burst) from a fast one. */
@@ -481,7 +476,7 @@ class Grouper extends Animal {
     if (this.distTo(sub) > 205) this.despawn();
   }
   threat(push) { if (this.active) push({ x: this.pos.x, y: this.pos.y, z: this.pos.z, r: 5 }); }
-  collide(pos, vel, r) { return this.hit([[0.36, 0.12], [0.12, 0.15], [-0.12, 0.13], [-0.36, 0.06]], this.v ?? 0.2, pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[0.36, 0.12], [0.12, 0.15], [-0.12, 0.13], [-0.36, 0.06]], this.v ?? 0.2, pos, vel, hull); }
 }
 
 /** Moonfish (opah): a deep, round, slow disc that hangs in the blue and rows itself along with its pectoral fins; flees in a short sprint. */
@@ -515,7 +510,7 @@ class Moonfish extends Animal {
     if (this.distTo(sub) > 200) this.despawn();
   }
   threat(push) { if (this.active) push({ x: this.pos.x, y: this.pos.y, z: this.pos.z, r: 4 }); }
-  collide(pos, vel, r) { return this.hit([[0.2, 0.22], [-0.05, 0.26], [-0.28, 0.2]], this.v ?? 0.5, pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[0.2, 0.22], [-0.05, 0.26], [-0.28, 0.2]], this.v ?? 0.5, pos, vel, hull); }
 }
 
 /** Hawksbill: glides over reefs and ledges, now and then swimming up for a breath at the shallowest edge of its band. */
@@ -552,7 +547,7 @@ class Hawksbill extends Animal {
     this.place();
     if (this.distTo(sub) > 200) this.despawn();
   }
-  collide(pos, vel, r) { return this.hit([[0.06, 0.26], [0.4, 0.06]], this.v ?? this.cruise, pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[0.06, 0.26], [0.4, 0.06]], this.v ?? this.cruise, pos, vel, hull); }
 }
 
 /** A boulder with a hole and the green moray living in it: peeks out, retreats when startled, hunts along the seabed at night. */
@@ -646,17 +641,7 @@ class Moray extends Animal {
     const [x, y, z] = this.head(), seen = this.state === 'den' ? Math.min(1, 0.3 + this.p) : 1;
     emit(this.sp, 'big', this.len * seen * 1.1, x - Math.sin(this.yaw) * 0.12 * this.len, y, z - Math.cos(this.yaw) * 0.12 * this.len, { maxDist: 90, minFrac: 0.01 });
   }
-  collide(pos, vel, r) {   // the den rock: a squashed sphere
-    if (!this.active) return 0;
-    const rs = this.rs, R2 = rs * 0.92 + r, ox = pos.x - this.rockPos.x, oy = (pos.y - this.rockPos.y) / 0.8, oz = pos.z - this.rockPos.z;
-    if (Math.abs(ox) > R2 || Math.abs(oz) > R2) return 0;
-    const d = Math.hypot(ox, oy, oz); if (d >= R2) return 0;
-    const nx = ox / (d || 1e-4), ny = oy / (d || 1e-4), nz = oz / (d || 1e-4);
-    pos.x = this.rockPos.x + nx * R2; pos.y = this.rockPos.y + ny * R2 * 0.8; pos.z = this.rockPos.z + nz * R2;
-    const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-    if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; return -vn; }
-    return 0;
-  }
+  collide(pos, vel, hull) { return this.active ? rockHit(this.rockPos, this.rs, pos, vel, hull) : 0; }   // the den rock: a squashed sphere
 }
 
 /**
@@ -876,24 +861,22 @@ class Octopus extends Animal {
     const den = this.state === 'den' || this.state === 'enter', vis = den ? clamp(this.p * 2, 0, 1) : 1; if (vis < 0.15) return;
     emit(this.sp, 'big', this.len * 0.9 * (0.4 + 0.6 * vis), this.pos.x, this.pos.y + 0.12 * this.len, this.pos.z, { maxDist: 32, minFrac: 0.012 });
   }
-  collide(pos, vel, r) {
+  collide(pos, vel, hull) {
     if (!this.active) return 0;
     let best = 0;
-    for (const d of this.dens) if (d.on) best = Math.max(best, rockHit(d.centre, this.rs, pos, vel, r));   // the den boulders: squashed spheres
-    if (this.state !== 'den' && this.state !== 'enter') best = Math.max(best, this.hit([[0, 0.09]], 0, pos, vel, r));
+    for (const d of this.dens) if (d.on) best = Math.max(best, rockHit(d.centre, this.rs, pos, vel, hull));   // the den boulders: squashed spheres
+    if (this.state !== 'den' && this.state !== 'enter') best = Math.max(best, this.hit([[0, 0.09]], 0, pos, vel, hull));
     return best;
   }
 }
-/** a squashed sphere (a den boulder): pushes `pos` out and cancels the inward velocity; returns the impact speed */
-function rockHit(c, rs, pos, vel, r) {
-  const R2 = rs * 0.92 + r, ox = pos.x - c.x, oy = (pos.y - c.y) / 0.8, oz = pos.z - c.z;
-  if (Math.abs(ox) > R2 || Math.abs(oz) > R2) return 0;
-  const d = Math.hypot(ox, oy, oz); if (d >= R2) return 0;
-  const nx = ox / (d || 1e-4), ny = oy / (d || 1e-4), nz = oz / (d || 1e-4);
-  pos.x = c.x + nx * R2; pos.y = c.y + ny * R2 * 0.8; pos.z = c.z + nz * R2;
-  const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-  if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; return -vn; }
-  return 0;
+/**
+ * a den boulder (an ellipsoid 0.92 rs wide and 0.8 as high, half buried): a sphere of radius 0.92 rs with its top at the boulder's top (centre 0.184 rs lower); pushes the hull (hull.js; `pos` = its centre)
+ * out and cancels the inward velocity; returns the impact speed
+ */
+function rockHit(c, rs, pos, vel, hull) {
+  const r = rs * 0.92, far = r + hull.max;
+  if (Math.abs(c.x - pos.x) > far || Math.abs(c.z - pos.z) > far) return 0;
+  return bump(hull, pos, vel, c.x, c.y - 0.184 * rs, c.z, r);
 }
 
 // ───────────────────────────── the group ─────────────────────────────
@@ -945,7 +928,7 @@ class PelagicGroup {
     }
   }
   threats(push) { for (const a of this.slots) if (a.active && a.threat) a.threat(push); }
-  collide(pos, vel, radius) { let best = 0; for (const a of this.singles) if (a.active && a.collide) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const a of this.singles) if (a.active && a.collide) best = Math.max(best, a.collide(pos, vel, hull)); return best; }
   sightings(emit) { for (const a of this.slots) if (a.active) a.sights(emit); for (const e of this.extras) e.sights(emit); }   // extras: individually driven animals (features/pursuit.js)
   hideAll() { for (const a of this.slots) if (a.active) a.despawn(); this.ink.clear(); }
   /**

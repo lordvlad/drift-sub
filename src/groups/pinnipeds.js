@@ -16,6 +16,7 @@ import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import { drift } from '../drift.js';
+import { bump } from '../hull.js';
 import { BergFrame } from '../ice-frame.js';
 const DRIFT = 0.25;   // share of the local water flow (drift.js) that carries a swimming seal / sea lion / walrus (Member.drift: a dugong sets its own, a haul-out member 0)
 
@@ -216,20 +217,12 @@ export class Member {
     this.place();
   }
   /** sphere-chain collision with the sub (see Animal.hit in groups/pelagic.js) */
-  hit(pos, vel, radius) {
+  hit(pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
-    if (Math.abs(pos.x - this.pos.x) > L || Math.abs(pos.z - this.pos.z) > L || Math.abs(pos.y - this.pos.y) > L) return 0;
+    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
-    for (const [z, r0] of this.sp.chain) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * this.v) * nx + (vel.y - fy * this.v) * ny + (vel.z - fz * this.v) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (const [z, r0] of this.sp.chain) best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L, this.pos.z + fz * z * L, r0 * L, fx * this.v, fy * this.v, fz * this.v));
     return best;
   }
 }
@@ -269,7 +262,7 @@ class Party {
   despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); }
   sights(emit) { for (const m of this.live) if (m.active) emit(this.sp, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 180, minFrac: 0.012 }); }
   threat(push, r) { for (const m of this.live) if (m.active) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); }
-  collide(pos, vel, r) { let best = 0; for (const m of this.live) best = Math.max(best, m.hit(pos, vel, r)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const m of this.live) best = Math.max(best, m.hit(pos, vel, hull)); return best; }
   /** bearing away from the sub */
   away(m, sub) { return Math.atan2(m.pos.x - sub.pos.x, m.pos.z - sub.pos.z); }
   /** a waypoint 25-60 m from the leader on seabed inside the species' depth window; falls back to the last safe place */
@@ -650,7 +643,7 @@ class HaulParty {
   }
   /** a fleeing animal startles the fish around it */
   threat(push, r) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active && (m.st === SLIDE || m.st === SWIM || m.st === RETURN)) push({ x: m.wp.x, y: m.wp.y, z: m.wp.z, r }); } }
-  collide(pos, vel, r) { let best = 0; for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (!m.fr) best = Math.max(best, m.hit(pos, vel, r)); } return best; }
+  collide(pos, vel, hull) { let best = 0; for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (!m.fr) best = Math.max(best, m.hit(pos, vel, hull)); } return best; }
 }
 
 // ───────────────────────────── the group ─────────────────────────────
@@ -730,7 +723,7 @@ class PinnipedGroup {
   /** Test / debug helper: the haul-out spots of an island record (src/shore.js, kind 'rock' | 'beach') */
   spotsOf(isl, kind = 'rock') { return shoreSpots(this.field, isl, kind); }
   threats(push) { for (const p of this.parties) if (p.active) p.threat(push, p.id === 'sealion' ? 8 : p.id === 'seal' ? 6 : 3); for (const p of this.haul) if (p.active) p.threat(push, p.id === 'sealion' ? 8 : p.id === 'seal' ? 6 : 3); }
-  collide(pos, vel, radius) { let best = 0; for (const p of this.parties) if (p.active) best = Math.max(best, p.collide(pos, vel, radius)); for (const p of this.haul) if (p.active) best = Math.max(best, p.collide(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const p of this.parties) if (p.active) best = Math.max(best, p.collide(pos, vel, hull)); for (const p of this.haul) if (p.active) best = Math.max(best, p.collide(pos, vel, hull)); return best; }
   sightings(emit) { for (const p of this.parties) if (p.active) p.sights(emit); for (const p of this.haul) if (p.active) p.sights(emit); }
   hideAll() { for (const p of this.parties) if (p.active) p.despawn(); for (const p of this.haul) if (p.active) { p.despawn(); this.hosting.delete(p.hostId); } }
   /** Test / debug helper: put a party of species `id` (n animals) `dist` metres from the sub, `yawOff` radians off its heading, on seabed inside the species' depth window. Returns the party. */

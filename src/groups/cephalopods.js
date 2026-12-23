@@ -9,6 +9,7 @@ import { registerModel } from '../models/registry.js';
 import { cephalopodSkin, setSkin, newSkinState } from '../cephalopod-skin.js';
 import { seabedTone } from '../seabed-ink.js';
 import { drift } from '../drift.js';
+import { bump } from '../hull.js';
 
 /**
  * Two more cephalopods (the "cephalopods" fauna group, next to the common octopus in groups/pelagic.js and the cuttlefish):
@@ -61,20 +62,12 @@ class Cephalopod {
   }
   despawn() { this.active = false; this.mesh.visible = false; this.fs = 0; this.co.ok = false; }
   /** sphere-chain collision with the sub (see Animal.hit in groups/pelagic.js); chain = [[z, r, y?] ...] in model units; a bump startles */
-  hit(chain, pos, vel, radius) {
+  hit(chain, pos, vel, hull) {
     if (!this.active || !this.mesh.visible) return 0;
-    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
-    if (Math.abs(pos.x - this.pos.x) > L + radius || Math.abs(pos.z - this.pos.z) > L + radius || Math.abs(pos.y - this.pos.y) > L + radius) return 0;
+    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
-    for (const [z, r0, y0 = 0] of chain) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L + y0 * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (const [z, r0, y0 = 0] of chain) best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L + y0 * L, this.pos.z + fz * z * L, r0 * L));
     if (best > 0) this.fs = Math.max(this.fs, 0.8);
     return best;
   }
@@ -135,7 +128,7 @@ class Nautilus extends Cephalopod {
     if (this.distTo(sub) > 200) this.despawn();
   }
   paint() { setSkin(this.u, this.sk); }
-  collide(pos, vel, r) { return this.hit([[-0.1, 0.3, 0.02], [0.14, 0.13, -0.03]], pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[-0.1, 0.3, 0.02], [0.14, 0.13, -0.03]], pos, vel, hull); }
   sights(emit) { emit(this.sp, 'big', this.len * 0.9, this.pos.x, this.pos.y, this.pos.z, { maxDist: 46, minFrac: 0.01 }); }
 }
 
@@ -222,7 +215,7 @@ class BlueRing extends Cephalopod {
     }
     this.stateT = R(4, 10);
   }
-  collide(pos, vel, r) { return this.hit([[0, 0.1]], pos, vel, r); }
+  collide(pos, vel, hull) { return this.hit([[0, 0.1]], pos, vel, hull); }
   /** camouflaged and tiny: only seen close up; `flash` tells the photo scorer the rings are lit */
   sights(emit) {
     if (this.state === 'buried') return;
@@ -270,7 +263,7 @@ class CephalopodGroup {
       if (site) { a.spawn(site, sub, ctx); this.plan.follow(site, a); }
     }
   }
-  collide(pos, vel, radius) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, hull)); return best; }
   sightings(emit) { for (const a of this.slots) if (a.active && a.mesh.visible) { if (emit.occluded(a.pos.x, a.pos.y, a.pos.z)) continue; a.sights(emit); } }
   hideAll() { for (const a of this.slots) if (a.active) a.despawn(); }
   /**

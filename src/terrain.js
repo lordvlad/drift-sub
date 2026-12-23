@@ -4,6 +4,7 @@ import { buildPlumes } from './plumes.js';
 import { decorLandmarks } from './landmarks.js';
 import { FLORA_SIZE, coralKind, weedKind } from './templates.js';
 import { registerSetting } from './settings.js';
+import { bump } from './hull.js';
 import { wrapIdx, WORLD_P } from './world-size.js';
 import { climateAt } from './climate.js';
 import { coralK, coldK, coralKeep, coldTint } from './climate-decor.js';
@@ -360,25 +361,18 @@ export class Terrain {
     for (let i = 0; i < Math.min(budget, need.length); i++) { const n = need[i]; if (n[3]) this._refine(n[3]); else this._build(n[0], n[1]); }
     return need.length - Math.min(budget, need.length);
   }
-  /** Pushes the sphere out of rock/coral colliders. Returns the strongest impact speed (0 = none); this.impactK = its hardness (1 rock, 0.6 coral). */
-  collide(pos, vel, radius) {
+  /** Pushes a hull (hull.js Hull or Ball; `pos` = its centre) out of the rock/coral colliders. Returns the strongest impact speed (0 = none); this.impactK = its hardness (1 rock, 0.6 coral). */
+  collide(pos, vel, hull) {
     const cx = Math.floor(pos.x / CS), cz = Math.floor(pos.z / CS);
     let best = 0; this.impactK = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const ch = this.chunks.get(this.key(cx + dx, cz + dz)); if (!ch) continue;
       const c = ch.colliders;
       for (let i = 0; i < c.length; i += 5) {
-        const ox = pos.x - c[i], oy = pos.y - c[i + 1], oz = pos.z - c[i + 2];
-        const minD = c[i + 3] + radius, d2 = ox * ox + oy * oy + oz * oz;
-        if (d2 < minD * minD) {
-          const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-          pos.x = c[i] + nx * minD; pos.y = c[i + 1] + ny * minD; pos.z = c[i + 2] + nz * minD;
-          const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-          if (vn < 0) {
-            vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15;
-            if (-vn > best) { best = -vn; this.impactK = c[i + 4]; }
-          }
-        }
+        const ox = c[i] - pos.x, oy = c[i + 1] - pos.y, oz = c[i + 2] - pos.z, far = c[i + 3] + hull.max;
+        if (ox * ox + oy * oy + oz * oz >= far * far) continue;
+        const v = bump(hull, pos, vel, c[i], c[i + 1], c[i + 2], c[i + 3]);
+        if (v > best) { best = v; this.impactK = c[i + 4]; }
       }
     }
     return best;
@@ -396,15 +390,17 @@ export class Terrain {
     }
     return k;
   }
-  /** number of seaweed plants the sub's sphere is currently pushing through */
-  weedContact(pos, radius) {
-    const cx = Math.floor(pos.x / CS), cz = Math.floor(pos.z / CS); let n = 0;
+  /** number of seaweed plants the hull (hull.js; `pos` = its centre) is currently pushing through */
+  weedContact(pos, hull) {
+    const cx = Math.floor(pos.x / CS), cz = Math.floor(pos.z / CS), far = hull.max + 0.35; let n = 0;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       const ch = this.chunks.get(this.key(cx + dx, cz + dz)); if (!ch) continue;
-      const w = ch.weeds, r = radius + 0.35;
+      const w = ch.weeds;
       for (let i = 0; i < w.length; i += 4) {
-        const ox = pos.x - w[i], oz = pos.z - w[i + 2];
-        if (ox * ox + oz * oz < r * r && pos.y > w[i + 1] - 0.4 && pos.y < w[i + 1] + w[i + 3]) n++;
+        const ox = w[i] - pos.x, oz = w[i + 2] - pos.z, d2 = ox * ox + oz * oz;
+        if (d2 >= far * far || pos.y <= w[i + 1] - 0.4 || pos.y >= w[i + 1] + w[i + 3]) continue;
+        const r = hull.reach(ox, 0, oz) + 0.35;
+        if (d2 < r * r) n++;
       }
     }
     return n;

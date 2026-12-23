@@ -37,11 +37,11 @@ export class Sub {
     this.phi = 1; this.airborne = false; this.floating = false; this.water = 0; this.air = -99;
     this.phiProp = 1; this.sBow = 1; this.sStern = 1; this.sPort = 1; this.sStar = 1;   // submersion of the bow, stern, port and starboard samples and of the propeller
     this.trim = 0; this.trimOn = false; this.riseHold = 0;   // surface trim: B eases to SURF.trimB while the rise lever is held near the waterline
-    this.grounded = false; this.beachT = 0; this._n = [0, 1, 0];
+    this.grounded = false; this.beachT = 0; this._n = [0, 1, 0]; this._gn = [0, 1, 0];
     this.B = 1; this.trimK = 0; this._kAir = 0; this._phiPrev = 1;
     this._in = true; this._airT = 0; this._apex = 0; this._airPrev = -99; this.leaps = 0; this.apexBest = 0;
     this.damage = 0; this.depthCap = 60; this.maxDepth = 60; this.stats = { thrust: 1, turn: 1, fragility: 1, lateral: false };
-    this.radius = model.radius ?? 0.9; this.latThrottle = 0; this.hurtFlash = 0; this.scrape = 0; this.hitCool = 0; this.hitCount = 0; this.hitSev = 0;
+    this.radius = model.radius ?? 0.9; this.hull = model.hull; this.latThrottle = 0; this.hurtFlash = 0; this.scrape = 0; this.hitCool = 0; this.hitCount = 0; this.hitSev = 0;
     /** small handling multipliers earned through the logbook (see features/logbook.js): turn, thrust, bump (hull damage taken), repair (self-repair rate). Each within ±15%. */
     this.tweaks = { turn: 1, thrust: 1, bump: 1, repair: 1 };
     /** pinned: a mini game holds the sub in place (it still turns and pitches; drift is braked to a stop, the motors push nothing) */
@@ -59,7 +59,7 @@ export class Sub {
   get damage() { return this._d; }
   set damage(v) { this._d = v > this._d && !DBG.damage ? this._d : v; }
   /** Swap in another submarine model (position, heading and velocity are kept). */
-  setModel(model) { this.model = model; this.radius = model.radius ?? 0.9; }
+  setModel(model) { this.model = model; this.radius = model.radius ?? 0.9; this.hull = model.hull; }
   /** Apply the effective stats of the active sub (see fleet.js); the depth limit jumps to the new value, then eases with damage as usual. */
   setStats(st) {
     if (this.stats.id !== st.id && this.stats.id) { this.motor.heat = 0; this.motor.overheated = false; }   // each sub has its own motor
@@ -237,16 +237,16 @@ export class Sub {
     if (this.pinned) { ax = -v.x * 4; ay = -v.y * 4 + gnet; az = -v.z * 4; }   // held in place: brake whatever drift is left (a pinned hull still floats)
 
     // ground cushion + contact (stats.cushion: how far above the seabed the soft push starts; a mini drone gets a short one so it fits narrow gaps)
-    const CU = this.stats.cushion ?? 2.5;
-    const R = this.radius, clear = this.pos.y - gh - R;
+    // clearances are measured from the hull capsule (hull.js, `radius` stays the sphere of the buoyancy samples) to the plane of the ground under its centre, along the ground normal
+    const H = this.hull.place(this.pos, this.pitch, this.yaw, this.roll), c = H.c, CU = this.stats.cushion ?? 2.5;
+    const gn = field.normalAt(c.x, c.z, this._gn), clear = (c.y - field.heightAt(c.x, c.z)) * gn[1] - H.support(gn[0], gn[1], gn[2]);
     if (clear < CU) {
-      const n = field.normalAt(this.pos.x, this.pos.z, [0, 0, 0]);
       const push = (CU - clear) * 2.2;
-      ax += n[0] * push; ay += n[1] * push; az += n[2] * push;
+      ax += gn[0] * push; ay += gn[1] * push; az += gn[2] * push;
       // the cushion usually softens a landing, but ploughing into the seabed still thumps the hull
-      const vin = v.x * n[0] + v.y * n[1] + v.z * n[2];   // through the water; a current's own push is never an impact: only the part of the approach that the sub brings itself counts
-      const imp = flowing ? Math.min(-(vin + wf.x * n[0] + wf.z * n[2]), Math.max(0, -vin)) : -vin;
-      if (clear < R && imp > 0.8) this.hit(imp, this.groundHardness(n, field));
+      const vin = v.x * gn[0] + v.y * gn[1] + v.z * gn[2];   // through the water; a current's own push is never an impact: only the part of the approach that the sub brings itself counts
+      const imp = flowing ? Math.min(-(vin + wf.x * gn[0] + wf.z * gn[2]), Math.max(0, -vin)) : -vin;
+      if (clear < 0.1 && imp > 0.8) this.hit(imp, this.groundHardness(gn, field));
     }
     v.x += ax * dt; v.y += ay * dt; v.z += az * dt;
     if (st.vyCap && this.air > -2 && v.y > st.vyCap) v.y = st.vyCap;   // the mini drone never climbs fast enough near the surface to leave the water
@@ -254,12 +254,13 @@ export class Sub {
     if (flowing) { this.pos.x += wf.x * dt; this.pos.z += wf.z * dt; }   // ground motion = through the water + the water's own motion
     if (st.vyCap) { const top = sea.waterline(this.pos.x, this.pos.z) + 0.05 + (st.keel || 0) * 0.2; if (this.pos.y > top) { this.pos.y = top; if (v.y > 0) v.y = 0; } }   // the drone rides the waves: it can never get airborne
 
-    // hard contact
-    const gh2 = field.heightAt(this.pos.x, this.pos.z);
+    // hard contact: the hull may press 5 cm into the ground plane (the seabed mesh is a 1.6 m grid over the true height field), never deeper
+    c.copy(this.pos).add(H.off);
+    const gh2 = field.heightAt(c.x, c.z), n2 = field.normalAt(c.x, c.z, this._gn), low = (H.support(n2[0], n2[1], n2[2]) - 0.05) / Math.max(n2[1], 0.2);   // centre height over the ground at contact
     this.grounded = false;
-    if (this.pos.y < gh2 + R - 0.1) {
-      const n = field.normalAt(this.pos.x, this.pos.z, [0, 0, 0]);
-      this.pos.y = gh2 + R - 0.1; this.grounded = true;
+    if (c.y < gh2 + low) {
+      const n = n2;
+      this.pos.y += gh2 + low - c.y; c.y = gh2 + low; this.grounded = true;
       const vnw = v.x * n[0] + v.y * n[1] + v.z * n[2], vn = flowing ? vnw + wf.x * n[0] + wf.z * n[2] : vnw;   // vn: against the ground, vnw: through the water
       if (vn < 0) {
         const imp = flowing ? Math.min(-vn, Math.max(0, -vnw)) : -vn;   // the current never counts against the player: a hull that only drifts into the ground just stops
@@ -278,19 +279,21 @@ export class Sub {
         if (hm > 0.005) { v.x += (n[0] / hm) * 1.2 * dt; v.z += (n[2] / hm) * 1.2 * dt; }
       }
     } else this.beachT = Math.max(0, this.beachT - dt * 2);
-    // colliders (rocks, coral, whales) work on the ground velocity; what they take away comes off the through-water velocity
+    // colliders (rocks, coral, whales) work on the ground velocity; what they take away comes off the through-water velocity. They push the hull centre; the sub moves with it
     if (flowing) { v.x += wf.x; v.z += wf.z; }
+    c.copy(this.pos).add(H.off);
     const bx = v.x, by = v.y, bz = v.z;
-    let bump = terrain.collide(this.pos, v, R);
+    let bump = terrain.collide(c, v, H);
     if (bump > 0 && flowing) bump = this._rel(bump, bx, by, bz, 0);
     if (bump > 0) this.hit(bump, terrain.impactK);
     const wx = v.x, wy = v.y, wz = v.z;
-    let whump = fauna ? fauna.collide(this.pos, v, R) : 0;   // whales are big and do not step aside
+    let whump = fauna ? fauna.collide(c, v, H) : 0;   // whales are big and do not step aside
     if (whump > 0 && flowing) whump = this._rel(whump, wx, wy, wz, 1.5);
     if (whump > 0) this.hit(whump, 0.7);
     if (flowing) { v.x -= wf.x; v.z -= wf.z; }
+    this.pos.copy(c).sub(H.off);
     // seaweed scrapes the hull while ploughing through it
-    const wc = this.speed > 0.3 ? terrain.weedContact(this.pos, R) : 0;
+    const wc = this.speed > 0.3 ? terrain.weedContact(c, H) : 0;
     this.scrape += ((wc ? 1 : 0) - this.scrape) * (1 - Math.exp(-dt * 4));
     if (wc) this.damage = Math.min(1, this.damage + dt * 0.0028 * (0.4 + this.speed) * Math.min(wc, 4) * this.stats.fragility);
     this.hitCool = Math.max(0, this.hitCool - dt); this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.6);

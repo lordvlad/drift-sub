@@ -123,7 +123,7 @@ class ManateeParty {
   info() { const s = this.state; return INFOS[(s === 'surface' ? 1 : 0) | (this.family ? 2 : 0) | (s === 'graze' ? 4 : 0)]; }
   sights(emit) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active) emit(SP, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 150, minFrac: 0.012, info: this.info() }); } }
   threat(push, r) { for (let i = 0; i < this.n; i++) { const m = this.members[i]; if (m.active) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); } }
-  collide(pos, vel, r) { let best = 0; for (let i = 0; i < this.n; i++) best = Math.max(best, this.members[i].hit(pos, vel, r)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (let i = 0; i < this.n; i++) best = Math.max(best, this.members[i].hit(pos, vel, hull)); return best; }
   /** centre height at which the nostrils just break the water with the snout raised (pitch 0.25): the nostrils sit 0.022 L under the axis, 0.486 L ahead */
   topAt(m, wl) { return wl + 0.02 - 0.0987 * m.len; }
   /** can the manatee swim here? */
@@ -272,7 +272,7 @@ class ManateeGroup {
     }
   }
   threats(push) { if (this.party.active) this.party.threat(push, 3); }
-  collide(pos, vel, radius) { return this.party.active ? this.party.collide(pos, vel, radius) : 0; }
+  collide(pos, vel, hull) { return this.party.active ? this.party.collide(pos, vel, hull) : 0; }
   sightings(emit) { if (this.party.active) this.party.sights(emit); }
   hideAll() { if (this.party.active) this.party.despawn(); }
   /** Test / debug helper (window.__game.manatee.spawnNear): put a manatee `dist` metres from the sub, `yawOff` radians off its heading, on water it can swim in (a mangrove flat 1.3-6.5 m deep,

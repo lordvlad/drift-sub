@@ -15,6 +15,7 @@ import { Flee, FishBody, PLAN, BAND_TOP, BAND_BOT } from './pursuit-fish.js';
 import { tone as playTone } from './mg-tone.js';
 import { addRecord, qualifies, best, fmtScore } from './pursuit-records.jsx';
 import { captureView } from './capture-view.js';
+import { Ball } from '../hull.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
@@ -81,7 +82,7 @@ export class Follower {
 // ───────────────────────────── the feature ─────────────────────────────
 let G, sp, body, follower, extra;
 const S = { phase: 'idle', cool: 0, tau: 0, fish: null, subDist: 0, far: 0, farSince: 0, idle: 0, idleSince: 0, fade: 0, shown: 0, tm: 0, pn: 0, pg: 0, pt: 0, lt: 0, calm: false, pend: null, h: { a: 0, spin: 1, ax: 0, ay: 0, az: 0, dx: 0, dz: 1, v: 0 } };
-const _p = new THREE.Vector3(), _v = new THREE.Vector3();
+const _p = new THREE.Vector3(), _v = new THREE.Vector3(), BALL = new Ball();
 const nbsp = '\u00a0';
 const fmtDist = (m) => m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm';
 const started = () => document.getElementById('intro')?.classList.contains('gone');
@@ -97,9 +98,9 @@ const PUSHED = [0, 0, 0];
 function env() {
   const e = S.env ||= {
     height: (x, z) => G.field.heightAt(x, z),
-    blocked: (x, y, z, r) => { _p.set(x, y, z); _v.set(0, 0, 0); G.terrain.collide(_p, _v, r); return Math.abs(_p.x - x) + Math.abs(_p.y - y) + Math.abs(_p.z - z) > 1e-3; },
+    blocked: (x, y, z, r) => { _p.set(x, y, z); _v.set(0, 0, 0); G.terrain.collide(_p, _v, BALL.set(r)); return Math.abs(_p.x - x) + Math.abs(_p.y - y) + Math.abs(_p.z - z) > 1e-3; },
     push: (x, y, z, r) => {   // slide out of a rock / coral collider: the corrected position, or null
-      _p.set(x, y, z); _v.set(0, 0, 0); G.terrain.collide(_p, _v, r);
+      _p.set(x, y, z); _v.set(0, 0, 0); G.terrain.collide(_p, _v, BALL.set(r));
       if (Math.abs(_p.x - x) + Math.abs(_p.y - y) + Math.abs(_p.z - z) < 1e-3) return null;
       PUSHED[0] = _p.x; PUSHED[1] = _p.y; PUSHED[2] = _p.z; return PUSHED;
     },

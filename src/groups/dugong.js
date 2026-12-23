@@ -104,7 +104,7 @@ class DugongParty {
   despawn() { this.active = false; for (const m of this.members) if (m.active) m.deactivate(); }
   sights(emit) { for (const m of this.live) if (m.active) emit(SP, 'big', m.len * 1.12, m.pos.x, m.pos.y, m.pos.z, { maxDist: 150, minFrac: 0.012 }); }
   threat(push, r) { for (const m of this.live) if (m.active) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r }); }
-  collide(pos, vel, r) { let best = 0; for (const m of this.live) best = Math.max(best, m.hit(pos, vel, r)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const m of this.live) best = Math.max(best, m.hit(pos, vel, hull)); return best; }
   /** centre height at which the back just stays under the surface (the head tilted up a little, nostrils a few decimetres below it), and the matching Member ceiling margin */
   top(m) { return -(0.05 + 0.105 * m.len); }
   ceilFor(m) { return 0.05 - 0.015 * m.len; }
@@ -208,7 +208,7 @@ class DugongGroup {
     if (site) { p.spawn(site, { x: site.x, z: site.z, r: 22 }, false, sub, ctx); plan.follow(site, p, p.members[0].pos); }
   }
   threats(push) { if (this.party.active) this.party.threat(push, 3); }
-  collide(pos, vel, radius) { return this.party.active ? this.party.collide(pos, vel, radius) : 0; }
+  collide(pos, vel, hull) { return this.party.active ? this.party.collide(pos, vel, hull) : 0; }
   sightings(emit) { if (this.party.active) this.party.sights(emit); }
   hideAll() { if (this.party.active) this.party.despawn(); }
   /** Test / debug helper: put a dugong (n = 1 alone, 2 with calf) `dist` metres from the sub, `yawOff` radians off its heading, on seabed inside its depth window; grazes where it is

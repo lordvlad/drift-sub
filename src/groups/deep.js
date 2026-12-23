@@ -12,6 +12,7 @@ import { hashStr } from '../rng.js';
 import { wrap } from '../world-size.js';
 import { FAST } from '../spawnplan.js';
 import { drift } from '../drift.js';
+import { bump } from '../hull.js';
 
 /**
  * The dark sea (squid submarine places): deep-water animals, trench-edge dwellers and the fauna of hydrothermal vents.
@@ -455,20 +456,12 @@ class Critter {
     if (this.v === undefined) this.v = 0;
   }
   /** body chain collision (sperm whale) */
-  hit(pos, vel, radius) {
-    const c = this.pos, len = this.len, speed = this.v ?? this.speed;
-    if (Math.abs(pos.x - c.x) > len || Math.abs(pos.z - c.z) > len || Math.abs(pos.y - c.y) > len) return 0;
+  hit(pos, vel, hull) {
+    const c = this.pos, len = this.len, speed = this.v ?? this.speed, far = len + hull.max;
+    if (Math.abs(pos.x - c.x) > far || Math.abs(pos.z - c.z) > far || Math.abs(pos.y - c.y) > far) return 0;
     const cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
     let best = 0;
-    for (let i = 0; i < WHALE_SPINE.length; i += 2) {
-      const z = WHALE_SPINE[i] * len, r = WHALE_SPINE[i + 1] * len + radius;
-      const sx = c.x + fx * z, sy = c.y + fy * z, sz = c.z + fz * z, ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * speed) * nx + (vel.y - fy * speed) * ny + (vel.z - fz * speed) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (let i = 0; i < WHALE_SPINE.length; i += 2) { const z = WHALE_SPINE[i] * len; best = Math.max(best, bump(hull, pos, vel, c.x + fx * z, c.y + fy * z, c.z + fz * z, WHALE_SPINE[i + 1] * len, fx * speed, fy * speed, fz * speed)); }
     return best;
   }
 }
@@ -788,7 +781,7 @@ class DeepGroup {
   }
   threats(push) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') push({ x: c.pos.x, y: c.pos.y, z: c.pos.z, r: 18 }); }
   voices(add) { for (const c of this.critters) if (c.active && c.id === 'spermwhale') add(c, c.id, c.pos); }   // whale song (src/whalesong.js)
-  collide(pos, vel, radius) { let best = 0; for (const c of this.critters) if (c.active && c.id === 'spermwhale') best = Math.max(best, c.hit(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const c of this.critters) if (c.active && c.id === 'spermwhale') best = Math.max(best, c.hit(pos, vel, hull)); return best; }
   hideAll() { for (const g of this.all()) { if (g.deactivate) g.deactivate(); else g.hide(); g.scanT = 15; } this.sites.claims.clear(); }
   sightings(emit) {
     for (const c of this.critters) {

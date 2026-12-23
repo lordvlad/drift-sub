@@ -18,6 +18,7 @@ import { hash2 } from '../noise.js';
 import { CELL } from '../biomes.js';
 import { AIR } from '../fogpatch.js';
 import { bergF, bergTop, bergSpots } from '../biomes-ice.js';
+import { bump } from '../hull.js';
 import { makeJob, iceMaterial, iceU, bitGeometry } from '../models/iceberg.js';
 
 let ON = true;
@@ -164,37 +165,38 @@ export default {
       /** run the scan and the builds of every berg within R m to the end now (test hook) */
       flush(R = 500) { const cam = game.camera.position; lastScan = -9; scan(cam); for (const b of live) { b.d = Math.hypot(b.f.x - cam.x, b.f.z - cam.z) - b.f.r; if (b.d > R) continue; for (let n = 0; n < 4000 && (!b.far || (!b.near && b.d < NEAR_R)); n++) stepJobs(true, R); } },
     };
-    // the sub bumps into the ice like into rock: the signed field of every berg (and the loose pieces) pushes the hull sphere out
+    // the sub bumps into the ice like into rock: the signed field of every berg (and the loose pieces) pushes the hull (hull.js) out
     game.fauna.addGroup({
       id: 'icebergs', update() {},
-      collide(pos, vel, radius) {
-        let best = 0;
+      collide(pos, vel, hull) {
+        let best = 0; const hm = hull.max;
         for (let i = 0; i < live.length; i++) {
-          const b = live[i], f = b.f, R = f.r + radius + 14;
-          if (Math.abs(pos.x - b.x) > R || Math.abs(pos.z - b.z) > R || pos.y > f.h * 1.9 + 8 + radius || pos.y < -f.D - radius - 6) continue;
+          const b = live[i], f = b.f, R = f.r + hm + 14;
+          if (Math.abs(pos.x - b.x) > R || Math.abs(pos.z - b.z) > R || pos.y > f.h * 1.9 + 8 + hm || pos.y < -f.D - hm - 6) continue;
           _mi.copy(b.m).invert();
           for (let it = 0; it < 2; it++) {
-            _l.copy(pos).applyMatrix4(_mi);
-            const lx = _l.x, ly = _l.y, lz = _l.z, F = bergF(f, lx, ly, lz), e = 0.6;
-            if (F > radius + 3) break;
-            const gx = bergF(f, lx + e, ly, lz) - bergF(f, lx - e, ly, lz), gy = bergF(f, lx, ly + e, lz) - bergF(f, lx, ly - e, lz), gz = bergF(f, lx, ly, lz + e) - bergF(f, lx, ly, lz - e);
-            const gl = Math.hypot(gx, gy, gz) / (2 * e) || 1, dist = F / gl;
-            if (dist >= radius) break;
-            _n.set(gx, gy, gz).transformDirection(b.m);
-            const push = radius - dist + 0.02;
-            pos.x += _n.x * push; pos.y += _n.y * push; pos.z += _n.z * push;
-            const vn = vel.x * _n.x + vel.y * _n.y + vel.z * _n.z;
-            if (vn < 0) { vel.x -= _n.x * vn * 1.15; vel.y -= _n.y * vn * 1.15; vel.z -= _n.z * vn * 1.15; if (-vn > best) best = -vn; }
+            let touched = false;
+            for (let k = 0; k < hull.ns; k++) {   // the hull as spheres (hull.js): each one is tested against the signed field
+              const radius = hull.sr[k];
+              _l.set(pos.x + hull.sph[k * 3], pos.y + hull.sph[k * 3 + 1], pos.z + hull.sph[k * 3 + 2]).applyMatrix4(_mi);
+              const lx = _l.x, ly = _l.y, lz = _l.z, F = bergF(f, lx, ly, lz), e = 0.6;
+              if (F > radius + 3) continue;
+              const gx = bergF(f, lx + e, ly, lz) - bergF(f, lx - e, ly, lz), gy = bergF(f, lx, ly + e, lz) - bergF(f, lx, ly - e, lz), gz = bergF(f, lx, ly, lz + e) - bergF(f, lx, ly, lz - e);
+              const gl = Math.hypot(gx, gy, gz) / (2 * e) || 1, dist = F / gl;
+              if (dist >= radius) continue;
+              _n.set(gx, gy, gz).transformDirection(b.m);
+              const push = radius - dist + 0.02;
+              pos.x += _n.x * push; pos.y += _n.y * push; pos.z += _n.z * push; touched = true;
+              const vn = vel.x * _n.x + vel.y * _n.y + vel.z * _n.z;
+              if (vn < 0) { vel.x -= _n.x * vn * 1.15; vel.y -= _n.y * vn * 1.15; vel.z -= _n.z * vn * 1.15; if (-vn > best) best = -vn; }
+            }
+            if (!touched) break;
           }
         }
         for (let i = 0; i < nBits; i++) {   // bergy bits and growlers: spheres on the waterline
-          const k = i * 4, r = bx[k + 3] + radius, dx = pos.x - bx[k], dy = pos.y - bx[k + 1], dz = pos.z - bx[k + 2];
-          if (Math.abs(dx) > r || Math.abs(dz) > r || Math.abs(dy) > r) continue;
-          const d2 = dx * dx + dy * dy + dz * dz; if (d2 >= r * r) continue;
-          const d = Math.sqrt(d2) || 1e-3, nx = dx / d, ny = dy / d, nz = dz / d;
-          pos.x = bx[k] + nx * r; pos.y = bx[k + 1] + ny * r; pos.z = bx[k + 2] + nz * r;
-          const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-          if (vn < 0) { vel.x -= nx * vn * 1.1; vel.y -= ny * vn * 1.1; vel.z -= nz * vn * 1.1; if (-vn > best) best = -vn; }
+          const k = i * 4, r = bx[k + 3] + hm;
+          if (Math.abs(pos.x - bx[k]) > r || Math.abs(pos.z - bx[k + 2]) > r || Math.abs(pos.y - bx[k + 1]) > r) continue;
+          best = Math.max(best, bump(hull, pos, vel, bx[k], bx[k + 1], bx[k + 2], bx[k + 3], 0, 0, 0, 1.1));
         }
         return best;
       },

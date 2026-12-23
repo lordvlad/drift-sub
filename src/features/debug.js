@@ -130,22 +130,37 @@ export default {
       }
     });
 
-    // ---- hitboxes: the colliders of the chunks around the player (rock / coral spheres, wrecks ...) and the sub's own sphere ----
+    // ---- hitboxes: the colliders of the chunks around the player (rock / coral spheres, wrecks ...) and the sub's own hull: its capsule(s), turning with pitch, yaw and roll (hull.js) ----
     const CAP = 600;
-    let hb = null, hbT = 0;
-    const m4 = new THREE.Matrix4(), col = new THREE.Color();
-    registerSetting({ id: 'misc.hitboxes', group: 'Misc', label: 'Show collision spheres (terrain colliders red / orange, the sub green)', type: 'bool', value: false, apply: (v) => {
+    let hb = null, hbT = 0, hg = null, hullOf = null;
+    const m4 = new THREE.Matrix4(), col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), ax = new THREE.Vector3(), qa = new THREE.Quaternion();
+    const hullMat = new THREE.MeshBasicMaterial({ color: 0x44ff66, wireframe: true, transparent: true, opacity: 0.55, depthTest: false });
+    /** one wireframe capsule (cylinder + two hemispheres) per hull part, in the model's frame: the group follows the pose of the hull */
+    function buildHull(h) {
+      for (const m of hg.children) m.geometry.dispose();
+      hg.clear();
+      for (const [x0, y0, z0, x1, y1, z1, r] of h.caps) {
+        const len = Math.hypot(x1 - x0, y1 - y0, z1 - z0), g = new THREE.CapsuleGeometry(r, len, 4, 14);   // along y; turned onto the segment
+        if (len > 1e-6) g.applyQuaternion(qa.setFromUnitVectors(up, ax.set(x1 - x0, y1 - y0, z1 - z0).normalize()));
+        const m = new THREE.Mesh(g, hullMat); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); m.frustumCulled = false; m.renderOrder = 999; hg.add(m);
+      }
+      hullOf = h;
+    }
+    registerSetting({ id: 'misc.hitboxes', group: 'Misc', label: 'Show collision shapes (terrain colliders red / orange, the sub\'s hull capsule(s) green)', type: 'bool', value: false, apply: (v) => {
       if (v && !hb) {
-        hb = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.55, depthTest: false }), CAP + 1);
+        hb = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, opacity: 0.55, depthTest: false }), CAP);
         hb.frustumCulled = false; hb.renderOrder = 999; hb.count = 0; hb.setColorAt(0, col.set(1, 1, 1)); scene.add(hb); hbT = 0;
-      } else if (!v && hb) { scene.remove(hb); hb.geometry.dispose(); hb.material.dispose(); hb = null; }
+        hg = new THREE.Group(); hg.matrixAutoUpdate = true; hullOf = null; scene.add(hg);
+      } else if (!v && hb) { scene.remove(hb); hb.geometry.dispose(); hb.material.dispose(); hb = null; for (const m of hg.children) m.geometry.dispose(); scene.remove(hg); hg = null; }
     } });
     bus.on('frame', ({ dt }) => {
       if (!hb) return;
+      const a = game.active;
+      if (a.hull !== hullOf) buildHull(a.hull);
+      hg.position.copy(a.pos); hg.quaternion.copy(a.hull.q);   // (the pose the last physics step used)
       hbT -= dt; if (hbT > 0) return; hbT = 0.2;
-      const a = game.active, cx = Math.floor(a.pos.x / 64), cz = Math.floor(a.pos.z / 64);
+      const cx = Math.floor(a.pos.x / 64), cz = Math.floor(a.pos.z / 64);
       let n = 0;
-      m4.makeScale(a.radius, a.radius, a.radius).setPosition(a.pos); hb.setMatrixAt(n, m4); hb.setColorAt(n++, col.set(0x44ff66));
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         const ch = terrain.chunks.get(terrain.key(cx + dx, cz + dz)); if (!ch) continue;
         const c = ch.colliders;

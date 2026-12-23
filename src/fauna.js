@@ -1023,27 +1023,27 @@ export class Fauna {
     if (w.active && w.sp) this._addVoice(w, w.sp.id, w.pos);
     for (const g of this.groups) if (g.voices) g.voices(this._addVoice);
   }
-  /** Sphere-vs-whale (and calf) collision: body approximated by a chain of spheres along its axis. Returns the strongest impact speed (relative to the whale), 0 if none. */
-  collide(pos, vel, radius) {
+  /** Hull-vs-animal collision (hull.js; `pos` = the hull centre): whale (and calf) bodies are chains of spheres along their axis, the groups bring their own. Returns the strongest impact speed (relative to the animal), 0 if none. */
+  collide(pos, vel, hull) {
     let gbest = 0;
-    for (const g of this.groups) if (g.collide) gbest = Math.max(gbest, g.collide(pos, vel, radius));
+    for (const g of this.groups) if (g.collide) gbest = Math.max(gbest, g.collide(pos, vel, hull));
     const w = this.whale; if (!w.active) return gbest;
     const girth = w.sp && w.sp.id === 'blue' ? 0.62 : 1;   // blue whales are much slimmer than humpbacks
-    let best = this._bodyHit(w.pos, w.len, w.yaw, w.pitch, w.v ?? w.speed, pos, vel, radius, girth);
-    if (w.hasCalf && w.calfMesh.visible) best = Math.max(best, this._bodyHit(w.calfPos, w.len * 0.4, w.yaw, w.pitch, w.v ?? w.speed, pos, vel, radius, girth));
+    let best = this._bodyHit(w.pos, w.len, w.yaw, w.pitch, w.v ?? w.speed, pos, vel, hull, girth);
+    if (w.hasCalf && w.calfMesh.visible) best = Math.max(best, this._bodyHit(w.calfPos, w.len * 0.4, w.yaw, w.pitch, w.v ?? w.speed, pos, vel, hull, girth));
     return Math.max(best, gbest);
   }
-  _bodyHit(c, len, yaw, pitch, speed, pos, vel, radius, girth = 1) {
-    if (Math.abs(pos.x - c.x) > len || Math.abs(pos.z - c.z) > len || Math.abs(pos.y - c.y) > len) return 0;
+  _bodyHit(c, len, yaw, pitch, speed, pos, vel, hull, girth = 1) {
+    const reach = len + hull.max;
+    if (Math.abs(pos.x - c.x) > reach || Math.abs(pos.z - c.z) > reach || Math.abs(pos.y - c.y) > reach) return 0;
     const cp = Math.cos(pitch), fx = Math.sin(yaw) * cp, fy = Math.sin(pitch), fz = Math.cos(yaw) * cp;
     let best = 0;
     for (let i = 0; i < SPINE.length; i += 2) {
-      const z = SPINE[i] * len, r = SPINE[i + 1] * len * girth + radius;
-      const sx = c.x + fx * z, sy = c.y + fy * z, sz = c.z + fz * z;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
+      const z = SPINE[i] * len, sx = c.x + fx * z, sy = c.y + fy * z, sz = c.z + fz * z;
+      const pen = hull.hit(sx - pos.x, sy - pos.y, sz - pos.z, SPINE[i + 1] * len * girth);
+      if (pen <= 0) continue;
+      const nx = hull.nx, ny = hull.ny, nz = hull.nz;
+      pos.x += nx * pen; pos.y += ny * pen; pos.z += nz * pen;
       const vn = (vel.x - fx * speed) * nx + (vel.y - fy * speed) * ny + (vel.z - fz * speed) * nz;
       if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
     }

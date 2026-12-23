@@ -15,6 +15,7 @@ import { hash2 } from '../noise.js';
 import { drift } from '../drift.js';
 import { wrap } from '../world-size.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
+import { bump } from '../hull.js';
 
 /**
  * Penguins of the cold south (fauna.addGroup): emperor, Adelie and gentoo penguin.
@@ -744,14 +745,12 @@ class PenguinGroup {
   // ── fauna group interface ──
   sightings(emit) { const sub = this.game.active; for (const p of this.pools) if (p.nAlive) p.sights(emit, sub); const c = this.chicks; for (let i = 0; i < c.hi; i++) if (c.ALIVE[i]) { const q = this.pools[c.POOL[i]]; _eo.flag = null; _eo.info = INFOS[1 | 4 | (q.parties[c.PARTY[i]].host && q.parties[c.PARTY[i]].host.kind === BERG ? 2 : 0)]; _eo.maxDist = 160; emit(q.sp, 'big', c.SZ[i] * 1.1, c.P[i * 3], c.P[i * 3 + 1], c.P[i * 3 + 2], _eo); _eo.maxDist = 220; } }
   threats(push) { for (const pool of this.pools) for (let i = 0; i < pool.hi; i++) if (pool.ALIVE[i] && (pool.ST[i] === FLEE || pool.ST[i] === SLIDE || pool.ST[i] === DROP)) push({ x: pool.P[i * 3], y: pool.P[i * 3 + 1], z: pool.P[i * 3 + 2], r: 3 }); }
-  collide(pos, vel, radius) {
+  collide(pos, vel, hull) {
     let best = 0;
     for (const pool of this.pools) for (let i = 0; i < pool.hi; i++) {
       if (!pool.ALIVE[i]) continue; const st = pool.ST[i]; if (iceState(st) || st === HOP) continue;
-      const j = i * 3, L = pool.SZ[i]; if (Math.abs(pos.x - pool.P[j]) > L + radius || Math.abs(pos.z - pool.P[j + 2]) > L + radius || Math.abs(pos.y - pool.P[j + 1]) > L + radius) continue;
-      const r = 0.2 * L + radius, ox = pos.x - pool.P[j], oy = pos.y - pool.P[j + 1], oz = pos.z - pool.P[j + 2], d2 = ox * ox + oy * oy + oz * oz; if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d; pos.x = pool.P[j] + nx * r; pos.y = pool.P[j + 1] + ny * r; pos.z = pool.P[j + 2] + nz * r;
-      const vn = vel.x * nx + vel.y * ny + vel.z * nz; if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
+      const j = i * 3, L = pool.SZ[i], far = L + hull.max; if (Math.abs(pos.x - pool.P[j]) > far || Math.abs(pos.z - pool.P[j + 2]) > far || Math.abs(pos.y - pool.P[j + 1]) > far) continue;
+      best = Math.max(best, bump(hull, pos, vel, pool.P[j], pool.P[j + 1], pool.P[j + 2], 0.2 * L));
     }
     return best;
   }

@@ -8,6 +8,8 @@
  * - support(nx, ny, nz): how far the hull extends along the unit vector n from its centre (exact): it clears a plane with normal n while its centre is farther than that.
  * - reach(dx, dy, dz): distance from the hull centre to its surface along d (any length; the exact ray exit).
  * - max: the largest distance from the centre to any point of the hull (quick rejects).
+ * - ns, sph, sr: the hull as ns spheres (offset of sphere k from the centre = sph[3k..3k+2] in the world, radius sr[k], spaced one radius apart along each capsule, caps included), for obstacles that are
+ *   only known as a distance field (icebergs): the spheres' union is within 0.13 r of the capsule, inside it.
  * After place(), `c` is the world centre: obstacles push `c` and the sub moves by the same amount (`off` = c - the model's position).
  * Everything is plain numbers on preallocated fields: nothing here allocates per call.
  */
@@ -35,6 +37,12 @@ export class Hull {
       max = Math.max(max, Math.hypot(this.mo[k], this.mo[k + 1], this.mo[k + 2]) + Math.hypot(this.ma[k], this.ma[k + 1], this.ma[k + 2]) + r);
     }
     this.max = max;
+    const mb = [], sr = [];   // the sphere decomposition
+    for (let i = 0; i < n; i++) {
+      const k = i * 3, len = 2 * Math.hypot(this.ma[k], this.ma[k + 1], this.ma[k + 2]), m = len < 1e-9 ? 1 : Math.ceil(len / this.r[i]) + 1;
+      for (let j = 0; j < m; j++) { const t = m === 1 ? 0 : (2 * j) / (m - 1) - 1; mb.push(this.mo[k] + this.ma[k] * t, this.mo[k + 1] + this.ma[k + 1] * t, this.mo[k + 2] + this.ma[k + 2] * t); sr.push(this.r[i]); }
+    }
+    this.ns = sr.length; this.mb = Float64Array.from(mb); this.sph = new Float64Array(mb.length); this.sr = Float64Array.from(sr);
     this.nx = 0; this.ny = 1; this.nz = 0;   // push direction of the last hit()
     this.place(_v.set(0, 0, 0), 0, 0, 0);
   }
@@ -51,6 +59,8 @@ export class Hull {
       }
       this.wl[i] = wa[k] * wa[k] + wa[k + 1] * wa[k + 1] + wa[k + 2] * wa[k + 2];
     }
+    const mb = this.mb, sph = this.sph;
+    for (let k = 0; k < mb.length; k += 3) for (let j = 0; j < 3; j++) sph[k + j] = mb[k] * u[j] + mb[k + 1] * u[3 + j] + mb[k + 2] * u[6 + j];
     this.off.copy(this.o).applyQuaternion(this.q); this.c.copy(pos).add(this.off);
     return this;
   }
@@ -114,8 +124,8 @@ export class Hull {
 
 /** A sphere of radius r with the Hull interface (fish bodies probing the rock colliders); set() re-sizes it and returns it. Its centre is the position it is tested at. */
 export class Ball {
-  constructor(r = 0) { this.max = r; this.nx = 0; this.ny = 1; this.nz = 0; }
-  set(r) { this.max = r; return this; }
+  constructor(r = 0) { this.max = r; this.nx = 0; this.ny = 1; this.nz = 0; this.ns = 1; this.sph = new Float64Array(3); this.sr = new Float64Array(1); this.sr[0] = r; }
+  set(r) { this.max = r; this.sr[0] = r; return this; }
   hit(dx, dy, dz, r) {
     const R = this.max + r, d2 = dx * dx + dy * dy + dz * dz;
     if (d2 >= R * R) return 0;
@@ -125,6 +135,21 @@ export class Ball {
   }
   reach() { return this.max; }
   support() { return this.max; }
+}
+
+/**
+ * Pushes a hull (`pos` = its centre) out of the sphere at (sx, sy, sz) with radius r, and cancels the part of `vel` that points into it (relative to a sphere moving at (ax, ay, az), bounced by `e`).
+ * Returns the impact speed (the inward relative speed, 0 if the hull was clear or already moving away).
+ */
+export function bump(hull, pos, vel, sx, sy, sz, r, ax = 0, ay = 0, az = 0, e = 1.15) {
+  const pen = hull.hit(sx - pos.x, sy - pos.y, sz - pos.z, r);
+  if (pen <= 0) return 0;
+  const nx = hull.nx, ny = hull.ny, nz = hull.nz;
+  pos.x += nx * pen; pos.y += ny * pen; pos.z += nz * pen;
+  const vn = (vel.x - ax) * nx + (vel.y - ay) * ny + (vel.z - az) * nz;
+  if (vn >= 0) return 0;
+  vel.x -= nx * vn * e; vel.y -= ny * vn * e; vel.z -= nz * vn * e;
+  return -vn;
 }
 
 /**

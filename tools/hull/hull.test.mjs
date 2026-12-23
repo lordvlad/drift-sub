@@ -1,7 +1,7 @@
 // The collision capsule (src/hull.js): hit / support / reach against brute-force sampling, rotations, edge cases.   bun test tools/hull
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { Ball, Hull } from '../../src/hull.js';
+import { Ball, Hull, bump } from '../../src/hull.js';
 
 let seed = 7;
 const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
@@ -164,4 +164,41 @@ describe('Ball', () => {
     expect(b.hit(0, 0, 1, 0.5)).toBe(0); expect(b.reach(1, 2, 3)).toBe(0.5); expect(b.support(0, 1, 0)).toBe(0.5); expect(b.max).toBe(0.5);
     expect(b.hit(0, 0, 0, 0.1)).toBeCloseTo(0.6, 9); expect(b.ny).toBe(1);
   });
+});
+
+describe('bump', () => {
+  test('pushes the hull centre out of a sphere and takes the inward speed off its velocity (relative to a moving sphere)', () => {
+    const h = new Hull([0, 0, 0], [[0, 0, -1, 0, 0, 1, 0.5]]).place(new THREE.Vector3(), 0, 0, 0), pos = new THREE.Vector3(0, 0, 0), vel = new THREE.Vector3(0, 3, 0);
+    expect(bump(h, pos, vel, 0, 0.8, 0, 0.5)).toBeCloseTo(3, 9);   // an obstacle above, the hull moves up into it at 3 m/s
+    expect(pos.y).toBeCloseTo(-0.2, 9); expect(vel.y).toBeCloseTo(3 - 3 * 1.15, 9);
+    vel.set(0, 3, 0); pos.set(0, 0, 0);
+    expect(bump(h, pos, vel, 0, 0.8, 0, 0.5, 0, 3, 0)).toBe(0);   // the obstacle moves up with it: no impact, still pushed out
+    expect(pos.y).toBeCloseTo(-0.2, 9); expect(vel.y).toBe(3);
+    pos.set(0, 0, 0); expect(bump(h, pos, vel, 0, 9, 0, 0.5)).toBe(0); expect(pos.y).toBe(0);
+  });
+  test('works for a Ball and a translated hull centre', () => {
+    const b = new Ball(0.5), pos = new THREE.Vector3(10, 5, 0), vel = new THREE.Vector3(1, 0, 0);
+    expect(bump(b, pos, vel, 11, 5, 0, 0.5)).toBe(0);   // 1 m apart, radii sum 1.0: just touching
+    pos.set(10.5, 5, 0); vel.set(1, 0, 0); expect(bump(b, pos, vel, 11, 5, 0, 0.5)).toBeCloseTo(1, 9); expect(pos.x).toBeCloseTo(10, 9);
+  });
+});
+
+describe('sphere decomposition (icebergs)', () => {
+  test('the spheres lie inside the capsules, cover their axes within 0.13 r, and turn with the hull', () => {
+    const h = new Hull([0, 0.07, -0.15], MANTA);
+    expect(h.ns).toBeGreaterThan(5);
+    for (let k = 0; k < 20; k++) {
+      const [pi, ya, ro] = pose(); h.place(new THREE.Vector3(), pi, ya, ro);
+      for (let j = 0; j < h.ns; j++) {
+        const x = h.sph[j * 3], y = h.sph[j * 3 + 1], z = h.sph[j * 3 + 2];
+        expect(h.hit(x, y, z, 1e-6)).toBeGreaterThan(h.sr[j] - 1e-6);   // a sphere centre is on a capsule axis: depth = its radius
+      }
+      for (let c = 0; c < h.n; c++) for (let s = 0; s <= 20; s++) {   // every axis point is inside one of the spheres, up to the dip between two
+        const t = s / 20, [ax, ay, az, bx, by, bz, r] = h.caps[c], p = toModel(h, 0, 0, 0).set(ax + (bx - ax) * t - h.o.x, ay + (by - ay) * t - h.o.y, az + (bz - az) * t - h.o.z).applyQuaternion(h.q);
+        let near = 1e9; for (let j = 0; j < h.ns; j++) near = Math.min(near, Math.hypot(p.x - h.sph[j * 3], p.y - h.sph[j * 3 + 1], p.z - h.sph[j * 3 + 2]) - h.sr[j]);
+        expect(near).toBeLessThan(0);
+      }
+    }
+  });
+  test('a sphere has one, a Ball too', () => { expect(new Hull([0, 0, 0], [[0, 0, 0, 0, 0, 0, 0.4]]).ns).toBe(1); expect(new Ball(0.3).ns).toBe(1); });
 });

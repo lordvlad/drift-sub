@@ -285,12 +285,13 @@ class Sunfish {
     u.uPh.value = this.ph; u.uFin.value = sp.fin * fin; u.uClav.value = sp.clav * (0.3 + 0.7 * vn); u.uPec.value = sp.pec * (0.3 + 0.5 * vn);
     this.place(Math.sin(this.ph) * clamp(this.v / sp.cruise[1], 0, 1) * (1 - 0.7 * Math.min(1, Math.abs(this.roll))));
   }
-  /** Sphere-vs-ellipsoid collision with the sub (the body is a tall flat disc): pushes the sub out along the ellipsoid's normal, returns the impact speed. */
-  hit(pos, vel, radius) {
+  /** Hull-vs-ellipsoid collision (the body is a tall flat disc; hull.js, `pos` = the hull centre): the ellipsoid grows by the hull's reach toward the fish and pushes the hull out along its normal, returns the impact speed. */
+  hit(pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.len;
-    if (Math.abs(pos.x - this.pos.x) > L || Math.abs(pos.z - this.pos.z) > L || Math.abs(pos.y - this.pos.y) > L) return 0;
-    const [bx, by, bz] = this.sp.body, ax = bx * L + radius, ay = by * L + radius, az = bz * L + radius;
+    const L = this.len, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
+    const hr = hull.reach(this.pos.x - pos.x, this.pos.y - pos.y, this.pos.z - pos.z);   // the hull's extent toward the fish
+    const [bx, by, bz] = this.sp.body, ax = bx * L + hr, ay = by * L + hr, az = bz * L + hr;
     _q.copy(this.mesh.quaternion).invert(); _v.copy(pos).sub(this.pos).applyQuaternion(_q);   // sub in the animal's frame
     const k = Math.hypot(_v.x / ax, _v.y / ay, _v.z / az); if (k >= 1) return 0;
     _w.set(_v.x / (ax * ax), _v.y / (ay * ay), _v.z / (az * az)).normalize();                     // outward normal (local)
@@ -358,7 +359,7 @@ class SunfishGroup {
     const site = this.plan.claim(this.def, sub, this.rate(ctx), ctx.field, ctx);
     if (site) { p.spawn(site, sub, ctx.field); this.plan.follow(site, p); }
   }
-  collide(pos, vel, radius) { return this.fish.active ? this.fish.hit(pos, vel, radius) : 0; }
+  collide(pos, vel, hull) { return this.fish.active ? this.fish.hit(pos, vel, hull) : 0; }
   /** The animal as the photo scorer sees it: its height incl. fins is the length that fills the frame. */
   sightings(emit) { const m = this.fish; if (m.active) emit(m.sp, 'big', m.len * 0.95, m.pos.x, m.pos.y, m.pos.z, { maxDist: 170, minFrac: 0.012 }); }
   hideAll() { if (this.fish.active) this.fish.despawn(); }

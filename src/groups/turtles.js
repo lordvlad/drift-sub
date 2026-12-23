@@ -15,6 +15,7 @@ import { FAST } from '../spawnplan.js';
 import { climateMul } from '../climate.js';
 import { drift } from '../drift.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
+import { bump } from '../hull.js';
 import './birds.js';   // the page of this species comes after the seabirds' (page numbers of the older species never move)
 
 /**
@@ -274,20 +275,12 @@ class Turtle {
   update(dt, sub, ctx, f) { if (this.mode === 'nest') this.updateNest(dt, sub, ctx, f); else this.updateSwim(dt, sub, ctx, f); }
 
   /** sphere-chain body: pushes (pos) out and cancels the inward velocity; returns the impact speed */
-  collide(pos, vel, radius) {
+  collide(pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, speed = this.mode === 'nest' ? 0.3 : this.v ?? this.cruise;
-    if (Math.abs(pos.x - this.pos.x) > L || Math.abs(pos.z - this.pos.z) > L || Math.abs(pos.y - this.pos.y) > L) return 0;
+    const L = this.len, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, speed = this.mode === 'nest' ? 0.3 : this.v ?? this.cruise, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
-    for (const [z, r0] of CHAIN) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * speed) * nx + (vel.y - fy * speed) * ny + (vel.z - fz * speed) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (const [z, r0] of CHAIN) best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L, this.pos.z + fz * z * L, r0 * L, fx * speed, fy * speed, fz * speed));
     return best;
   }
   sights(emit) {
@@ -382,7 +375,7 @@ class TurtleGroup {
     return false;
   }
   threats() {}
-  collide(pos, vel, radius) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const a of this.slots) if (a.active) best = Math.max(best, a.collide(pos, vel, hull)); return best; }
   sightings(emit) { for (const a of this.slots) if (a.active && a.mesh.visible) a.sights(emit); }
   hideAll() { for (const a of this.slots) if (a.active) a.despawn(); }
   /**

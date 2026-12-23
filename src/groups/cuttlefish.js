@@ -9,6 +9,7 @@ import { registerModel } from '../models/registry.js';
 import { seabedTone, Ink } from '../seabed-ink.js';
 import { rngFor } from '../rng.js';
 import { FAST } from '../spawnplan.js';
+import { bump } from '../hull.js';
 
 /**
  * Common cuttlefish (Sepia officinalis), a fauna group (fauna.addGroup) with two parties of one or two animals; every animal has its own mesh and its own skin material.
@@ -265,20 +266,12 @@ class Cuttle {
     u.uZph.value = this.zph; u.uArm.value = this.arm; u.uSpread.value = this.spread; u.uBr.value = this.br;
   }
   /** sphere-chain collision with the sub (see Animal.hit in groups/pelagic.js); a bump startles it */
-  hit(pos, vel, radius) {
+  hit(pos, vel, hull) {
     if (!this.active) return 0;
-    const L = this.size, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
-    if (Math.abs(pos.x - this.pos.x) > L + radius || Math.abs(pos.z - this.pos.z) > L + radius || Math.abs(pos.y - this.pos.y) > L + radius) return 0;
+    const L = this.size, cp = Math.cos(this.pitch), fx = Math.sin(this.yaw) * cp, fy = Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp, far = L + hull.max;
+    if (Math.abs(pos.x - this.pos.x) > far || Math.abs(pos.z - this.pos.z) > far || Math.abs(pos.y - this.pos.y) > far) return 0;
     let best = 0;
-    for (const [z, r0] of CHAIN) {
-      const r = r0 * L + radius, sx = this.pos.x + fx * z * L, sy = this.pos.y + fy * z * L, sz = this.pos.z + fz * z * L;
-      const ox = pos.x - sx, oy = pos.y - sy, oz = pos.z - sz, d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = sx + nx * r; pos.y = sy + ny * r; pos.z = sz + nz * r;
-      const vn = (vel.x - fx * this.v) * nx + (vel.y - fy * this.v) * ny + (vel.z - fz * this.v) * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); }
-    }
+    for (const [z, r0] of CHAIN) best = Math.max(best, bump(hull, pos, vel, this.pos.x + fx * z * L, this.pos.y + fy * z * L, this.pos.z + fz * z * L, r0 * L, fx * this.v, fy * this.v, fz * this.v));
     if (best > 0) this.fs = Math.max(this.fs, 0.8);
     return best;
   }
@@ -365,7 +358,7 @@ class CuttlefishGroup {
     this.ink.update(dt);
   }
   threats(push) { for (const p of this.parties) if (p.active) for (const m of p.live) push({ x: m.pos.x, y: m.pos.y, z: m.pos.z, r: 2 }); }
-  collide(pos, vel, radius) { let best = 0; for (const p of this.parties) if (p.active) for (const m of p.live) best = Math.max(best, m.hit(pos, vel, radius)); return best; }
+  collide(pos, vel, hull) { let best = 0; for (const p of this.parties) if (p.active) for (const m of p.live) best = Math.max(best, m.hit(pos, vel, hull)); return best; }
   /** the skin blends into the seabed while it holds still, so it is only recognised from closer by; a sighting reports the whole animal (arm tips to mantle end) */
   sightings(emit) {
     for (const p of this.parties) if (p.active) for (const m of p.live) if (m.active) emit(SP, 'big', m.size * 1.05, m.pos.x, m.pos.y, m.pos.z, { maxDist: 44 - 14 * m.cam, minFrac: 0.012 });

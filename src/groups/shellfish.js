@@ -7,6 +7,7 @@ import { SHELLFISH_SHEETS } from '../data/shellfish-sheets.js';
 import { SPECS, baseGeometry, staticGeometry } from '../models/shellfish.js';
 import { registerModel } from '../models/registry.js';
 import { DEFER } from '../spawnplan.js';
+import { bump } from '../hull.js';
 
 /**
  * Bivalves of the seabed (the "shellfish" fauna group): Pacific oyster, giant clam, hard clam, black-lip pearl oyster. Static animals that open and close.
@@ -375,16 +376,12 @@ class ShellfishGroup {
   /** the terrain under (x, z) is built (a shell on unbuilt ground would float in the void once it is) */
   loaded(x, z) { const t = this.game.terrain; return t.chunks.has(t.key(Math.floor(x / 64), Math.floor(z / 64))); }
   /** sphere collision of the giant clam (the only shell big enough to bump into); a bump shuts it a little */
-  collide(pos, vel, radius) {
+  collide(pos, vel, hull) {
     let best = 0;
     for (const p of this.patches) {
-      if (!p.active || p.id !== 'giantclam' || Math.abs(pos.x - p.cx) > 2.5 || Math.abs(pos.z - p.cz) > 2.5) continue;
-      const r = 0.38 * p.size[0] + radius, ox = pos.x - p.px[0], oy = pos.y - p.py[0], oz = pos.z - p.pz[0], d2 = ox * ox + oy * oy + oz * oz;
-      if (d2 >= r * r) continue;
-      const d = Math.sqrt(d2) || 1e-4, nx = ox / d, ny = oy / d, nz = oz / d;
-      pos.x = p.px[0] + nx * r; pos.y = p.py[0] + ny * r; pos.z = p.pz[0] + nz * r;
-      const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-      if (vn < 0) { vel.x -= nx * vn * 1.15; vel.y -= ny * vn * 1.15; vel.z -= nz * vn * 1.15; best = Math.max(best, -vn); p.fs[0] = Math.max(p.fs[0], 0.7); p.busy = true; }
+      if (!p.active || p.id !== 'giantclam' || Math.abs(pos.x - p.cx) > 2.5 + hull.max || Math.abs(pos.z - p.cz) > 2.5 + hull.max) continue;
+      const v = bump(hull, pos, vel, p.px[0], p.py[0], p.pz[0], 0.38 * p.size[0]);
+      if (v > 0) { best = Math.max(best, v); p.fs[0] = Math.max(p.fs[0], 0.7); p.busy = true; }
     }
     return best;
   }
