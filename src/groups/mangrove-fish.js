@@ -326,14 +326,14 @@ class Shoal {
       if (q2 < dartR * dartR) { const q = Math.sqrt(q2) || 0.01, push = (1 - q / dartR) * dartK; vx += (qx / q) * push; vy += (qy / q) * push * 0.6; vz += (qz / q) * push; lim += push; }
       const shooter = i === this.si && this.ph > 0 && this.ph < 3;
       if (shooter) { vx *= 0.15; vz *= 0.15; vy = (wlc - 0.04 - this.P[j + 1]) * 3; lim = 1; }   // the spitting fish hangs at the surface, nose up
-      const vm = Math.hypot(vx, vy, vz); if (vm > lim) { const s = lim / vm; vx *= s; vy *= s; vz *= s; }
+      const vm = Math.sqrt(vx * vx + vy * vy + vz * vz); if (vm > lim) { const s = lim / vm; vx *= s; vy *= s; vz *= s; }
       this.V[j] += (vx - this.V[j]) * kd; this.V[j + 1] += (vy - this.V[j + 1]) * kd; this.V[j + 2] += (vz - this.V[j + 2]) * kd;
       this.P[j] += this.V[j] * dt; this.P[j + 1] += this.V[j + 1] * dt; this.P[j + 2] += this.V[j + 2] * dt;
       const gx = this.P[j] - this.GX[i], gz = this.P[j + 2] - this.GZ[i];
       if ((i + frame + this.stag) % 5 === 0 || gx * gx + gz * gz > 1.2) { this.GH[i] = field.heightAt(this.P[j] + this.V[j] * 0.3, this.P[j + 2] + this.V[j + 2] * 0.3); this.GX[i] = this.P[j]; this.GZ[i] = this.P[j + 2]; }
       if (this.P[j + 1] > (shooter ? wlc - 0.02 : top)) { this.P[j + 1] = shooter ? wlc - 0.02 : top; if (this.V[j + 1] > 0) this.V[j + 1] = 0; }
       const fl = this.GH[i] + cfg.clr; if (this.P[j + 1] < fl) { this.P[j + 1] = fl; if (this.V[j + 1] < 0) this.V[j + 1] = 0; }
-      const sm2 = Math.hypot(this.V[j], this.V[j + 1], this.V[j + 2]);
+      const sm2 = Math.sqrt(this.V[j] * this.V[j] + this.V[j + 1] * this.V[j + 1] + this.V[j + 2] * this.V[j + 2]);
       if (shooter) {   // the nose points up at the insect
         const hx = this.spA0, hz = this.spA1, hl = Math.hypot(hx, hz) || 1;
         this.D[j] += (hx / hl * 0.74 - this.D[j]) * kdir; this.D[j + 1] += (0.67 - this.D[j + 1]) * kdir; this.D[j + 2] += (hz / hl * 0.74 - this.D[j + 2]) * kdir;
@@ -342,8 +342,8 @@ class Shoal {
       } else {
         this.D[j] += (sa - this.D[j]) * kdir * 0.5; this.D[j + 1] += (0 - this.D[j + 1]) * kdir * 0.5; this.D[j + 2] += (ca - this.D[j + 2]) * kdir * 0.5;
       }
-      let dx = this.D[j], dy = this.D[j + 1], dz = this.D[j + 2]; const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
-      let rx = dz, rz = -dx; const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
+      let dx = this.D[j], dy = this.D[j + 1], dz = this.D[j + 2]; const dl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; dx /= dl; dy /= dl; dz /= dl;
+      let rx = dz, rz = -dx; const rl = Math.sqrt(rx * rx + rz * rz) || 1; rx /= rl; rz /= rl;
       const ux = dy * rz, uy = dz * rx - dx * rz, uz = -dy * rx, s = this.SZ[i], m = i * 16;
       arr[m] = rx * s; arr[m + 1] = 0; arr[m + 2] = rz * s; arr[m + 3] = 0;
       arr[m + 4] = ux * s; arr[m + 5] = uy * s; arr[m + 6] = uz * s; arr[m + 7] = 0;

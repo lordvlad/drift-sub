@@ -1,6 +1,8 @@
-// Mesh check (bun run meshcheck [gap] [id,id...]; exit 1 if any part floats): split each model into connected parts (vertices welded at 1e-5), body = largest part; report every other part whose
+// Mesh check (bun run meshcheck [gap] [id,id...]; exit 1 if any part floats, exit 2 if a model or an import threw: a half-edited file is not "detached parts"): split each model into connected parts (vertices welded at 1e-5), body = largest part; report every other part whose
 // nearest point lies more than GAP away from the body surface (point-to-triangle distance), i.e. a floating fin / detached piece.
 globalThis.window = globalThis; globalThis.document = { createElement: () => ({ getContext: () => null, style: {} }) }; globalThis.localStorage = { getItem: () => null, setItem() {} };
+process.on('uncaughtException', (e) => { console.error('meshcheck crashed:', e && e.stack || e); process.exit(2); });
+process.on('unhandledRejection', (e) => { console.error('meshcheck crashed:', e && e.stack || e); process.exit(2); });
 const R = new URL('../src/', import.meta.url).href;
 const reg = await import(R + 'models/registry.js');
 await import(R + 'models/registry-core.js');

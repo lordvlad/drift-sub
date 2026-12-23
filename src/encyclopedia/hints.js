@@ -132,6 +132,13 @@ function terrainTexts(e, p) {
       who ? t('Come up to the waterline and look around. Found by: {who}.', { who }) : t('Come up to the waterline and look around.'),
     ];
   }
+  if (e.group === 'Polar') {   // ice floats: no seabed, no depth band to look in
+    return [
+      t('Floats at the surface of the polar sea, where the water is freezing cold.'),
+      sentence(rarity === 'Super rare' ? t('Super rare.') : rarity === 'Rare' ? t('Rare.') : t('Not rare.'), hazard && hazard !== 'none' ? t('Watch out for: {hazard}.', { hazard: find('Hazard') }) : ''),
+      who ? t('Look at the surface and just below it. Found by: {who}.', { who }) : t('Look at the surface and just below it.'),
+    ];
+  }
   return [
     t('Lies between {a} and {b} m, {where}.', { a, b, where: t(TERRAIN_PLACE[e.group] || 'on the seabed') }),
     sentence(rarity === 'Super rare' ? t('Super rare.') : rarity === 'Rare' ? t('Rare.') : t('Not rare.'), hazard && hazard !== 'none' ? t('Watch out for: {hazard}.', { hazard: find('Hazard') }) : ''),

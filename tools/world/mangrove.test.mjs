@@ -123,3 +123,14 @@ describe('seamap kind', () => {
     expect(KIND[d.k[0]]).toBe('mangrove'); expect(d.k[1]).toBe(0);
   });
 });
+
+describe('debug setting places.mangrove', () => {
+  test('0 removes every mangrove coast and leaves the rest of the world as it was', () => {
+    const f1 = make(), before = find(f1, -6000, 6000);
+    expect(before.length).toBeGreaterThan(0);
+    setSetting('places.mangrove', 0);
+    try { const f2 = make(); expect(find(f2, -6000, 6000).length).toBe(0); }
+    finally { setSetting('places.mangrove', 1); }
+    expect(find(make(), -6000, 6000).map((f) => f.id).sort()).toEqual(before.map((f) => f.id).sort());
+  }, 120000);
+});

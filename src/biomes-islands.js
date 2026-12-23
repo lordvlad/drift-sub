@@ -23,7 +23,7 @@ export const ISLAND_RATES = {
   islet:     [0.7, 0.4, 0.07, 0.06],     // manta: headlands (the roll is low where nearly every cell has a shallow enough spot)
   volisland: [0.18, 0.4, 0.12, 0.3],     // squid: volcanic country
   cay:       [1.6, 1.2, 1.6, 1.6],       // lemon: reefs (the deep worlds have fewer reefs and shallow banks: a higher roll evens the distances out)
-  mangrove:  [3.0, 1.2, 0.12, 0.1],      // after the others: its own rng stream (k = 3), times the tropical weight of the cell (smoothstep 0.5 .. 0.9); lemon and manta have the shallow banks it needs
+  mangrove:  [3.0, 1.2, 0.12, 0.16],      // after the others: its own rng stream (k = 3), times the tropical weight of the cell (smoothstep 0.5 .. 0.9); lemon and manta have the shallow banks it needs
 };
 /** deepest base seabed an islet may rise from, per profile: 25 m for the shallow lemon and manta worlds (spec); the deep barracuda and squid worlds have almost no seabed that shallow, so their islets are pinnacles rising from up to 45 m */
 const ISLET_DEPTH = [25, 25, 45, 45];
@@ -36,6 +36,8 @@ export const ISL_CODE = { islet: 1, volisland: 2, cay: 3, mangrove: 4 };
 
 let ISL_K = 1;
 registerSetting({ id: 'surface.islands', group: 'Surface', label: 'Islands: rarity multiplier (x, 0 = none; the world is then identical to one without islands)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { ISL_K = v; } });
+let MG_RATE = 1;
+registerSetting({ id: 'places.mangrove', group: 'Places', label: 'Mangrove coasts rarity (x, 0 = none; the world is then identical to one without mangroves)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { MG_RATE = v; } });
 
 const TWO_PI = 6.283185307179586;
 /** smooth maximum (quadratic, blend width k): never below max(a, b) */
@@ -180,7 +182,7 @@ export function createIslandPlaces(H) {
       for (let k = 0; k < ISLAND_TYPES.length; k++) {
         const wx = wrapCell(ix), wz = wrapCell(iz), type = ISLAND_TYPES[k];
         let mul = 1;
-        if (k === MG_K) { mul = sstep(0.5, 0.9, tropicalNatural((ix + 0.5) * CELL, (iz + 0.5) * CELL)); if (mul <= 0) continue; }   // the mangrove coast: tropical cells only (no rng drawn elsewhere)
+        if (k === MG_K) { if (MG_RATE <= 0) continue; mul = MG_RATE * sstep(0.5, 0.9, tropicalNatural((ix + 0.5) * CELL, (iz + 0.5) * CELL)); if (mul <= 0) continue; }   // the mangrove coast: tropical cells only (no rng drawn elsewhere)
         const rng = mulberry32(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517));
         if (rng() >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K * mul)) continue;
         const f = MAKE[type](rng, ix, iz, PR);

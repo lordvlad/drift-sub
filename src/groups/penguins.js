@@ -218,6 +218,7 @@ class Pool {
   free() { for (let i = 0; i < this.cap; i++) if (!this.ALIVE[i]) return i; return -1; }
   freeCount() { return this.cap - this.nAlive; }
   freeParty() { for (const p of this.parties) if (!p.active) return p; return null; }
+  freeParties() { let n = 0; for (const p of this.parties) if (!p.active) n++; return n; }
   addMember(p, x, y, z, st, L, R) {
     const i = this.free(); if (i < 0) return -1; const j = i * 3, col = this.mesh.instanceColor;
     this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1); this.PID[i] = p.k; this.ST[i] = st; this.SZ[i] = L;
@@ -583,7 +584,7 @@ class Chicks {
 
 // ───────────────────────────── the group ─────────────────────────────
 /** share of the hosts (by kind) with a colony at rate 1, and what makes the climate weight of a species at a host */
-const HOST = { islet: 0.6, volisland: 0.4, cay: 0.12, berg: 0.55, floe: 0.14 };
+const HOST = { islet: 0.6, volisland: 0.4, cay: 0.12, berg: 0.75, floe: 0.006 };
 const BASE = { emperor: 0.45, adelie: 1, gentoo: 0.7 }, IDS = ['emperor', 'adelie', 'gentoo'], BASE_SUM = 2.15, colW = [0, 0, 0];
 /** candidate rafts per km2 and window at rate 1 (src/spawnplan.js), tuned by simulation (see CONTRIBUTING.md) */
 const DENS = { emperor: 0.9, adelie: 2.6, gentoo: 1.9 };
@@ -692,7 +693,7 @@ class PenguinGroup {
         const fx = fl[q], fz = fl[q + 1], fr = fl[q + 2], th = fl[q + 3], seed = hash2(Math.round(wrap(fx) * 4), Math.round(wrap(fz) * 4), 0x7f1), key = 'f' + seed; if (this.hosting.has(key)) continue;
         const site = plan.entity(this.colDef, seed, 1), id = colonySpecies(seed, site.win, fx, fz); if (!id) continue;
         if (!plan.admit(site, Math.min(0.95, HOST.floe * colK * colShare))) continue;
-        const pool = this.by[id]; if (!pool.freeParty() || !this.present({ seed }, id, ctx)) continue;
+        const pool = this.by[id]; if (pool.freeParties() < 2 || !this.present({ seed }, id, ctx)) continue;   // a floe colony never takes the last party of a pool: the rafts need one
         this.startColony(pool, { kind: FLOE, ref: null, key, seed, x: fx, z: fz, r: fr, th }, ctx, false, 0, site);
       }
     }

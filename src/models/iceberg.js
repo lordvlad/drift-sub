@@ -189,19 +189,20 @@ export function bitGeometry() {
  */
 export function floeGeometry() {
   const N = 12, P = [], C = [], I = [], NR = [];
-  const rim = (i) => 0.82 + 0.18 * Math.abs(Math.sin(i * 2.399 + 0.7));
+  const rim = (i) => 0.84 + 0.1 * Math.sin(i * 2.399 + 0.7) + 0.07 * Math.sin(i * 5.1 + 2.0);
   P.push(0, 0.14, 0); NR.push(0, 1, 0); C.push(0.97, 0.985, 1);
   P.push(0, -0.4, 0); NR.push(0, -1, 0); C.push(0.55, 0.82, 0.92);
   for (let i = 0; i < N; i++) {
     const a = (i / N) * Math.PI * 2, r = rim(i), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    P.push(x, 0.14, z); NR.push(0, 1, 0); C.push(0.93, 0.96, 1);   // top rim (2 + i)
-    P.push(x, 0.14, z); NR.push(x, 0, z); C.push(0.78, 0.9, 0.97);   // side top (2 + N + i)
-    P.push(x * 0.93, -0.4, z * 0.93); NR.push(x, 0, z); C.push(0.5, 0.78, 0.9);   // side bottom (2 + 2N + i)
-    P.push(x * 0.93, -0.4, z * 0.93); NR.push(0, -1, 0); C.push(0.5, 0.8, 0.9);   // bottom rim (2 + 3N + i)
+    P.push(x * 0.94, 0.14, z * 0.94); NR.push(0, 1, 0); C.push(0.93, 0.96, 1);   // top rim (2 + 4i), inset: a rounded edge
+    P.push(x, 0.08, z); NR.push(x, 0.3, z); C.push(0.78, 0.9, 0.97);   // side top (3 + 4i)
+    P.push(x * 0.93, -0.4, z * 0.93); NR.push(x, 0, z); C.push(0.5, 0.78, 0.9);   // side bottom (4 + 4i)
+    P.push(x * 0.93, -0.4, z * 0.93); NR.push(0, -1, 0); C.push(0.5, 0.8, 0.9);   // bottom rim (5 + 4i)
   }
   for (let i = 0; i < N; i++) {
-    const j = (i + 1) % N, tr = (k) => 2 + k, st = (k) => 2 + N + k, sb = (k) => 2 + 2 * N + k, br = (k) => 2 + 3 * N + k;
+    const j = (i + 1) % N, tr = (k) => 2 + 4 * k, st = (k) => 3 + 4 * k, sb = (k) => 4 + 4 * k, br = (k) => 5 + 4 * k;   // the rim vertices are pushed four per step: top, side top, side bottom, bottom
     I.push(0, tr(j), tr(i));
+    I.push(tr(i), tr(j), st(j), tr(i), st(j), st(i));
     I.push(st(i), st(j), sb(j), st(i), sb(j), sb(i));
     I.push(1, br(i), br(j));
   }

@@ -104,6 +104,9 @@ registerStrings('de', {
   'The seabed rises here and breaks the surface of the sea.': 'Hier steigt der Meeresboden an und durchbricht die Meeresoberfläche.',
   'Come up to the waterline and look around. Found by: {who}.': 'Komm an die Wasserlinie hoch und sieh dich um. Gefunden mit: {who}.',
   'Come up to the waterline and look around.': 'Komm an die Wasserlinie hoch und sieh dich um.',
+  'Floats at the surface of the polar sea, where the water is freezing cold.': 'Schwimmt an der Oberfläche des Polarmeers, wo das Wasser eiskalt ist.',
+  'Look at the surface and just below it. Found by: {who}.': 'Such an der Oberfläche und knapp darunter. Gefunden mit: {who}.',
+  'Look at the surface and just below it.': 'Such an der Oberfläche und knapp darunter.',
 
   // hint texts: wrecks
   'Lies between {a} and {b} m, on the seabed.': 'Liegt zwischen {a} und {b}\u00a0m Tiefe auf dem Meeresboden.',

@@ -90,7 +90,7 @@ export function feederNear(x, z, range = 120) {
 }
 /** How alarming the sub is at a given distance: grows steeply with its speed, so a slow approach allows close-ups. 0..1 */
 export function alarm(sub, x, y, z, sens = 1) {
-  const dx = x - sub.pos.x, dy = y - sub.pos.y, dz = z - sub.pos.z, d = Math.hypot(dx, dy, dz);
+  const dx = x - sub.pos.x, dy = y - sub.pos.y, dz = z - sub.pos.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);   // (Math.hypot is ten times slower and this runs for every animal every frame)
   const r = (3 + Math.pow(sub.speed, 1.4) * 3.2) * sens * stealth.noise;
   let f = d < r ? 1 - d / r : 0;
   if (stealth.lamp > 0.01 && d < 15 && d > 0.01) {   // white headlights mildly startle shy animals caught in the beam (within 15 m, ahead of the sub)

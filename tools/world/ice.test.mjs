@@ -123,6 +123,18 @@ describe('floes', () => {
       if (ka) { expect(a[2]).toBeGreaterThanOrEqual(1.6); expect(a[2]).toBeLessThanOrEqual(5.2); expect(a[0] + WORLD_P).toBeCloseTo(b[0], 6); expect(a[4]).toBeLessThan(0.04001); }
     }
   });
+  test('the plate mesh is a closed solid with outward faces (every edge shared by two triangles, no scrambled indices)', async () => {
+    const { floeGeometry } = await import('../../src/models/iceberg.js');
+    const g = floeGeometry(), P = g.attributes.position.array, I = g.index.array, key = (i) => `${P[i * 3].toFixed(5)},${P[i * 3 + 1].toFixed(5)},${P[i * 3 + 2].toFixed(5)}`, edges = new Map();
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t], b = I[t + 1], c = I[t + 2], ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2], vx = P[c * 3] - P[a * 3], vy = P[c * 3 + 1] - P[a * 3 + 1], vz = P[c * 3 + 2] - P[a * 3 + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, N = g.attributes.normal.array;
+      expect(nx * (N[a * 3] + N[b * 3] + N[c * 3]) + ny * (N[a * 3 + 1] + N[b * 3 + 1] + N[c * 3 + 1]) + nz * (N[a * 3 + 2] + N[b * 3 + 2] + N[c * 3 + 2])).toBeGreaterThan(0);   // the face looks the way its vertex normals do
+      expect(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz))).toBeLessThan(1.3);   // no triangle reaches across the plate
+      for (const [p, q] of [[a, b], [b, c], [c, a]]) { const k = [key(p), key(q)].sort().join('|'); edges.set(k, (edges.get(k) || 0) + 1); }
+    }
+    for (const n of edges.values()) expect(n).toBe(2);
+  });
   test('the plate stays in its own cell (a quarter in from the edges)', () => {
     const ix = Math.floor(polar.x / FLOE_CELL), iz = Math.floor(polar.z / FLOE_CELL);
     for (let k = 0; k < 600; k++) if (floeCell(SEED, ix + (k % 30), iz + Math.floor(k / 30), out)) {

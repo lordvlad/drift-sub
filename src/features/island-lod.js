@@ -292,7 +292,7 @@ export default {
   name: 'islandLod',
   init(game) {
     G = game;
-    bus.on('setting', (id) => { if (id === 'surface.islands') clearAll(); });
+    bus.on('setting', (id) => { if (id === 'surface.islands' || id === 'places.mangrove') clearAll(); });
     game.islandLod = {
       recs, mask: U.have.value,   // mask: the loaded-chunk flags the LOD discards under (zero them to see the LOD alone)
       /** { alive, visible, draws (meshes + plumes drawn), tris } */

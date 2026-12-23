@@ -112,12 +112,13 @@ function scan(cam) {
 
 function stepJobs(air, maxD = 1e9) {
   const until = performance.now() + SLICE, range = Math.min(maxD, air ? Math.min(2500, AIR.far) : RANGE_WATER);
-  let busy = null, needF = null, needN = null;
+  let busy = null, needF = null, needN = null, built = 0, fd = -1;
+  for (let i = 0; i < live.length; i++) { const b = live[i]; if (b.far || b.near) { built++; if (b.d > fd) fd = b.d; } }   // at the cap a new mesh is only worth building when it is nearer than the farthest built one (update() frees that one): no endless build / free churn
   for (let i = 0; i < live.length; i++) {
     const b = live[i];
     if (b.d > range) continue;
     if (b.jobF || b.jobN) { busy = b; break; }
-    if (!b.far) { if (!needF || b.d < needF.d) needF = b; } else if (!b.near && b.d < NEAR_R && (!needN || b.d < needN.d)) needN = b;
+    if (!b.far) { if ((built < MAX_ALIVE || (fd > RANGE_WATER && b.d < fd)) && (!needF || b.d < needF.d)) needF = b; } else if (!b.near && b.d < NEAR_R && (!needN || b.d < needN.d)) needN = b;
   }
   const b = busy || needF || needN;
   if (!b) return;

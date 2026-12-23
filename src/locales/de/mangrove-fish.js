@@ -12,7 +12,7 @@ registerContent('de', 'fauna', {
     fun: 'Ein Schützenfisch passt die Kraft seines Strahls an die Größe des Ziels an und formt das Wasser so, dass es kurz vor dem Treffer zu einem dicken Tropfen anschwillt, der härter trifft, als der Strahl zu Beginn könnte.',
   },
   nurseryfish: {
-    name: 'Mangrovenbrut', gender: 'f',
+    name: 'Mangrovenbrut', gender: 'f', sci: 'Lutjanus griseus (Jungfische) und andere Brutfische',
     text: [
       'Schau dich im Wasser zwischen den Wurzeln einer Mangrove genau um, und du siehst Wolken winziger silberner Fische, kaum länger als ein Fingerglied. Es sind die Jungen von Schnappern, Grunzern und vielen anderen Riff- und Meeresfischen, die die ersten Monate ihres Lebens im geschützten Flachwasser der Mangroven verbringen, bevor sie zu den Riffen hinausziehen.',
       'Das Wurzelgewirr ist die beste Kinderstube im Meer. Große Jäger passen nicht zwischen die Wurzeln, das Wasser ist warm, Schlamm und Wurzeln bieten reichlich winzige Tiere zum Fressen, und die Brut schlüpft beim ersten Anzeichen von Gefahr in jede Lücke. Jeder Fisch im Ball behält seine Nachbarn im Auge: Dreht einer ab, folgen alle im Augenblick, und beim Schwenken blitzen ihre Flanken im Licht wie eine Handvoll Münzen.',
@@ -30,7 +30,7 @@ registerContent('de', 'fauna', {
     fun: 'Ein junger Tarpun sieht zunächst gar nicht wie ein Fisch aus: Er schlüpft als glasklare, bandförmige Larve, die im offenen Meer treibt, und wird eine Weile sogar kürzer, bevor er zum Fisch heranwächst und in einen Mangrovenkanal schwimmt.',
   },
   lemonpup: {
-    name: 'Junger Zitronenhai', gender: 'm',
+    name: 'Junger Zitronenhai', gender: 'm', sci: 'Negaprion brevirostris (Jungtier)',
     text: [
       'Der Zitronenhai ist ein gedrungener, gelbbrauner Hai, der seinen Namen von seiner Farbe hat, die zum sandigen Grund seines Flachwassers passt. Erwachsene werden bis zu drei Meter lang, die Jungen sind bei der Geburt nur etwa einen halben Meter lang, und sie bleiben die ersten Jahre im sicheren Flachwasser der Mangrovenküsten, das damit ihre Kinderstube ist. Achte auf die zwei fast gleich großen Rückenflossen, den flachen, stumpfen Kopf und die ruhige Art zu schwimmen.',
       'Ein Rudel Jungtiere zieht langsam um eine Stelle der Fläche, jedes auf seiner eigenen Bahn, und jagt kleine Fische und Krabben in nur ein bis zwei Metern tiefem Wasser. Die Wurzeln und das flache Wasser halten große Haie fern, aber die Jungen sind scheu vor allem Großen, das sich schnell bewegt, und flüchten sofort zu den Wurzeln. Sobald es wieder still ist, kommen sie zurück.',
