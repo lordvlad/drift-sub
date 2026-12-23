@@ -6,7 +6,7 @@
  * - Droplets: when the camera comes out of the water (and when a splash lands close to it) a few dozen drops cling to the lens and fade out over ~1.5 s,
  *   the big ones sliding down a little. Every drop shows the picture upside down and wide, like a real drop does (drawImage of the 3D canvas, clipped to the drop).
  * - Both are 2D canvas drawing: live on an overlay canvas (`#lensFx`, between the 3D view and the HUD, so it shows in the chase and the viewfinder view),
- *   and baked into snapshots the way the lens cracks are (`lensSnap` when the picture is taken, `drawLens` in finishSnapshot, main.js).
+ *   and baked into snapshots the way the lens cracks are (`lensSnap` when the picture is taken, `drawLens` in developSnapshot, main.js).
  * Debug: `__game.lens.trigger(level)`; setting surface.droplets (x, 0 = none).
  */
 import { sea } from '../sea.js';
@@ -117,7 +117,7 @@ export function drawLens(ctx, w, h, s, src) {
   if (s.men.on) drawMeniscus(ctx, w, h, s.men, shared.uTime.value);
 }
 
-/** the lens state for a picture taken by `cam` right now (a snapshot object, kept until finishSnapshot bakes it) */
+/** the lens state for a picture taken by `cam` right now (a snapshot object, kept until developSnapshot bakes it) */
 export function lensSnap(cam) {
   const m = meniscusOf(cam, { on: false, nx: 0, ny: 1, d: 0, a: 0 });
   return { level: wet * KD, slide: dose - wet, men: m };

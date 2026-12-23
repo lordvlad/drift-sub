@@ -476,7 +476,7 @@ function lumaSampler(buf, w, h) {
 }
 /**
  * The shutter: renders the sub's view, starts the GPU readback and records what the picture shows, all in this frame and without waiting for the
- * GPU. finishSnapshot prices, encodes and stores it once the pixels are back.
+ * GPU. developSnapshot prices and encodes it once the pixels are back, storeSnapshot files it.
  */
 function captureSnapshot() {
   const maxSide = input.coarse ? 1440 : 1920, asp = innerWidth / innerHeight;

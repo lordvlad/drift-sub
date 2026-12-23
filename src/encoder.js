@@ -57,6 +57,10 @@ function start() {
     const url = URL.createObjectURL(new Blob([WORKER], { type: 'text/javascript' })), w = new Worker(url);
     URL.revokeObjectURL(url);
     w.onmessage = (e) => { const { id, res, err } = e.data, p = waiting.get(id); waiting.delete(id); if (err) p.reject(new Error(err)); else p.resolve(res); };
+    w.onerror = (e) => {   // the worker could not start or died: the jobs it holds are lost, later ones run on DOM canvases
+      worker = null; const lost = [...waiting.values()]; waiting.clear();
+      for (const p of lost) p.reject(new Error('encoder worker failed: ' + (e && e.message || 'error')));
+    };
     return w;
   } catch { return null; }
 }
