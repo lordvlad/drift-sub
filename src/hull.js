@@ -72,7 +72,7 @@ export class Hull {
       const px = dx - this.wo[k], py = dy - this.wo[k + 1], pz = dz - this.wo[k + 2];   // the obstacle's centre from the capsule's midpoint
       let s = l > 1e-12 ? (px * ax + py * ay + pz * az) / l : 0; s = s < -1 ? -1 : s > 1 ? 1 : s;
       const wx = ax * s - px, wy = ay * s - py, wz = az * s - pz, d2 = wx * wx + wy * wy + wz * wz, R = this.r[i] + r;
-      if (d2 >= R * R) continue;
+      if (!(d2 < R * R)) continue;   // (also a NaN obstacle: it never moves the hull)
       const d = Math.sqrt(d2), pen = R - d;
       if (pen <= best) continue;
       best = pen;
@@ -128,7 +128,7 @@ export class Ball {
   set(r) { this.max = r; this.sr[0] = r; return this; }
   hit(dx, dy, dz, r) {
     const R = this.max + r, d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 >= R * R) return 0;
+    if (!(d2 < R * R)) return 0;
     const d = Math.sqrt(d2);
     if (d > 1e-6) { this.nx = -dx / d; this.ny = -dy / d; this.nz = -dz / d; } else { this.nx = 0; this.ny = 1; this.nz = 0; }
     return R - d;

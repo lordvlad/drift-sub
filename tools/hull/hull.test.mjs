@@ -61,6 +61,11 @@ describe('hit', () => {
     expect(h.nz).toBeCloseTo(-1, 9);
     expect(h.hit(0, 0, 2.0, 0.5)).toBe(0);   // exactly touching is not a hit
   });
+  test('an obstacle at NaN never moves the hull', () => {
+    const h = new Hull([0, 0, 0], [[0, 0, -1, 0, 0, 1, 0.5]]).place(new THREE.Vector3(), 0, 0, 0);
+    expect(h.hit(NaN, 0, 0, 1)).toBe(0); expect(h.hit(0, 0, 0, NaN)).toBe(0); expect(new Ball(1).hit(NaN, 0, 0, 1)).toBe(0);
+    const pos = new THREE.Vector3(1, 2, 3), vel = new THREE.Vector3(); expect(bump(h, pos, vel, NaN, 0, 0, 1)).toBe(0); expect(pos.toArray()).toEqual([1, 2, 3]);
+  });
   test('a sphere centre on the axis still gets a finite push (up), and an obstacle far away is clear', () => {
     const h = new Hull([0, 0, 0], [[0, 0, -1, 0, 0, 1, 0.5]]).place(new THREE.Vector3(), 0, 0, 0);
     expect(h.hit(0, 0, 0.3, 0.2)).toBeCloseTo(0.7, 9);
