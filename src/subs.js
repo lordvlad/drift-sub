@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildMini } from './models/sub-mini.js';
 import { installDecals } from './decals.js';
 import { makeWetU, wetPatchAll } from './wet.js';
+import { fitHull } from './hull.js';
 import { buildSquid } from './models/sub-squid.js';
 import { buildManta } from './models/sub-manta.js';
 import { buildBarracuda } from './models/sub-barracuda.js';
@@ -9,7 +10,7 @@ import { buildLemon } from './models/sub-lemon.js';
 
 /**
  * Submarine models. Contract for every type: createSubModel(type) returns
- * { group, prop, disc, setLamps(level 0..1), setHidden(bool), propZ (local z of the propeller, for bubbles), radius (collision sphere, m) }.
+ * { group, prop, disc, setLamps(level 0..1), setHidden(bool), propZ (local z of the propeller, for bubbles), radius (sphere of the buoyancy samples and surface effects, m), hull (collision capsule(s), hull.js; finishModel fits it) }.
  * Nose points +z; group.rotation.order = 'YXZ'.
  */
 export const SUB_TYPES = ['lemon', 'manta', 'barracuda', 'squid'];
@@ -72,7 +73,7 @@ function makeLamps(g, defs) {
  * to restore that slot's built-in colour; lamp recolours the headlight bulbs, spot lights and beams. Purely cosmetic.
  */
 const LAMP_DEFAULT = { spot: new THREE.Color(0xdff6ff), bulb: [1, 0.97, 0.8], beam: [0.07, 0.1, 0.12] };
-function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts = []) {
+function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts = [], hullCaps) {
   g.rotation.order = 'YXZ';
   let hidden = false, lampLevel = 0, tint = LAMP_DEFAULT;
   /** level 0..1 */
@@ -98,7 +99,7 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts =
     setLamps(lampLevel);
   };
   const wetU = makeWetU(); wetPatchAll(g, wetU);   // wet hull (src/wet.js): uWet / uWetY are driven by features/wake.js
-  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius, wetU };
+  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius, wetU, hull: fitHull(g, hullCaps) };   // radius: buoyancy and surface effects; hull: the collision capsule(s) (hull.js)
   installDecals(model, mounts, decalRoot);   // model.mounts (ids) + model.setDecals(cfg)
   return model;
 }
@@ -106,6 +107,8 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts =
 /** Lemon: cheerful lemon-shaped bathysphere (src/models/sub-lemon.js): dimpled lemon hull with nipple ends, glass canopy nose, stem snorkel with leaves, leaf-shaped tail fins, leaf-bladed prop. ~2.5 m. */
 function lemonModel() { return buildLemon({ makeLamps, finishModel }); }
 
+/** the manta's collision capsules (model space): a body along its length and a wing across it; one capsule is either too thin for the wings or a metre too fat above and below them (tools/hull/fit.test.mjs) */
+const MANTA_HULL = [[0, 0.02, -1.1, 0, 0.02, 0.8, 0.5], [-1, 0.02, 0.05, 1, 0.02, 0.05, 0.5]];
 /** Manta: flat manta-ray glider (geometry in models/sub-manta.js): swept wing body, cephalic lips framing a bubble canopy, slender tail with a ducted prop. ~3 m span. */
 function mantaModel() {
   const g = new THREE.Group();
@@ -122,7 +125,7 @@ function mantaModel() {
   const rig = makeLamps(g, lampDefs);
   return finishModel(g, { prop, disc }, rig, -1.6, 1.15, { base: [teal], trim: [deep], accent: [orange], prop: [bladeMat] }, [
     { id: 'wing', size: 0.6, up: [0, 0, 1], spots: [-1, 1].map((s) => ({ mesh: trimMesh, o: [s * 0.98, 3, -0.05], d: [0, -1, 0] })) },
-  ]);
+  ], MANTA_HULL);
 }
 
 /** Barracuda: long slim predator sub (src/models/sub-barracuda.js): pointed snout with underbite and teeth, eyes as viewports, lateral stripe, set-back fins, forked tail around the shrouded prop. ~4.5 m. */
