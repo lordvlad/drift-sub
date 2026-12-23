@@ -55,6 +55,9 @@ export function rotFn(rx = 0, ry = 0, rz = 0, origin = [0, 0, 0], offset = [0, 0
  * bake time so that its normal points away from `ref`, with mode -1 so that it points toward it.
  * Normals are area-weighted smooth normals computed from the final winding.
  */
+/** centroid [x, y, z] of a prepared triangle t (vertex indices t[0..2] into positions P) */
+const centroid = (P, t) => [(P[t[0] * 3] + P[t[1] * 3] + P[t[2] * 3]) / 3, (P[t[0] * 3 + 1] + P[t[1] * 3 + 1] + P[t[2] * 3 + 1]) / 3, (P[t[0] * 3 + 2] + P[t[1] * 3 + 2] + P[t[2] * 3 + 2]) / 3];
+
 export class Mesh {
   constructor() { this.P = []; this.C = []; this.G = []; this.S = []; this.R = []; this.T = []; this._prep = null; }
   get nv() { return this.R.length; }
@@ -136,13 +139,13 @@ export class Mesh {
    * Emit into a GBuilder. facet 0 = smooth shading, 1 = flat; filter(cx,cy,cz)->bool picks triangles.
    */
   emit(b, { facet = 0, filter = null } = {}) {
-    const { tris, nrm } = this.prepare(), P = this.P, C = this.C;
-    for (const t of tris) {
-      if (filter) {
-        const [a, bb, c] = t;
-        const cx = (P[a * 3] + P[bb * 3] + P[c * 3]) / 3, cy = (P[a * 3 + 1] + P[bb * 3 + 1] + P[c * 3 + 1]) / 3, cz = (P[a * 3 + 2] + P[bb * 3 + 2] + P[c * 3 + 2]) / 3;
-        if (!filter(cx, cy, cz)) continue;
-      }
+    const { tris } = this.prepare(), P = this.P;
+    return this._emitTris(b, filter ? tris.filter((t) => filter(...centroid(P, t))) : tris, facet);
+  }
+  /** the triangles `list` (from prepare) into a GBuilder */
+  _emitTris(b, list, facet) {
+    const { nrm } = this.prepare(), P = this.P, C = this.C;
+    for (const t of list) {
       for (let q = 0; q < 3; q++) {
         const v = t[q];
         let nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
@@ -158,14 +161,13 @@ export class Mesh {
     return b;
   }
   template(o) { return this.emit(new GBuilder(), o).finish(); }
-  /** split triangles into template pieces by key(cx,cy,cz) of their centroid; returns Map(key -> tpl) */
+  /** split triangles into template pieces by key(cx,cy,cz) of their centroid; returns Map(key -> tpl), keys in order of first appearance. One pass over the triangles (a cave has ~100 pieces). */
   bin(keyFn, o = {}) {
-    const keys = new Set(); const { tris } = this.prepare(), P = this.P;
-    const cent = (t) => [(P[t[0] * 3] + P[t[1] * 3] + P[t[2] * 3]) / 3, (P[t[0] * 3 + 1] + P[t[1] * 3 + 1] + P[t[2] * 3 + 1]) / 3, (P[t[0] * 3 + 2] + P[t[1] * 3 + 2] + P[t[2] * 3 + 2]) / 3];
-    for (const t of tris) keys.add(keyFn(...cent(t)));
+    const groups = new Map(), { tris } = this.prepare(), P = this.P;
+    for (const t of tris) { const k = keyFn(...centroid(P, t)); let g = groups.get(k); if (!g) groups.set(k, g = []); g.push(t); }
     const out = new Map();
-    for (const k of keys) {
-      const tpl = this.template({ ...o, filter: (x, y, z) => keyFn(x, y, z) === k });
+    for (const [k, list] of groups) {
+      const tpl = this._emitTris(new GBuilder(), list, o.facet || 0).finish();
       if (tpl.count) out.set(k, tpl);
     }
     return out;

@@ -77,8 +77,15 @@ function overUnder(camera, tanH, rel) {
   return s > 0.02 && s < 0.98 ? s : null;
 }
 
-export function scorePhoto(ctx) {
-  const { camera, fauna, terrain, field, shafts, daylight, depth: depthIn, damage = 0, zoom = 1, blur = 0, profile = null, strobe = false, lamp = null, sampleLuma = null, airborne = false } = ctx;
+/** Price of a picture taken by ctx.camera right now (both phases at once; ctx.sampleLuma: luma of the rendered frame, optional). */
+export const scorePhoto = (ctx) => pricePhoto(observePhoto(ctx), ctx.sampleLuma);
+
+/**
+ * Everything a picture taken by ctx.camera shows that has to be read at the moment of the shot (animals, flora, scenery, landmarks, the eye's medium), as
+ * plain data. pricePhoto prices it later, once the rendered pixels are back from the GPU (the luma samples), so the shutter frame never waits for them.
+ */
+export function observePhoto(ctx) {
+  const { camera, fauna, terrain, field, shafts, daylight, depth: depthIn, damage = 0, zoom = 1, blur = 0, profile = null, strobe = false, lamp = null, airborne = false } = ctx;
   const lit = ctx.lit ?? (lamp ? lamp.level > 0.3 : false);
   camera.updateMatrixWorld(true);
   const cp = camera.position, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
@@ -169,6 +176,31 @@ export function scorePhoto(ctx) {
   emit.occluded = (x, y, z) => occluded(field, cp, v.set(x, y, z));
   emit.cam = cp;   // where the shot is taken (groups that only matter in a photo check it: tiny shellfish)
   for (const g of fauna.groups) if (g.sightings) g.sightings(emit);
+  // visible landmarks (vents, reefs, wrecks ...) from the terrain's feature list
+  const landmarks = [];
+  if (field.featuresNear) {
+    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), sph = new THREE.Sphere();
+    const subjects = [];   // a ruin piece is one subject, a city a handful of sights (landmarks-ruins.js ruinSubjects)
+    for (const f of field.featuresNear(cp.x, cp.z, 220) || []) { if (ISLAND.has(f.type)) continue; if (f.type === 'ruin' || f.type === 'ruincity') subjects.push(...ruinSubjects(f)); else subjects.push(f); }
+    for (const f of field.featuresNear(cp.x, cp.z, 800) || []) if (ISLAND.has(f.type)) subjects.push(f);   // an island shows from afar: it counts within 800 m
+    for (const f of subjects) {
+      const d = Math.hypot(f.x - cp.x, (f.y ?? cp.y) - cp.y, f.z - cp.z);
+      if (d > (ISLAND.has(f.type) ? 800 + (f.r || 0) : 240) || !fr.intersectsSphere(sph.set(v.set(f.x, f.y ?? cp.y, f.z), Math.max(1, f.r || 1)))) continue;
+      const nd = v.set(f.x, f.y ?? cp.y, f.z).project(camera), rr = Math.max(1, f.r || 1);
+      // x,y: NDC of the landmark centre; frac: its (approximate) apparent height as a fraction of the frame; id: set for named rare landmarks (rare wrecks); ruins: kind, city (a sight of the city), az (which sixth of the compass the camera is in: another side of the same piece is another composition)
+      landmarks.push({ type: f.type, dist: Math.round(d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}),
+        ...(f.kind ? { kind: f.kind, az: Math.floor((Math.atan2(cp.x - f.x, cp.z - f.z) / 6.2832 + 0.5) * 6) % 6, ...(f.city ? { city: 1 } : {}) } : {}) });
+    }
+    landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);
+  }
+  const bw = field.biomeAt ? field.biomeAt(cp.x, cp.z) : null;
+  return { seen, calf, calfValue: w.sp ? w.sp.value : 0, floraInFrame, coral, weed, rays, rayStr, landmarks, bw: bw && { ...bw }, ph: daylight.phase, depth, air, rel, split,
+    lit, strobe, lamp: lamp && { level: lamp.level, mode: lamp.mode }, blur, damage, zoom, fov: camera.fov, profile, airborne };
+}
+
+/** Prices an observation (observePhoto); sampleLuma(nx, ny, rad): mean luma 0..1 of the rendered picture around an NDC point (null: everything counts as lit). */
+export function pricePhoto(o, sampleLuma = null) {
+  const { seen, calf, calfValue, floraInFrame, coral, weed, rays, rayStr, landmarks, bw, ph, depth, air, rel, split, lit, strobe, lamp, blur, damage, zoom, fov, profile, airborne } = o;
   // ---- recognisability: an animal or plant only counts (price, species list, metadata, encyclopedia) when it is big enough to make out and not lost in the dark ----
   const litAt = (x, y, frac) => !sampleLuma || strobe || sampleLuma(x, y, clamp(frac * 0.2, 0.01, 0.06)) >= 0.045;
   for (const [id, e] of [...seen]) {
@@ -181,7 +213,6 @@ export function scorePhoto(ctx) {
   }
   const flora = floraInFrame.filter((f) => floraSeen(f) && litAt(f.x, f.y, f.frac));
   // ---- price: skill first (frame fill, composition, sharpness, light), then rarity, group, variety, scenery; reef organisms priced like animals, cheaper ----
-  const ph = daylight.phase;
   const ambient = sampleLuma ? sampleLuma(0, 0, 0.5) : 0.5;   // 9 coarse samples across the whole frame
   const lightAt = (x, y, frac) => { if (!sampleLuma) return 1; const v = 0.3 + 0.7 * smooth(0.05, 0.28, 0.7 * sampleLuma(x, y, clamp(frac * 0.12, 0.008, 0.05)) + 0.3 * ambient); return K.light === 1 ? v : clamp(1 - K.light * (1 - v), 0, 1); };
   const sharp0 = Math.max(0.03, Math.pow(1 - clamp((blur - 0.03) / 0.5, 0, 1), 1.5)), sharp = K.blur === 1 ? sharp0 : clamp(1 - K.blur * (1 - sharp0), 0.03, 1);   // blur 0.1 keeps 80%, 0.2 54%, 0.3 31%, 0.4 13%, a smear almost nothing
@@ -210,7 +241,7 @@ export function scorePhoto(ctx) {
       if (k !== 1) { animals += amt * (k - 1); items.push([!e.info.open ? 'Shell shut' : e.info.pearl ? 'Pearl in view' : 'Shell open', null, k]); }
     }
   }
-  if (calf) { const c = seen.get('calf'), amt = w.sp.value * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]); bd.calf = { frac: r3(c.frac), fill: r3(fillCurve(c.frac)), cent: r3(c.cent / c.count), value: w.sp.value, amt: r3(amt) }; }
+  if (calf) { const c = seen.get('calf'), amt = calfValue * 0.35 * PRICE * fillCurve(c.frac) * (0.55 + 0.45 * c.cent / c.count) * sharp; animals += amt; items.push(['Mother and calf', amt]);   bd.calf = { frac: r3(c.frac), fill: r3(fillCurve(c.frac)), cent: r3(c.cent / c.count), value: calfValue, amt: r3(amt) }; }
   for (const f of flora) {   // one item per recognised kind: its most prominent plant sets fill and composition, the patch size adds a little; no variety bonus (reefs are everywhere and hold still)
     const over = f.frac > 1.2 ? 1 / (1 + (f.frac - 1.2) * 0.7) : 1, fill = fillCurve(f.frac) * over;
     best = Math.max(best, fill);
@@ -226,23 +257,6 @@ export function scorePhoto(ctx) {
   if (rays > 0) { const a = 0.4 * Math.min(rays, 5) * rayStr; flat += a; sea.raysAdd = r3(a); items.push([`Light rays (${rays})`, a]); }
   if (coral > 0) { const a = 0.08 * Math.min(coral, 16); flat += a; sea.coralAdd = r3(a); items.push([`Coral (${coral})`, a]); }
   if (weed > 0) { const a = 0.04 * Math.min(weed, 20); flat += a; sea.weedAdd = r3(a); items.push([`Seaweed (${weed})`, a]); }
-  // visible landmarks (vents, reefs, wrecks ...) from the terrain's feature list
-  const landmarks = [];
-  if (field.featuresNear) {
-    const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)), sph = new THREE.Sphere();
-    const subjects = [];   // a ruin piece is one subject, a city a handful of sights (landmarks-ruins.js ruinSubjects)
-    for (const f of field.featuresNear(cp.x, cp.z, 220) || []) { if (ISLAND.has(f.type)) continue; if (f.type === 'ruin' || f.type === 'ruincity') subjects.push(...ruinSubjects(f)); else subjects.push(f); }
-    for (const f of field.featuresNear(cp.x, cp.z, 800) || []) if (ISLAND.has(f.type)) subjects.push(f);   // an island shows from afar: it counts within 800 m
-    for (const f of subjects) {
-      const d = Math.hypot(f.x - cp.x, (f.y ?? cp.y) - cp.y, f.z - cp.z);
-      if (d > (ISLAND.has(f.type) ? 800 + (f.r || 0) : 240) || !fr.intersectsSphere(sph.set(v.set(f.x, f.y ?? cp.y, f.z), Math.max(1, f.r || 1)))) continue;
-      const nd = v.set(f.x, f.y ?? cp.y, f.z).project(camera), rr = Math.max(1, f.r || 1);
-      // x,y: NDC of the landmark centre; frac: its (approximate) apparent height as a fraction of the frame; id: set for named rare landmarks (rare wrecks); ruins: kind, city (a sight of the city), az (which sixth of the compass the camera is in: another side of the same piece is another composition)
-      landmarks.push({ type: f.type, dist: Math.round(d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}),
-        ...(f.kind ? { kind: f.kind, az: Math.floor((Math.atan2(cp.x - f.x, cp.z - f.z) / 6.2832 + 0.5) * 6) % 6, ...(f.city ? { city: 1 } : {}) } : {}) });
-    }
-    landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);
-  }
   // landmarks are subjects too: a volcano or a wreck that fills the frame is priced like an animal (value x fill x composition x light x sharpness)
   let scenic = 0, citySights = 0;
   for (const l of landmarks.slice(0, 3)) {
@@ -276,7 +290,7 @@ export function scorePhoto(ctx) {
   const value = Math.max(1, Math.round(total));
   Object.assign(bd, {
     v: 1, value, total: r3(total), base: r3(base0), seascape: { ...sea, flat: r3(flat), lightF: r3(lightF), landmarks: landmarks.length }, scenicSum: r3(scenic), animalsSum: r3(animals), reefSum: r3(reef), noteMult: r3(mult), gate: r3(gate), best: r3(best), qualified,
-    inputs: { blur: r3(blur), sharp0: r3(sharp0), sharp: r3(sharp), depth: r3(depth), air: r3(air), rel: r3(rel), over: split === null ? null : r3(split), airborne: !!airborne, subjectAir: subjAir, phase: ph, damage: r3(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, lamp: lamp ? { level: r3(lamp.level), mode: lamp.mode } : null, ambient: r3(ambient), lumaSampled: !!sampleLuma, profile },
+    inputs: { blur: r3(blur), sharp0: r3(sharp0), sharp: r3(sharp), depth: r3(depth), air: r3(air), rel: r3(rel), over: split === null ? null : r3(split), airborne: !!airborne, subjectAir: subjAir, phase: ph, damage: r3(damage), zoom, fov: Math.round(fov * 10) / 10, lit, strobe: !!strobe, lamp: lamp ? { level: r3(lamp.level), mode: lamp.mode } : null, ambient: r3(ambient), lumaSampled: !!sampleLuma, profile },
     consts: { PRICE, FLOOR, fishMul: 1.5, LANDMARK_VALUE, RUIN_VALUE, FLORA_VALUE, K: { ...K } },
   });
   // composition fingerprint: species + rough group size + which third of the frame + scenery buckets + depth band + light
@@ -291,13 +305,13 @@ export function scorePhoto(ctx) {
   const key = 'k' + h.toString(36);
   // ---- shot descriptor (JSON-small, consumed by commissions / bestiary stars / logbook) ----
   const r2 = (x) => Math.round(x * 100) / 100;
-  const bw = field.biomeAt ? field.biomeAt(cp.x, cp.z) : null, biomes = {}; let biome = 'open', bmax = -1;
+  const biomes = {}; let biome = 'open', bmax = -1;
   if (bw) for (const k in bw) { if (bw[k] > bmax) { bmax = bw[k]; biome = k; } if (bw[k] > 0.05) biomes[k] = r2(bw[k]); }
   const shot = {
     spots: [...seen.values()].filter((e) => e.kind !== 'calf').map((e) => ({
       id: e.sp.id, name: e.sp.name, kind: e.kind, rare: !!e.sp.rare, frac: r2(e.frac), x: r2(e.cx / e.count), y: r2(e.cy / e.count), count: e.count, school: e.count > 3, cent: r2(e.cent / e.count), dist: r2(e.dmin), ...(e.airN ? { air: true } : {}), ...(e.fl ? { leap: true } : {}), ...e.info,
     })),
-    calf, phase: ph, depth: Math.round(depth), air: r2(air), rel: r2(rel), over: split === null ? null : r2(split), airborne: !!airborne, profile, biome, biomes, landmarks, flora, rays, coral, weed, blur: r2(blur), damage: r2(damage), zoom, fov: Math.round(camera.fov * 10) / 10, lit, strobe: !!strobe, light: r2(lightF),
+    calf, phase: ph, depth: Math.round(depth), air: r2(air), rel: r2(rel), over: split === null ? null : r2(split), airborne: !!airborne, profile, biome, biomes, landmarks, flora, rays, coral, weed, blur: r2(blur), damage: r2(damage), zoom, fov: Math.round(fov * 10) / 10, lit, strobe: !!strobe, light: r2(lightF),
   };
   return {
     value, key, species: [...names], shot, breakdown: Object.assign(bd, { key }),   // breakdown: the full price derivation, written into the JPEG's XMP only (jpegmeta.js); never stored in the record

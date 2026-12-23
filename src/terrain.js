@@ -30,7 +30,9 @@ export const KELP_TINTS = [0x9a8a2a, 0x7c8f30, 0xb09030, 0x6e7a2a];
 
 /** Growable triangle-soup accumulator for a chunk's decor: position, normal, colour, sway amplitude, glow. */
 export class Out {
-  constructor(cap = 1 << 13) { this.n = 0; this.cap = 0; this.maxY = Infinity; this._alloc(cap); }   // maxY: decor above it is not placed (reef flora must stay out of islands' dry land)
+  constructor(cap = 1 << 13) { this.n = 0; this.cap = 0; this.maxY = Infinity; this.far = false; this._alloc(cap); }   // maxY: decor above it is not placed (reef flora must stay out of islands' dry land)
+  /** empty it for the next chunk; the buffers (grown to the biggest chunk so far) are kept */
+  reset(far) { this.n = 0; this.maxY = Infinity; this.far = far; return this; }
   _alloc(cap) {
     const keep = this.n, o = this;
     const f = (old, k) => { const a = new Float32Array(cap * k); if (old) a.set(old.subarray(0, keep * k)); return a; };
@@ -47,19 +49,20 @@ export class Out {
   }
   _emit(tpl, e, tr, tg, tb, swayK) {
     const N = tpl.count; this.reserve(N);
-    const gl = tpl.glow;
-    for (let i = 0; i < N; i++) {
-      const i3 = i * 3, o = (this.n + i) * 3;
-      const px = tpl.pos[i3], py = tpl.pos[i3 + 1], pz = tpl.pos[i3 + 2];
-      this.pos[o] = e[0] * px + e[4] * py + e[8] * pz + e[12]; this.pos[o + 1] = e[1] * px + e[5] * py + e[9] * pz + e[13]; this.pos[o + 2] = e[2] * px + e[6] * py + e[10] * pz + e[14];
-      const nx = tpl.nor[i3], ny = tpl.nor[i3 + 1], nz = tpl.nor[i3 + 2];
-      const ax = e[0] * nx + e[4] * ny + e[8] * nz, ay = e[1] * nx + e[5] * ny + e[9] * nz, az = e[2] * nx + e[6] * ny + e[10] * nz;
-      const l = Math.hypot(ax, ay, az) || 1;
-      this.nor[o] = ax / l; this.nor[o + 1] = ay / l; this.nor[o + 2] = az / l;
-      this.col[o] = tpl.col[i3] * tr; this.col[o + 1] = tpl.col[i3 + 1] * tg; this.col[o + 2] = tpl.col[i3 + 2] * tb;
-      this.sway[this.n + i] = tpl.sway[i] * swayK; this.glow[this.n + i] = gl ? gl[i] : 0;
+    // the hottest loop of a chunk build (hundreds of thousands of vertices): everything in locals, one sqrt per normal (Math.hypot is several times slower)
+    const tp = tpl.pos, tn = tpl.nor, tc = tpl.col, ts = tpl.sway, gl = tpl.glow, P = this.pos, Q = this.nor, C = this.col, S = this.sway, G = this.glow, base = this.n;
+    const e0 = e[0], e1 = e[1], e2 = e[2], e4 = e[4], e5 = e[5], e6 = e[6], e8 = e[8], e9 = e[9], e10 = e[10], e12 = e[12], e13 = e[13], e14 = e[14];
+    for (let i = 0, i3 = 0, o = base * 3; i < N; i++, i3 += 3, o += 3) {
+      const px = tp[i3], py = tp[i3 + 1], pz = tp[i3 + 2];
+      P[o] = e0 * px + e4 * py + e8 * pz + e12; P[o + 1] = e1 * px + e5 * py + e9 * pz + e13; P[o + 2] = e2 * px + e6 * py + e10 * pz + e14;
+      const nx = tn[i3], ny = tn[i3 + 1], nz = tn[i3 + 2];
+      const ax = e0 * nx + e4 * ny + e8 * nz, ay = e1 * nx + e5 * ny + e9 * nz, az = e2 * nx + e6 * ny + e10 * nz;
+      const l = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
+      Q[o] = ax / l; Q[o + 1] = ay / l; Q[o + 2] = az / l;
+      C[o] = tc[i3] * tr; C[o + 1] = tc[i3 + 1] * tg; C[o + 2] = tc[i3 + 2] * tb;
+      S[base + i] = ts[i] * swayK; G[base + i] = gl ? gl[i] : 0;
     }
-    this.n += N;
+    this.n = base + N;
   }
   place(tpl, x, y, z, yaw, sx, sy, sz, nrm, tilt, tint, swayScale = 1, shade = 1) {
     if (y > this.maxY || (this.far && tpl.small)) return;   // far chunks (deep in the fog) skip the small reef flora; placement, colliders and flora records are unchanged
@@ -74,8 +77,8 @@ export class Out {
   placeM(tpl, m, tint, shade = 1, swayScale = 1) {
     this._emit(tpl, m.elements, (tint ? tint.r : 1) * shade, (tint ? tint.g : 1) * shade, (tint ? tint.b : 1) * shade, swayScale);
   }
-  /** the geometry in coordinates relative to (ox, oz): the mesh is placed at that origin (its matrix is double precision), so far from the world origin (after many laps) float32 vertex positions stay small and the seabed does not shimmer */
-  geometry(ox = 0, oz = 0) {
+  /** a geometry holding copies of the first n vertices (the accumulator is reused), in coordinates relative to (ox, oz): the mesh is placed at that origin (its matrix is double precision), so far from the world origin (after many laps) float32 vertex positions stay small and the seabed does not shimmer; its bounding sphere is grown by `pad` (m) */
+  geometry(ox = 0, oz = 0, pad = 0) {
     const g = new THREE.BufferGeometry(), n = this.n, p = this.pos.slice(0, n * 3);
     if (ox !== 0 || oz !== 0) for (let i = 0; i < n * 3; i += 3) { p[i] -= ox; p[i + 2] -= oz; }
     g.setAttribute('position', new THREE.BufferAttribute(p, 3));
@@ -83,16 +86,33 @@ export class Out {
     g.setAttribute('color', new THREE.BufferAttribute(this.col.slice(0, n * 3), 3));
     g.setAttribute('aSway', new THREE.BufferAttribute(this.sway.slice(0, n), 1));
     g.setAttribute('aGlow', new THREE.BufferAttribute(this.glow.slice(0, n), 1));
+    g.boundingSphere = sphereOf(p, n, pad);
     return g;
   }
 }
+
+/** the bounding sphere three.js computes (centre of the box, radius to the farthest vertex), in two flat passes over the array instead of its per-vertex Vector3 calls */
+function sphereOf(pos, n, pad) {
+  if (!n) return new THREE.Sphere(new THREE.Vector3(), pad);
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = 0, k = 0; i < n; i++, k += 3) {
+    const x = pos[k], y = pos[k + 1], z = pos[k + 2];
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2; let r2 = 0;
+  for (let k = 0; k < n * 3; k += 3) { const dx = pos[k] - cx, dy = pos[k + 1] - cy, dz = pos[k + 2] - cz, d = dx * dx + dy * dy + dz * dz; if (d > r2) r2 = d; }
+  return new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(r2) + pad);
+}
+
+/** the one decor accumulator: chunks are built one at a time, so its buffers are reused instead of growing a fresh set (and the garbage) per chunk */
+const OUT = new Out(1 << 18);
 
 const tint = (hex, j = 0) => new THREE.Color(hex).multiplyScalar(1 + j); // jittered Color; reuse not possible because jitter is random
 
 function buildDecor(cx, cz, field, T, seed, far = false) {
   const wcx = wrapIdx(cx, WCH), wcz = wrapIdx(cz, WCH);   // the world is periodic: a chunk one lap away is made from the same numbers
   const rng = mulberry32(hash2(wcx, wcz, seed));
-  const out = new Out(); out.far = far; const colliders = [], corals = [], weeds = [], emitters = [], heat = [], flora = [];
+  const out = OUT.reset(far); const colliders = [], corals = [], weeds = [], emitters = [], heat = [], flora = [];
   /** record a plant for the Encyclopedia: kind index (templates.js FLORA), position, instance scale */
   const addFlora = (k, x, y, z, s) => flora.push(x, y, z, FLORA_SIZE[k] * s, k);
   const x0 = cx * CS, z0 = cz * CS;
@@ -183,9 +203,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     colliders.splice(0, colliders.length, ...keep(colliders, 5, (a, i) => !(a[i + 4] === 0.6 && a[i + 1] > -0.2)));
   }
 
-  const g = out.geometry(x0, z0);
-  g.computeBoundingSphere();
-  if (g.boundingSphere) g.boundingSphere.radius += 6; // sway + patch spill
+  const g = out.geometry(x0, z0, 6);   // bounding sphere + 6 m: sway + patch spill
   return { geometry: g, colliders, corals: new Float32Array(corals), weeds: new Float32Array(weeds), flora: new Float32Array(flora), emitters, heat: new Float32Array(heat), plumeRng: rng };
 }
 
@@ -279,7 +297,7 @@ function buildTerrain(cx, cz, field, indexAttr) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aGlow', new THREE.BufferAttribute(glow, 1));
   g.setIndex(indexAttr);
-  g.computeBoundingSphere();
+  g.boundingSphere = sphereOf(pos, V, 0);
   return g;
 }
 

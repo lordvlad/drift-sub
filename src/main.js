@@ -1,6 +1,6 @@
 import './sync/boot.js';   // device sync (optional): checks the folder before any module reads saved state; one localStorage read when sync is off
 import './locales/de/index.js';   // German dictionaries: must be registered before any module builds its text
-import { AIR, AIRFOG, setHaze, airSpace, mediumClip } from './fogpatch.js';   // installs the medium-aware fog chunks: before any material is built
+import { AIR, AIRFOG, setHaze, mediumClip } from './fogpatch.js';   // installs the medium-aware fog chunks: before any material is built
 import * as THREE from 'three';
 import { createField } from './world.js';
 import { createCurrents } from './currents.js';   // ocean currents: the water velocity field of the world (field.currents), see CONTRIBUTING.md
@@ -22,9 +22,11 @@ import { Weather } from './weather.js';
 import { sea } from './sea.js';
 import { Daylight } from './daylight.js';
 import { Store, AlbumUI, Wallet, MAX_SHOTS, metaLine } from './album.js';
-import { scorePhoto } from './photo.js';
-import { drawCracks } from './cracks.js';
-import { lensSnap, drawLens } from './features/lens.js';   // lens droplets and the meniscus at the waterline, baked into snapshots like the cracks
+import { scorePhoto, observePhoto, pricePhoto } from './photo.js';
+import { drawCracks, hasCracks } from './cracks.js';
+import { lensSnap, drawLens, hasLens } from './features/lens.js';   // lens droplets and the meniscus at the waterline, baked into snapshots like the cracks
+import { screenTarget, shaderGate } from './gpu.js';
+import { encode } from './encoder.js';
 import { ib, svg } from './icons.js';
 import { addJpegMeta } from './jpegmeta.js';
 import { Bestiary } from './bestiary.js';
@@ -312,6 +314,10 @@ function setViewfinder(on) {
   if (!on && mini.on) recallMini();   // leaving the camera view always calls the mini sub back first
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
   if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
+  if (on) {   // the landmark lists a picture reads (photo.js observePhoto: 220 m, islands 800 m) are cached per cell: fill new cells while the view glides into the eye, not in the shutter frame
+    const { x, z } = act.pos;
+    setTimeout(() => { field.featuresNear(x, z, 220); field.featuresNear(x, z, 800); }, 0);
+  }
   if (on && !localStorage.getItem('drift-vf-hint')) { try { localStorage.setItem('drift-vf-hint', '1'); } catch {} setTimeout(() => say('Hold the camera steady for a clear shot: the ring turns red while you move.', 7000), 600); }
   else if (zoom !== 1) { zoom = 1; zoomLabel(); }   // back out of the viewfinder = back to 1x
 }
@@ -417,30 +423,40 @@ function motionBlur(fovDeg) {
 }
 /**
  * One GPU pass between the snapshot render and the readback: averages N shifted / scaled copies of the frame (directional + radial motion smear,
- * in float, so no 8-bit grain) and flips it vertically, so the read-back rows are already top-down for the 2D canvas. With no smear N = 1 (flip only).
+ * in float and in linear light, so no 8-bit grain) and flips it vertically, so the read-back rows are already top-down for the 2D canvas. With no
+ * smear N = 1 (flip only, the bytes pass through). Source and output hold sRGB bytes (screenTarget / a plain RGBA8 target).
  */
 const smearMat = new THREE.ShaderMaterial({
   uniforms: { tSrc: { value: null }, uN: { value: 1 }, uShift: { value: new THREE.Vector2() }, uZoom: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tSrc; uniform int uN; uniform vec2 uShift; uniform float uZoom; varying vec2 vUv;
+    vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+    vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main() {
       vec2 q = vUv, c = vec2(0.5);   // q: picture coordinates, y down: output row k (bottom-up in GL) = picture row k from the top, so the readback is top-down
+      if (uN == 1) { gl_FragColor = texture2D(tSrc, vec2(q.x, 1.0 - q.y)); return; }
       vec4 acc = vec4(0.0);
       for (int i = 0; i < 24; i++) {
         if (i >= uN) break;
-        float t = uN > 1 ? float(i) / float(uN - 1) - 0.5 : 0.0, s = 1.0 + uZoom * t;
+        float t = float(i) / float(uN - 1) - 0.5, s = 1.0 + uZoom * t;
         vec2 p = (q - c - uShift * t) / s + c;
-        acc += texture2D(tSrc, vec2(p.x, 1.0 - p.y));
+        vec4 px = texture2D(tSrc, vec2(p.x, 1.0 - p.y));
+        acc += vec4(toLin(px.rgb), px.a);
       }
-      gl_FragColor = acc / float(uN);
+      acc /= float(uN);
+      gl_FragColor = vec4(toSrgb(acc.rgb), acc.a);
     }`,
   depthTest: false, depthWrite: false, toneMapped: false,
 });
 const smearScene = new THREE.Scene(), smearCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 smearScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), smearMat));
+{ // link the smear program now, for a render target like rtOut (programs are cached by their parameters), so the first shot does not wait for it
+  const t = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  renderer.setRenderTarget(t); renderer.compileAsync(smearScene, smearCam).finally(() => t.dispose()); renderer.setRenderTarget(null);
+}
 let rtOut = null;
 function smearPass(src, w, h, b) {
-  if (!rtOut || rtOut.width !== w || rtOut.height !== h) { if (rtOut) rtOut.dispose(); rtOut = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace, depthBuffer: false }); }
+  if (!rtOut || rtOut.width !== w || rtOut.height !== h) { if (rtOut) rtOut.dispose(); rtOut = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false }); }   // plain RGBA8: the sRGB bytes pass through
   const len = b ? Math.hypot(b.dx * h, b.dy * h) + Math.abs(b.zoom) * w * 0.5 : 0, on = b && b.amount > 0.05 && len >= 2.5;   // sub-pixel shifts only soften: leave sharp
   smearMat.uniforms.tSrc.value = src.texture; smearMat.uniforms.uN.value = on ? clamp(Math.ceil(len / 2.5), 4, 24) : 1;
   smearMat.uniforms.uShift.value.set(on ? b.dx * h / w : 0, on ? b.dy : 0); smearMat.uniforms.uZoom.value = on ? b.zoom : 0;
@@ -458,13 +474,18 @@ function lumaSampler(buf, w, h) {
     return s / n / 255;
   };
 }
+/**
+ * The shutter: renders the sub's view, starts the GPU readback and records what the picture shows, all in this frame and without waiting for the
+ * GPU. finishSnapshot prices, encodes and stores it once the pixels are back.
+ */
 function captureSnapshot() {
   const maxSide = input.coarse ? 1440 : 1920, asp = innerWidth / innerHeight;
   const w = asp >= 1 ? maxSide : Math.round(maxSide * asp), h = asp >= 1 ? Math.round(maxSide / asp) : maxSide;
   if (!rt || rt.width !== w || rt.height !== h) {
     if (rt) rt.dispose();
-    rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, colorSpace: THREE.SRGBColorSpace });
+    rt = screenTarget(renderer, w, h, { samples: 4 });   // the screen's own shader programs: no recompile for the picture
   }
+  gate.flush();   // everything the picture prices must be in it, even a mesh still waiting for its shader
   // camera at the sub's viewport, looking where the sub points
   const g = (mini.on ? mini.model : subModel).group; g.updateMatrixWorld(true);   // the eye's own model (the main sub stays in the picture while the mini is out)
   snapCam.fov = zoomFov(zoom); snapCam.aspect = w / h; snapCam.updateProjectionMatrix(); lastShot = { fov: snapCam.fov, zoom };
@@ -476,41 +497,55 @@ function captureSnapshot() {
   bubbles.uScale.value = ps; snow.u.uScale.value = ps; fauna.spouts.uScale.value = ps;
   snow.u.uCam.value.copy(snapCam.position); shafts.u.uCam.value.copy(snapCam.position); surface.follow(snapCam.position);
   const flags = { strobe: false }; bus.emit('capture', { phase: 'before', cam: snapCam, flags, h });
-  sky.setAir(snapAir, sea.waterline(snapCam.position.x, snapCam.position.z) - snapCam.position.y); airSpace(false);   // the render target is linear: the air haze colour follows
+  sky.setAir(snapAir, sea.waterline(snapCam.position.x, snapCam.position.z) - snapCam.position.y);
   renderer.setRenderTarget(rt); renderer.render(scene, snapCam); renderer.setRenderTarget(null);
-  sky.setAir(game.camAir, sea.waterline(camera.position.x, camera.position.z) - camera.position.y); airSpace(true);
+  sky.setAir(game.camAir, sea.waterline(camera.position.x, camera.position.z) - camera.position.y);
   bus.emit('capture', { phase: 'after' });
   for (const o of hidden) o.visible = true;
   bubbles.uScale.value = oldB; snow.u.uScale.value = oldS; fauna.spouts.uScale.value = oldF;
   const blur = motionBlur(snapCam.fov), damage = act.damage;
-  const buf = new Uint8Array(w * h * 4); renderer.readRenderTargetPixels(smearPass(rt, w, h, blur), 0, 0, w, h, buf);   // smeared (moving sub) and flipped on the GPU
-  const score = scorePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active, airborne: !!act.airborne,
-    lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe, sampleLuma: lumaSampler(buf, w, h) });
-  const meta = metaLine({ rel: score.shot.rel, depth: -act.pos.y, phase: daylight.phase, state: weather.state });   // "25 m deep", "at the surface" or "2.4 m above the waves"
-  score.shot.eye = [act.pos.x, act.pos.y, act.pos.z];   // where the picture was taken (read by the terrain pages after the shot is stored)
-  return { buf, w, h, meta, score, damage, lens: lensSnap(snapCam), t: Date.now(), zoom };
+  // smeared (moving sub) and flipped on the GPU; the readback runs in the background (no stall of this frame)
+  const pixels = renderer.readRenderTargetPixelsAsync(smearPass(rt, w, h, blur), 0, 0, w, h, new Uint8Array(w * h * 4));
+  const obs = observePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active, airborne: !!act.airborne,
+    lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe });
+  const meta = metaLine({ rel: Math.round(obs.rel * 100) / 100, depth: -act.pos.y, phase: daylight.phase, state: weather.state });   // "25 m deep", "at the surface" or "2.4 m above the waves"
+  const eye = [act.pos.x, act.pos.y, act.pos.z];   // where the picture was taken (read by the terrain pages after the shot is stored)
+  return { pixels, w, h, obs, meta, eye, damage, lens: lensSnap(snapCam), t: Date.now(), zoom };
 }
-async function finishSnapshot({ buf, w, h, meta, score, damage, lens, t, zoom: shotZoom }) {
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const cx2 = cv.getContext('2d'); cx2.putImageData(new ImageData(new Uint8ClampedArray(buf.buffer), w, h), 0, 0);   // rows are already top-down
-  if (lens) drawLens(cx2, w, h, lens, cv);   // wet lens: droplets (showing the picture upside down) and the waterline meniscus
-  drawCracks(cx2, w, h, damage);   // a damaged sub has a cracked lens
-  const tw = 320, th = Math.round(320 * h / w), tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
-  tc.getContext('2d').drawImage(cv, 0, 0, tw, th);
-  const [full0, thumb] = await Promise.all([blobOf(cv, 0.9), blobOf(tc, 0.8)]);
+/** bestiary page crop of an animal (NDC x, y; frac of the frame height) out of a w x h picture: a 4:3 window, encoded 520 x 390 */
+function spotCrop(p, w, h) {
+  const ch = Math.min(h, Math.max(h * 0.3, p.frac * h * (p.school ? 3.2 : 1.7))), cw = Math.min(w, ch * 4 / 3);
+  const sx = Math.min(w - cw, Math.max(0, (p.x + 1) / 2 * w - cw / 2)), sy = Math.min(h - ch, Math.max(0, (1 - p.y) / 2 * h - ch / 2));
+  return { w: 520, h: 390, sx, sy, sw: cw, sh: ch, q: 0.84, as: 'url' };
+}
+/** everything between the shutter and the album: readback, price, lens and cracks, JPEG encoding (in a worker). Starts at once for every shot, so
+ *  shots taken in quick succession develop side by side; storeSnapshot then files them one after another, in order. */
+async function developSnapshot({ pixels, w, h, obs, meta, eye, damage, lens, t, zoom }) {
+  const buf = await pixels;   // rows are already top-down
+  const score = pricePhoto(obs, lumaSampler(buf, w, h));
+  score.shot.eye = eye;
+  let px = new Uint8ClampedArray(buf.buffer);
+  if (hasLens(lens) || hasCracks(damage)) {   // baked into the picture on a CPU canvas (no GPU round trip for the bytes)
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const cx2 = cv.getContext('2d', { willReadFrequently: true }); cx2.putImageData(new ImageData(px, w, h), 0, 0);
+    if (lens) drawLens(cx2, w, h, lens, cv);   // wet lens: droplets (showing the picture upside down) and the waterline meniscus
+    drawCracks(cx2, w, h, damage);   // a damaged sub has a cracked lens
+    px = cx2.getImageData(0, 0, w, h).data;
+  }
+  // Fauna pages: each recognisable animal (>= 3% of frame height) cropped out of the (possibly cracked) picture, encoded with it; the bestiary keeps the ones that improve a page
+  const spots = score.spots.filter((p) => p.frac >= 0.03);
+  const { out: [full0, thumb, ...crops], bitmap } = await encode({ px, w, h, keep: true,
+    out: [{ w, h, q: 0.9, as: 'blob' }, { w: 320, h: Math.round(320 * h / w), q: 0.8, as: 'blob' }, ...spots.map((p) => spotCrop(p, w, h))] });
   // EXIF + XMP: the visible animals, the recognised reef life and the game's address travel with the file (download, share)
-  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), flora: score.shot.flora.map((f) => nameOf('flora', f.id, f.name)), url: siteUrl, created: new Date(), pricing: score.breakdown });   // pricing: the whole price derivation, XMP only
-  // Fauna pages: crop each animal out of the (possibly cracked) snapshot
-  const fresh = bestiary.record(score.spots.filter((p) => p.frac >= 0.03).map(   // must be recognisable: >= 3% of frame height
-    (p) => ({ id: p.id, frac: p.frac, crop: () => {
-    const ch = Math.min(h, Math.max(h * 0.3, p.frac * h * (p.school ? 3.2 : 1.7))), cw = Math.min(w, ch * 4 / 3);
-    const sx = Math.min(w - cw, Math.max(0, (p.x + 1) / 2 * w - cw / 2)), sy = Math.min(h - ch, Math.max(0, (1 - p.y) / 2 * h - ch / 2));
-    const c = document.createElement('canvas'); c.width = 520; c.height = 390; const cc = c.getContext('2d'); cc.imageSmoothingQuality = 'high'; cc.drawImage(cv, sx, sy, cw, ch, 0, 0, 520, 390);
-    return c.toDataURL('image/jpeg', 0.84);
-  } })), score.shot);
+  const full = await addJpegMeta(full0, { animals: score.shot.spots.map((p) => nameOf('fauna', p.id, p.name)), flora: score.shot.flora.map((f) => nameOf('flora', f.id, f.name)), url: siteUrl, created: new Date(t), pricing: score.breakdown });   // pricing: the whole price derivation, XMP only
+  return { score, spots, crops, full, thumb, bitmap, meta, t, zoom };
+}
+/** files a developed shot: bestiary pages, the album, the encyclopedia and commissions (bus 'snapshot'), the toast */
+async function storeSnapshot({ score, spots, crops, full, thumb, bitmap, meta, t, zoom: shotZoom }) {
+  const fresh = bestiary.record(spots.map((p, i) => ({ id: p.id, frac: p.frac, crop: () => crops[i] })), score.shot);
   try { const rec = { t, full, thumb, meta, value: score.value, key: score.key, items: score.items, species: score.species, shot: score.shot, up: 1 };
     await store.add(rec);
-    Object.defineProperty(rec, 'src', { value: cv, enumerable: false, configurable: true });   // decoded picture for page crops (not stored: non-enumerable)
+    Object.defineProperty(rec, 'src', { value: bitmap, enumerable: false, configurable: true });   // decoded picture for page crops (not stored: non-enumerable)
     bus.emit('snapshot', { rec, shot: score.shot, score, zoom: shotZoom }); const n = await store.count(); albumIcon(n);
     const ids = new Map(score.shot.spots.map((s) => [s.name, s.id])), sp = score.species.slice(0, 3).map((nm) => ids.has(nm) ? nameOf('fauna', ids.get(nm), nm) : nm);
     toast((fresh.length ? fresh.join(' · ') : sp.length ? tr('Snapshot saved · {species} · {n} / {max}', { species: sp.join(', '), n, max: MAX_SHOTS }) : tr('Snapshot saved · {n} / {max}', { n, max: MAX_SHOTS })) + (rec.commission ? ' · ' + tr('fulfils a commission') : '')); }
@@ -770,15 +805,16 @@ function frame(now) {
   snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position);
   audio.update(dt, act, camera, fauna.voices, game);
   if (wantSnap) {
-    { wantSnap = false;
-    if (started && vf && vfBlend > 0.95 && !snapBusy && snapPending < 3 && !album.isOpen) {
-      // only the render + readback block the shutter; encoding / storing / page crops run in the background, one shot after another
+    if (!started || !vf || album.isOpen || snapPending >= 5) wantSnap = false;   // no camera, or five pictures still developing: the press is void
+    else if (vfBlend > 0.95 && !snapBusy) {   // a press during the shutter interval or while the view glides into the eye waits for it
+      wantSnap = false;
+      // only the render blocks the shutter; readback, encoding, storing and page crops run in the background
       snapBusy = true; flashScreen();
-      const shot = captureSnapshot();
+      const shot = captureSnapshot(), developed = developSnapshot(shot);
       snow.u.uCam.value.copy(camera.position); shafts.u.uCam.value.copy(camera.position); surface.follow(camera.position);
-      snapPending++; snapQueue = snapQueue.then(() => finishSnapshot(shot)).catch((e) => console.warn('snapshot failed', e)).finally(() => { snapPending--; });
+      snapPending++; snapQueue = Promise.all([developed, snapQueue]).then(([d]) => storeSnapshot(d)).catch((e) => console.warn('snapshot failed', e)).finally(() => { snapPending--; });
       setTimeout(() => { snapBusy = false; }, 120);   // a short shutter interval, so one key press is one picture
-    } }
+    }
   }
 
   updateGauge();
@@ -817,9 +853,11 @@ function frame(now) {
   }
   bus.emit('frame', { dt, t });
   for (const f of FEATURES) if (f.update) f.update(dt, game);
+  gate();
   renderer.render(scene, camera);
 }
 const idleInput = { thrust: 0, turn: 0, rise: 0, boost: false, sens: 0, takeLookX: () => 0, takeLookY: () => 0 };
+const gate = shaderGate(renderer, scene, camera);   // new shader programs link in the background instead of stalling a frame (src/gpu.js)
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
 const game = { worldKept, camAir: false, camWater: 1, sky, sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
@@ -836,7 +874,7 @@ for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });
 window.__sim = { smearPass, get snapPending() { return snapPending; },
   bestiary, encyclopedia, drawCracks, setViewfinder, scorePhoto, album, wallet, store, weather, sub, fauna, terrain, field, camera, scene, input, renderer, seed,
-  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, finishSnapshot, motionBlur, mini, detachMini, recallMini, get act() { return act; },
+  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, developSnapshot, storeSnapshot, motionBlur, mini, detachMini, recallMini, get act() { return act; },
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },
 };
 

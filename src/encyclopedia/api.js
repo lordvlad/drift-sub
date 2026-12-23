@@ -23,6 +23,7 @@
 import { t, lang, tc, nameOf } from '../i18n.js';
 import { bus } from '../bus.js';
 import { createRegistry } from '../ui/hooks.js';
+import { encode } from '../encoder.js';
 
 export const sections = createRegistry();
 
@@ -38,19 +39,16 @@ let queue = Promise.resolve();      // unlocks are serialised: each one decodes 
 /** hooks the Encyclopedia sets: toast(text) shows a message, wallet is the pearl wallet the hint shop (hints.js) pays from */
 const NO_TOAST = { toast: null, wallet: null };
 
-/** crop a 4:3 window around the subject (NDC x,y; frac = its height as a fraction of the frame) out of the snapshot: the decoded canvas of a fresh shot (rec.src), else the stored JPEG Blob */
+/** crop a 4:3 window around the subject (NDC x,y; frac = its height as a fraction of the frame) out of the snapshot: the decoded picture of a fresh shot (rec.src, an ImageBitmap), else the stored JPEG Blob */
 async function crop(src, { x = 0, y = 0, frac = 0.3 } = {}) {
-  const own = !(src instanceof HTMLCanvasElement), bmp = own ? await createImageBitmap(src) : src, w = bmp.width, h = bmp.height;
+  const own = src instanceof Blob, bmp = own ? await createImageBitmap(src) : src, w = bmp.width, h = bmp.height;
   try {
     let ch = Math.min(h, Math.max(h * 0.3, frac * h * 1.6)), cw = ch * 4 / 3;
     if (cw > w) { cw = w; ch = cw * 3 / 4; }
     const sx = Math.min(w - cw, Math.max(0, (x + 1) / 2 * w - cw / 2)), sy = Math.min(h - ch, Math.max(0, (1 - y) / 2 * h - ch / 2));
-    const c = document.createElement('canvas'); c.width = 520; c.height = 390;
-    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, sx, sy, cw, ch, 0, 0, 520, 390);
-    let url = c.toDataURL('image/jpeg', 0.8);
-    if (url.length > 70000) url = c.toDataURL('image/jpeg', 0.62);   // keep a page picture under ~50 KB
-    return url;
-  } finally { if (own && bmp.close) bmp.close(); }
+    const part = await createImageBitmap(bmp, Math.round(sx), Math.round(sy), Math.round(cw), Math.round(ch));   // the window only: the picture stays with the record for the next page
+    return (await encode({ bmp: part, out: [{ w: 520, h: 390, q: 0.8, as: 'url', small: [70000, 0.62] }] })).out[0];   // keep a page picture under ~50 KB
+  } finally { if (own) bmp.close(); }
 }
 
 async function unlockNow(sectionId, entryId, rec, at) {

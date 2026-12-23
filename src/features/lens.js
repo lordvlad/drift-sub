@@ -108,6 +108,9 @@ function drawMeniscus(ctx, w, h, m, t) {
   ctx.restore();
 }
 
+/** whether drawLens would draw anything for the lens state `s` (from lensSnap; null: none) */
+export const hasLens = (s) => !!s && (s.level > 0.003 || s.men.on);
+
 /** draws the lens effects of `s` (from lensSnap, or the live state) onto ctx (w x h px); src = the canvas the drops refract (omit: plain drops) */
 export function drawLens(ctx, w, h, s, src) {
   if (s.level > 0.003) drawDrops(ctx, w, h, s.level, s.slide, src);

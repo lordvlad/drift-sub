@@ -14,19 +14,15 @@ import * as THREE from 'three';
 import { registerSetting } from './settings.js';
 
 /** rgb haze colour + density (1/m), written by main.js every frame through `setHaze`. Built-in materials mix fog AFTER the colour space conversion, so
- *  the colour is stored in the output space of the target being rendered (sRGB on screen, linear for the snapshot targets): `airSpace(screen)` */
+ *  the colour is stored in sRGB, the output space of the screen and of the snapshot targets (gpu.js screenTarget renders like the screen) */
 export const AIRFOG = new Float32Array([0.62, 0.78, 0.9, 0.0006]);
 export const AIR = { haze: 1, far: 2500, near: 0.2 };
 registerSetting({ id: 'surface.haze', group: 'World', label: 'Air haze density (x of 0.0006 per metre; 0 = clear air)', type: 'number', min: 0, max: 8, step: 0.1, value: 1, apply: (v) => { AIR.haze = v; } });
 registerSetting({ id: 'surface.farAir', group: 'World', label: 'Far plane above water (m; 320 below)', type: 'number', min: 400, max: 6000, step: 100, value: 2500, apply: (v) => { AIR.far = v; } });
 
-const _lin = new THREE.Color(), _o = { r: 0, g: 0, b: 0 };
-let _screen = true;
-function put() { _lin.getRGB(_o, _screen ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace); AIRFOG[0] = _o.r; AIRFOG[1] = _o.g; AIRFOG[2] = _o.b; }
+const _o = { r: 0, g: 0, b: 0 };
 /** the air haze: colour (linear, THREE.Color) and density in 1/m */
-export function setHaze(color, density) { _lin.copy(color); AIRFOG[3] = density; put(); }
-/** the next renders go to the screen (true) or to a linear render target (false: snapshots, captured views) */
-export function airSpace(screen) { if (screen !== _screen) { _screen = screen; put(); } }
+export function setHaze(color, density) { color.getRGB(_o, THREE.SRGBColorSpace); AIRFOG[0] = _o.r; AIRFOG[1] = _o.g; AIRFOG[2] = _o.b; AIRFOG[3] = density; }
 const C = THREE.ShaderChunk;
 C.fog_pars_vertex = /* glsl */`
 #ifdef USE_FOG
