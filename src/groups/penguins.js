@@ -69,9 +69,10 @@ registerSetting({ id: 'penguins.shy', group: 'Surface', label: 'Penguins: fright
  * Lambert with vertex colours plus per-instance flippers and feet: instanced attribute aWing = (amp 0..1, fold 0..1, stand 0..1, phase). Everything beyond |x| > uShoulder is flipper:
  * it beats about the shoulder by sin(phase) * amp * 0.75 rad, and `fold` swings it into the hanging pose along the body (a 120 degree turn about (1, 1, -1) through the shoulder pivot uPivot = (y, z), which
  * also turns its broad face sideways). the head and bill bend forward with `stand` about the neck (z = 0.25); aFoot marks the foot vertices: with `stand` they turn about the x axis through uFoot = (y, z) from trailing behind the tail to flat under a standing body.
+ * The swimming body is a sleek torpedo (feathers pressed flat); with `stand` the flanks and belly fluff up by uFluff (the lower body widens, the belly bulges forward, the shoulders and the hanging flippers move out with it).
  */
 export function penguinMaterial(id) {
-  const u = { uShoulder: { value: PM.PENGUIN_SHOULDER[id] }, uPivot: { value: new THREE.Vector2(PM.PENGUIN_PIVOT[id][1], PM.PENGUIN_PIVOT[id][0]) }, uFoot: { value: new THREE.Vector2(PM.PENGUIN_FOOT[id][1], PM.PENGUIN_FOOT[id][0]) } };
+  const u = { uShoulder: { value: PM.PENGUIN_SHOULDER[id] }, uFluff: { value: PM.PENGUIN_FLUFF[id] }, uPivot: { value: new THREE.Vector2(PM.PENGUIN_PIVOT[id][1], PM.PENGUIN_PIVOT[id][0]) }, uFoot: { value: new THREE.Vector2(PM.PENGUIN_FOOT[id][1], PM.PENGUIN_FOOT[id][0]) } };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.userData.u = u;
   mat.onBeforeCompile = (shader) => {
@@ -79,7 +80,8 @@ export function penguinMaterial(id) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
 attribute vec4 aWing; attribute float aFoot;
-uniform float uShoulder; uniform vec2 uPivot, uFoot;
+uniform float uShoulder, uFluff; uniform vec2 uPivot, uFoot;
+float pgFluff(float z) { return smoothstep(-0.5, -0.35, z) * (1.0 - smoothstep(0.12, 0.27, z)) * (2.0 - smoothstep(-0.25, 0.05, z)); }   // 1 over the chest, up to 2 over the lower body (a standing penguin is pear-shaped)
 vec3 pgFold(vec3 p, float fold, float flap) {
   float c = cos(flap), s = sin(flap); p = vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z);
   float th = fold * 2.0944, ct = cos(th), st = sin(th); vec3 k = vec3(0.57735, 0.57735, -0.57735);
@@ -89,6 +91,8 @@ vec3 pgFold(vec3 p, float fold, float flap) {
 {
   float ax = abs(position.x), sx = position.x < 0.0 ? -1.0 : 1.0, wing = smoothstep(uShoulder, uShoulder + 0.03, ax);
   if (wing > 0.0) { vec3 n = pgFold(vec3(objectNormal.x * sx, objectNormal.y, objectNormal.z), aWing.y, sin(aWing.w) * aWing.x * 0.75); objectNormal = normalize(mix(objectNormal, vec3(n.x * sx, n.y, n.z), wing)); }
+  float bk = uFluff * aWing.z * (1.0 - wing) * (1.0 - aFoot) * pgFluff(position.z);
+  objectNormal.x /= 1.0 + bk; if (position.y < 0.0) objectNormal.y /= 1.0 + 0.6 * bk; objectNormal = normalize(objectNormal);
   float hb = smoothstep(0.24, 0.31, position.z) * 1.2 * aWing.z, hc = cos(hb), hs = sin(hb);
   objectNormal = vec3(objectNormal.x, objectNormal.y * hc - objectNormal.z * hs, objectNormal.y * hs + objectNormal.z * hc);
 }`)
@@ -98,12 +102,14 @@ vec3 pgFold(vec3 p, float fold, float flap) {
   if (wing > 0.0) {
     vec3 q = pgFold(vec3(ax - uShoulder, position.y - uPivot.x, position.z - uPivot.y), aWing.y, sin(aWing.w) * aWing.x * 0.75);
     q.x += aWing.y * (0.02 + 0.12 * max(-q.z, 0.0));
-    transformed = mix(transformed, vec3(sx * (uShoulder + q.x), uPivot.x + q.y, uPivot.y + q.z), wing);
+    transformed = mix(transformed, vec3(sx * (uShoulder * (1.0 + uFluff * aWing.z) + q.x), uPivot.x + q.y, uPivot.y + q.z), wing);
   }
   if (aFoot > 0.5) {
     float ph = -1.45 * aWing.z, fc = cos(ph), fs = sin(ph), dy = position.y - uFoot.x, dz = position.z - uFoot.y;
     transformed.y = uFoot.x + dy * fc - dz * fs; transformed.z = uFoot.y + dy * fs + dz * fc;
   }
+  float bk = uFluff * aWing.z * (1.0 - wing) * (1.0 - aFoot) * pgFluff(position.z);   // the fluffed-up lower body of a standing penguin
+  transformed.x *= 1.0 + bk; if (position.y < 0.0) transformed.y *= 1.0 + 0.6 * bk;
   float hb = smoothstep(0.24, 0.31, position.z) * 1.2 * aWing.z, hc = cos(hb), hs = sin(hb), hz = position.z - 0.25;   // a standing penguin holds its head forward: bill level, body upright
   if (hb > 0.0) { transformed.y = position.y * hc - hz * hs; transformed.z = 0.25 + position.y * hs + hz * hc; }
 }`);
@@ -183,7 +189,8 @@ function floeSpot(host, a) {
 const FLOAT = 0, PORP = 1, FLY = 2, CUR = 3, FLEE = 4, BACK = 5, HOP = 6, STAND = 7, WADDLE = 8, WALK = 9, SLIDE = 10, CLIMB = 11, DROP = 12;
 const iceState = (s) => s >= STAND && s <= CLIMB;
 const M_FLOAT = 0, M_TRAVEL = 1, M_CUR = 2, M_FLEE = 3, LEG_PORP = 0, LEG_FLY = 1;
-const STAND_PIT = 1.38, STAND_H = 0.47, PRONE_H = 0.2;
+const STAND_PIT = 1.38, STAND_H = 0.47, PRONE_H = 0.13;   // PRONE_H: a penguin on its belly (the slim body is about 0.23 thick, its belly 0.12 under the centre)
+const CHAIN = [0.2, 0.075, 0.02, 0.115, -0.24, 0.085];   // the hit spheres along the body axis: [z, radius] pairs in body lengths (head and neck, the widest part, the tapering rear), after the sections in models/penguins.js
 const splash = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
 
 /** the photo `info` of a sighted penguin by flag bits: 1 on ice, 2 on a berg, 4 colony with chicks (or a chick), 8 diving / leaping, 16 underwater flight */
@@ -506,7 +513,7 @@ class Pool {
         if (y <= wl && this.VY[i] < 0) { this.PS[i] = 0; this.AIR[i] = 0; y = wl; this.EVT[i] = this.T2[i] = R(0.4, 0.85); splash(x, wl, z, 0.12 + 0.06 * Math.min(L, 1.4), 'in', this.VY[i]); this.VY[i] = 0; }
       }
     } else if (st === FLOAT) {
-      y += ((wl - 0.06 * L) - y) * (1 - Math.exp(-dt * 5)); this.AIR[i] = 0; this.PS[i] = 0;
+      y += ((wl - 0.03 * L) - y) * (1 - Math.exp(-dt * 5)); this.AIR[i] = 0; this.PS[i] = 0;   // the slim body rides with its back just out of the water
       const sy = Math.sin(yaw), cy = Math.cos(yaw); let pw = 0.1 + Math.atan(_g.x * sy + _g.z * cy) * 0.7; rol = Math.atan(_g.x * cy - _g.z * sy) * 0.7;
       this.TM[i] -= dt;
       if (this.EV[i]) { this.EVT[i] -= dt; if (this.EV[i] === 1) pw = -0.45; else { amp = 0.5; this.WPH[i] += dt * 9; } fold = this.EV[i] === 1 ? 0.8 : 0.5; if (this.EVT[i] <= 0) this.EV[i] = 0; }
@@ -517,7 +524,7 @@ class Pool {
       const yMax = wl - 0.24 * L, floor = this.GRD[i] + 1.1 + 0.3 * L; yT = Math.max(Math.min(yT, yMax), Math.min(floor, yMax));
       this.VY[i] += (clamp((yT - y) * 1.3, -2.4, 2.4) - this.VY[i]) * ky; y += this.VY[i] * dt; if (y > yMax) { y = yMax; if (this.VY[i] > 0) this.VY[i] = 0; }
       pit += (clamp(Math.atan2(this.VY[i], Math.max(v, 0.6)), -0.85, 0.85) - pit) * (1 - Math.exp(-dt * 5));
-      const glide = Math.sin(t * 0.8 + this.PH[i] * 2) > 0.82 && st !== FLEE; amp = glide ? 0.05 : clamp(0.35 + 0.65 * v / 3.2, 0.2, 1); fold = glide ? 0.12 : 0; this.WPH[i] += dt * (7 + 2.6 * v);
+      const glide = Math.sin(t * 0.8 + this.PH[i] * 2) > 0.82 && st !== FLEE; amp = glide ? 0.05 : clamp(0.35 + 0.65 * v / 3.2, 0.2, 1); fold = glide ? 0.75 : 0; this.WPH[i] += dt * (7 + 2.6 * v);   // gliding: the flippers are laid back against the body
       rol = -clamp(angDiff(yaw, want) * 0.25, -0.35, 0.35) * Math.min(1, v / 2);
     }
     // a berg or an island in the way is the waypoint's business (pickWp); the shore shallows turn the animal (above)
@@ -750,7 +757,8 @@ class PenguinGroup {
     for (const pool of this.pools) for (let i = 0; i < pool.hi; i++) {
       if (!pool.ALIVE[i]) continue; const st = pool.ST[i]; if (iceState(st) || st === HOP) continue;
       const j = i * 3, L = pool.SZ[i], far = L + hull.max; if (Math.abs(pos.x - pool.P[j]) > far || Math.abs(pos.z - pool.P[j + 2]) > far || Math.abs(pos.y - pool.P[j + 1]) > far) continue;
-      best = Math.max(best, bump(hull, pos, vel, pool.P[j], pool.P[j + 1], pool.P[j + 2], 0.2 * L));
+      const cp = Math.cos(pool.PIT[i]), fx = Math.sin(pool.YAW[i]) * cp, fy = Math.sin(pool.PIT[i]), fz = Math.cos(pool.YAW[i]) * cp;   // the body axis (head forward, +pit = head up)
+      for (let k = 0; k < CHAIN.length; k += 2) best = Math.max(best, bump(hull, pos, vel, pool.P[j] + fx * CHAIN[k] * L, pool.P[j + 1] + fy * CHAIN[k] * L, pool.P[j + 2] + fz * CHAIN[k] * L, CHAIN[k + 1] * L));
     }
     return best;
   }

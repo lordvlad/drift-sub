@@ -253,11 +253,14 @@ export function createIslandPlaces(H) {
         let g;
         if (dd >= f.rho) g = -(dd - f.rho) * f.slope;
         else { const u = dd / f.rho, q = 1 - u * u; g = f.H * Math.pow(q, 0.8) + f.H * 0.14 * N.n1((x - f.sx) * 0.3 + f.o, (z - f.sz) * 0.3) * q; }
-        // a wave-cut platform: on some bearings a flat rock ledge ~0.8 m above the waterline, 3-8 m wide, at the foot of the dome (the haul-out spots of seals, groups/pinnipeds.js; pure function of the island, no rng)
+        // a wave-cut platform: on some bearings a flat rock ledge ~0.8 m above the waterline, 3-8 m wide, at the foot of the dome (the haul-out spots of seals, groups/pinnipeds.js; pure function of the island, no rng).
+        // It is a LOCAL shelf: it eases back into the dome's own flank over the first 2-8 m beyond the ledge, and where `arc` is partial it only lifts the flank by that share. (It used to be
+        // `max(g, sh * arc - 4 * (1 - arc))`, a -4 m shelf that outlived the ledge on every bearing with arc > 0 and, once the flank fell below -4 m, ended in a radial cliff of up to 30 m at each
+        // edge of the arc, which the 1.6 m seabed grid turned into rows of knife-like teeth; tools/world/saw.test.mjs guards the rule.)
         const ia = d > 1e-6 ? 1 / d : 0, arc = sstep(-0.3, 0.05, N0.n2((x - f.x) * ia * 1.8 + f.o * 0.7, (z - f.z) * ia * 1.8 - f.o * 0.4));
         if (arc > 0) {
-          const e = Math.max(0, dd - f.rho - (3 + 0.12 * f.rho)), sh = (0.8 + 0.12 * N.n1((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25) - e * 1.1) * arc - 4 * (1 - arc);
-          if (sh > g) g = sh;
+          const e = Math.max(0, dd - f.rho - (3 + 0.12 * f.rho)), sh = 0.8 + 0.12 * N.n1((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25) - e * 1.1;
+          if (sh > g) g += (sh - g) * arc * (1 - sstep(2, 8, e));
         }
         return g;
       }
