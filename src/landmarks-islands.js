@@ -4,7 +4,7 @@
  */
 import { PLUME } from './plumes.js';
 import { isletStack } from './landmarks-rock.js';
-import { rockCollider } from './templates.js';
+import { fitCollider } from './templates.js';
 import { islandTemplates } from './models/landmarks-island.js';
 import { mangroveTemplates } from './models/landmarks-mangrove.js';
 import { variant, FK } from './templates.js';
@@ -30,7 +30,7 @@ function boulders(f, c, rng, n, maxD, lo, hi, tintHex, sMax) {
     const rt = c.tint(tintHex, (rng() - 0.5) * 0.3);
     const tp = pickFrom(rng, c.T.rocks), yaw = rng() * 6.283, sy = s * R(rng, 0.8, 1.2);   // (the random stream in its old order)
     out.place(tp, x, y - s * 0.22, z, yaw, s, sy, s, c.nrm, 0.3, rt);
-    if (s >= 1.1) rockCollider(colliders, x, y - s * 0.22, z, s, sy);
+    if (s >= 1.1) fitCollider(colliders, 1, tp, x, y - s * 0.22, z, y, s, sy, s);
     if (rng() < 0.5) { const a = rng() * 6.283, d = s * R(rng, 0.9, 1.8), ps = s * R(rng, 0.15, 0.35) + 0.15, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d, py = c.ground(px, pz); if (py > lo - 1) out.place(pickFrom(rng, c.T.pebbles), px, py - ps * 0.2, pz, rng() * 6.283, ps, ps * 0.8, ps, c.nrm, 0.5, rt); }
   }
 }
@@ -59,8 +59,8 @@ function volisland(f, c, rng, L) {
     const y = c.ground(x, z), r = rng(), yaw = rng() * 6.283, sc = R(rng, 0.6, 1.5);
     if (y < -3) continue;
     if (r < 0.4) { out.place(pickFrom(rng, L.basalt), x, y - 0.25, z, yaw, sc, sc * R(rng, 0.8, 1.6), sc, c.nrm, 0.2, null); colliders.push(x, y + 0.9 * sc, z, 1.0 * sc, 1); }
-    else if (r < 0.8) { out.place(pickFrom(rng, L.lavaRocks), x, y - 0.1, z, yaw, sc, sc, sc, c.nrm, 0.3, null); if (sc > 1.1) colliders.push(x, y + 0.4 * sc, z, 0.8 * sc, 1); }
-    else { const s = R(rng, 0.5, 1.3), rt = c.tint(0x2e2c2a, (rng() - 0.5) * 0.25); const tp = pickFrom(rng, c.T.rocks), sy = s * R(rng, 0.8, 1.3); out.place(tp, x, y - s * 0.22, z, yaw, s, sy, s, c.nrm, 0.3, rt); rockCollider(colliders, x, y - s * 0.22, z, s, sy); }
+    else if (r < 0.8) { const tp = pickFrom(rng, L.lavaRocks); out.place(tp, x, y - 0.1, z, yaw, sc, sc, sc, c.nrm, 0.3, null); if (sc > 1.1) fitCollider(colliders, 1, tp, x, y - 0.1, z, y, sc, sc, sc); }
+    else { const s = R(rng, 0.5, 1.3), rt = c.tint(0x2e2c2a, (rng() - 0.5) * 0.25); const tp = pickFrom(rng, c.T.rocks), sy = s * R(rng, 0.8, 1.3); out.place(tp, x, y - s * 0.22, z, yaw, s, sy, s, c.nrm, 0.3, rt); fitCollider(colliders, 1, tp, x, y - s * 0.22, z, y, s, sy, s); }
   }
 }
 

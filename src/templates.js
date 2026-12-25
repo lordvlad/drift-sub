@@ -160,11 +160,26 @@ function fit(tpl, size, rng) {
 }
 
 /**
- * Collision sphere of a rock (rockTemplate) placed at height y with horizontal scale s and vertical scale sy; pushes [x, y, z, r, hardness 1] onto `list`.
- * Fitted over the five rock templates (unit size: widest ring ~1.0 just above the base, top at ~0.8): the sphere's top meets the rock's top and its
- * girth the widest ring, so the sub's hull meets the stone it sees, not an invisible dome above it. (It reads no random numbers: the decor stream is untouched.)
+ * Collision sphere of one placed template `tpl` (a rock, a coral head, a lava block ...) whose origin is at (x, yo, z), scaled sx / sy / sz, on ground of height gy: pushes
+ * [x, y, z, r, k] (k = hardness: 1 rock, 0.6 coral) onto `list`. Most of these are squat domes (a rock about 2.2 wide and 0.6 high above the seabed per unit scale, a brain coral 1.3 by 0.4),
+ * so a sphere that holds all of one is an invisible bubble twice its height. This sphere sits on the object's axis and is the least-squares sphere through the template's vertices above the
+ * ground (|p - c|^2 = r^2 is linear in the centre height and r^2 - cy^2: five sums): it meets the top and the ring where the object leaves the seabed, most of it is buried, and above
+ * the ground it hugs the shape. Its radius stays within `rmax` times the horizontal scale (the readers that keep animals off boulders take r as a footprint); past that the top is kept and
+ * the centre moves up. Reads no random numbers (the decor stream is untouched) and allocates nothing.
  */
-export function rockCollider(list, x, y, z, s, sy = s) { const r = 1.04 * s; list.push(x, y + 0.8 * sy - r, z, r, 1); }
+export function fitCollider(list, k, tpl, x, yo, z, gy, sx, sy, sz = sx, rmax = 1.5) {
+  const P = tpl.pos, N = tpl.count * 3, hs = Math.max(sx, sz); let n = 0, su = 0, suu = 0, sq = 0, suq = 0, top = 0;
+  for (let i = 0; i < N; i += 3) {
+    const u = P[i + 1] * sy + yo - gy; if (u < 0) continue;   // (the part under the seabed does not count)
+    const px = P[i] * sx, pz = P[i + 2] * sz, q = px * px + pz * pz + u * u;
+    n++; su += u; suu += u * u; sq += q; suq += u * q; if (u > top) top = u;
+  }
+  const det = suu * n - su * su;
+  if (n < 8 || det < 1e-9) { list.push(x, gy + 0.2 * sy, z, 0.9 * hs, k); return; }   // all but buried: a small sphere on the ground
+  let cy = (suq * n - su * sq) / (2 * det), r = Math.sqrt(Math.max(0, (suu * sq - su * suq) / det + cy * cy));
+  if (r > rmax * hs) { r = rmax * hs; cy = top - r; }
+  list.push(x, gy + cy, z, r, k);
+}
 
 function rockTemplate(rng, noise, detail) {
   let geo = new THREE.IcosahedronGeometry(1, detail);
