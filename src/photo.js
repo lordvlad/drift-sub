@@ -4,6 +4,7 @@ import { detectFlora, floraSeen, FLORA_VALUE } from './encyclopedia/flora-detect
 import { ruinSubjects } from './landmarks-ruins.js';
 import { registerSetting } from './settings.js';
 import { sea as waves } from './sea.js';
+import { inOverBand } from './periscope.js';
 
 const v = new THREE.Vector3(), tmp = new THREE.Vector3();
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -64,11 +65,12 @@ const ISLAND = new Set(['islet', 'volisland', 'cay', 'mangrove', 'iceberg']);   
 const OVER_BAND = 0.6;
 /**
  * Over-under split: fraction (0..1) of the frame height below the waterline, or null when the frame holds one medium. Only for a lens at the surface (|rel| <= OVER_BAND, rel = eye height
- * over the local waterline); the waterline then lies on the horizon row (view ray with a zero vertical component), found per column from the camera's own axes so a rolling hull tilts the line.
+ * over the local waterline); with the periscope out (`lift` m above the hull's eye) the hull at the surface counts too (inOverBand, periscope.js: the mast looks out over the waves, up to 2.5 m
+ * above them). The waterline then lies on the horizon row (view ray with a zero vertical component), found per column from the camera's own axes so a rolling hull tilts the line.
  * Allocation free.
  */
-function overUnder(camera, tanH, rel) {
-  if (Math.abs(rel) > OVER_BAND) return null;
+function overUnder(camera, tanH, rel, lift) {
+  if (!inOverBand(rel, lift, OVER_BAND)) return null;
   const m = camera.matrixWorld.elements, B = tanH / 2, A = B * camera.aspect, fy = -m[9], ry = m[1], uy = m[5];   // forward / right / up y components
   if (uy < 0.1) return null;
   let s = 0;
@@ -85,13 +87,13 @@ export const scorePhoto = (ctx) => pricePhoto(observePhoto(ctx), ctx.sampleLuma)
  * plain data. pricePhoto prices it later, once the rendered pixels are back from the GPU (the luma samples), so the shutter frame never waits for them.
  */
 export function observePhoto(ctx) {
-  const { camera, fauna, terrain, field, shafts, daylight, depth: depthIn, damage = 0, zoom = 1, blur = 0, profile = null, strobe = false, lamp = null, airborne = false } = ctx;
+  const { camera, fauna, terrain, field, shafts, daylight, depth: depthIn, damage = 0, zoom = 1, blur = 0, profile = null, strobe = false, lamp = null, airborne = false, lift = 0 } = ctx;
   const lit = ctx.lit ?? (lamp ? lamp.level > 0.3 : false);
   camera.updateMatrixWorld(true);
   const cp = camera.position, tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * 2;
   // ---- the medium of the eye: depth never goes below 0 (an eye above the water has depth 0 and `air` metres of height), `rel` = eye height over the local waterline ----
   const wl = ctx.waterline || ((x, z) => waves.waterline(x, z)), rel = cp.y - wl(cp.x, cp.z), air = Math.max(0, rel), depth = Math.max(0, depthIn ?? -cp.y);
-  const split = overUnder(camera, tanH, rel);   // fraction of the frame height below the waterline when the lens sits at the surface and both media are in frame, else null
+  const split = overUnder(camera, tanH, rel, lift);   // fraction of the frame height below the waterline when the lens (or, with the periscope out, the hull) sits at the surface and both media are in frame, else null
   const seen = new Map();
   const see = (sp, kind, len, x, y, z, maxDist, minFrac, key = sp.id, info = null, fl = null) => {
     const d = Math.hypot(x - cp.x, y - cp.y, z - cp.z);
@@ -195,12 +197,12 @@ export function observePhoto(ctx) {
   }
   const bw = field.biomeAt ? field.biomeAt(cp.x, cp.z) : null;
   return { seen, calf, calfValue: w.sp ? w.sp.value : 0, floraInFrame, coral, weed, rays, rayStr, landmarks, bw: bw && { ...bw }, ph: daylight.phase, depth, air, rel, split,
-    lit, strobe, lamp: lamp && { level: lamp.level, mode: lamp.mode }, blur, damage, zoom, fov: camera.fov, profile, airborne };
+    lit, strobe, lamp: lamp && { level: lamp.level, mode: lamp.mode }, blur, damage, zoom, fov: camera.fov, profile, airborne, lift };
 }
 
 /** Prices an observation (observePhoto); sampleLuma(nx, ny, rad): mean luma 0..1 of the rendered picture around an NDC point (null: everything counts as lit). */
 export function pricePhoto(o, sampleLuma = null) {
-  const { seen, calf, calfValue, floraInFrame, coral, weed, rays, rayStr, landmarks, bw, ph, depth, air, rel, split, lit, strobe, lamp, blur, damage, zoom, fov, profile, airborne } = o;
+  const { seen, calf, calfValue, floraInFrame, coral, weed, rays, rayStr, landmarks, bw, ph, depth, air, rel, split, lit, strobe, lamp, blur, damage, zoom, fov, profile, airborne, lift = 0 } = o;
   // ---- recognisability: an animal or plant only counts (price, species list, metadata, encyclopedia) when it is big enough to make out and not lost in the dark ----
   const litAt = (x, y, frac) => !sampleLuma || strobe || sampleLuma(x, y, clamp(frac * 0.2, 0.01, 0.06)) >= 0.045;
   for (const [id, e] of [...seen]) {
@@ -290,7 +292,7 @@ export function pricePhoto(o, sampleLuma = null) {
   const value = Math.max(1, Math.round(total));
   Object.assign(bd, {
     v: 1, value, total: r3(total), base: r3(base0), seascape: { ...sea, flat: r3(flat), lightF: r3(lightF), landmarks: landmarks.length }, scenicSum: r3(scenic), animalsSum: r3(animals), reefSum: r3(reef), noteMult: r3(mult), gate: r3(gate), best: r3(best), qualified,
-    inputs: { blur: r3(blur), sharp0: r3(sharp0), sharp: r3(sharp), depth: r3(depth), air: r3(air), rel: r3(rel), over: split === null ? null : r3(split), airborne: !!airborne, subjectAir: subjAir, phase: ph, damage: r3(damage), zoom, fov: Math.round(fov * 10) / 10, lit, strobe: !!strobe, lamp: lamp ? { level: r3(lamp.level), mode: lamp.mode } : null, ambient: r3(ambient), lumaSampled: !!sampleLuma, profile },
+    inputs: { blur: r3(blur), sharp0: r3(sharp0), sharp: r3(sharp), depth: r3(depth), air: r3(air), rel: r3(rel), over: split === null ? null : r3(split), airborne: !!airborne, subjectAir: subjAir, ...(lift > 0 ? { periscope: r3(lift) } : {}), phase: ph, damage: r3(damage), zoom, fov: Math.round(fov * 10) / 10, lit, strobe: !!strobe, lamp: lamp ? { level: r3(lamp.level), mode: lamp.mode } : null, ambient: r3(ambient), lumaSampled: !!sampleLuma, profile },
     consts: { PRICE, FLOOR, fishMul: 1.5, LANDMARK_VALUE, RUIN_VALUE, FLORA_VALUE, K: { ...K } },
   });
   // composition fingerprint: species + rough group size + which third of the frame + scenery buckets + depth band + light

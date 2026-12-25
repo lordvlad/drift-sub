@@ -58,6 +58,7 @@ export const ITEMS = [
   { id: 'stab',   group: 'Lights & lenses', name: 'Optical image stabilizer', price: 7000, effect: 'A gyro-stabilised lens: shake and motion blur in snapshots are reduced by more than half, and the crosshair trembles less.' },
   { id: 'stab2',  group: 'Lights & lenses', name: 'Gyro stabilizer Mk II', price: 16000, requires: 'stab', effect: 'A second gyro stage: shake and blur die away almost the moment you ease off the thrust, and the crosshair stays calm.' },
   { id: 'strobe', group: 'Lights & lenses', name: 'Strobe light',       price: 9000, effect: 'A toggle in the viewfinder: the shutter fires a bright flash that lights a dark shot (2 s to recharge).' },
+  { id: 'periscope', group: 'Lights & lenses', name: 'Periscope', price: 5500, effect: 'A telescoping mast with a camera head: raises the viewfinder 1.5 m above the hull, so a sub just under the surface can take pictures above the waves, and half over, half under water.' },
   { id: 'hydro',  group: 'Instruments', name: 'Hydrophone',             price: 8000, effect: 'Listen mode: a compass arc at the top shows bearing and distance of whales, orcas, dolphins and giant squid within 250 m, with soft pings.' },
   { id: 'sonar',  group: 'Instruments', name: 'Sonar ping',             price: 12000, effect: 'Pings by itself every 12 s: a small round radar at the top left shows animals and places within 120 m for a while.' },
   { id: 'minisub', group: 'Instruments', name: 'Mini sub',              price: 12000, effect: 'A small camera drone you can detach from the camera view (G): fly it up to 40 m from your sub, take pictures from its point of view, and call it back with one tap.' },
@@ -150,7 +151,7 @@ export class Fleet {
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),
-      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'), nav: h('nav'), map: h('map'), buoys: this.buoyCount(),
+      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), periscope: h('periscope'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'), nav: h('nav'), map: h('map'), buoys: this.buoyCount(),
     };
   }
 

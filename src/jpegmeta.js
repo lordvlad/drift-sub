@@ -3,6 +3,7 @@
  * (UTF-8: description, keywords, source URL), so the visible animals, the recognised reef life (corals, sponges, weeds) and the game's address
  * travel with the picture.
  */
+import { labelRel } from './periscope.js';
 const enc = new TextEncoder();
 const ascii = (s) => enc.encode(String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\x20-\x7e]/g, '?'));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -45,7 +46,8 @@ export function pricingJson(p) {
 export function pricingLine(p) {
   const f = (a, n) => (a || []).slice().sort((x, y) => y.amt - x.amt).slice(0, n).map((x) => `${x.name || x.kind || x.type}${x.n > 1 ? ' x' + x.n : ''} ${Math.round(x.amt)}`);
   const parts = [...f(p.subjects, 4), ...f(p.flora, 2), ...f(p.scenic, 2)], mult = (p.mult || []).map(([l, m]) => `${l} x${m.toFixed(2)}`);
-  const where = !p.inputs ? '' : p.inputs.air > 0.3 ? `${p.inputs.air.toFixed(1)} m above the waves` : p.inputs.rel >= -0.3 ? 'at the surface' : `${Math.round(p.inputs.depth)} m`;   // old pricing JSON without `rel`: depth only
+  const i = p.inputs, lift = (i && i.periscope) || 0, rl = i && i.rel !== undefined ? labelRel(i.rel, lift) : 0;   // with the periscope out the line speaks for the hull (like the album text), not for the mast head
+  const where = !i ? '' : rl > 0.3 ? `${rl.toFixed(1)} m above the waves` : rl >= -0.3 ? 'at the surface' : `${Math.round(lift ? -rl : i.depth)} m`;   // old pricing JSON without `rel`: depth only
   return `Value ${p.value} pearls (composition ${p.key}): ${parts.join(', ') || 'seascape'}${mult.length ? '; ' + mult.join(', ') : ''}; ${p.inputs ? `${p.inputs.rel === undefined ? Math.round(p.inputs.depth) + ' m' : where}, ${p.inputs.phase}, blur ${p.inputs.blur}` : ''}`.replace(/[;,\s]+$/, '');
 }
 const NS_DRIFT = 'https://lordvlad.github.io/drift-sub/ns/1.0/';

@@ -13,15 +13,18 @@ import { stealth, alarm } from '../fauna.js';
 import { setMaxShots } from '../album.js';
 import { addStyle, addTool, registerIcons } from '../ui.js';
 import { ib } from '../icons.js';
+import { ripples } from '../ripples.js';
 import { HydrophoneHud, Sonar } from './equipment-hud.js';
 
 const LAMP_BODY = 'M7 3h10l-2 6H9z M9 9v11a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1V9 M12 13v2';
 const BOLT = 'M13 2L4 14h7l-1 8 9-12h-7z';
 const PHONES = 'M3 14v-2a9 9 0 0 1 18 0v2 M3 14h3v6H5a2 2 0 0 1-2-2z M21 14h-3v6h1a2 2 0 0 0 2-2z';
+const PERISCOPE = 'M10 21V7a2 2 0 0 1 2-2h7v4h-5v12 M8 21h8 M16.5 7h.01';
 registerIcons({
   lampRed: LAMP_BODY + ' M3.5 4.5a5 5 0 0 0 0 5 M20.5 4.5a5 5 0 0 1 0 5',
   strobe: BOLT, strobeOff: BOLT + ' M3 3l18 18',
   hydro: PHONES, hydroOff: PHONES + ' M3 3l18 18',
+  periscope: PERISCOPE, periscopeOff: PERISCOPE + ' M3 3l18 18',
 });
 
 const STROBE_COOLDOWN = 2;
@@ -29,6 +32,7 @@ const $ = (id) => document.getElementById(id);
 
 let G, hydro, sonar, st, strobeOn = false, strobeCool = 0, flashT = 0;
 let hydroBtn, strobeBtn, strobeAmb, strobePt, strobeFog = 0, fired = false;
+let periBtn, periShown = -1, pierceT = 0;
 const rigs = new WeakMap();
 
 /** Make everything that depends on the owned items match the active sub (called on init and on every fleet change). */
@@ -36,13 +40,18 @@ function apply() {
   st = G.fleet.stats();
   stealth.noise = st.noise; G.noiseFactor = st.noise; G.sub.noise = st.noise; G.audio.noise = st.noise; G.audio.hydro = !!st.hydro;
   setMaxShots(G.fleet.albumSlots());
-  hydroBtn.hidden = !st.hydro; strobeBtn.hidden = !st.strobe; sonar.set(!!st.sonar);
+  hydroBtn.hidden = !st.hydro; strobeBtn.hidden = !st.strobe; periBtn.hidden = !st.periscope; sonar.set(!!st.sonar);
   if (!st.hydro && hydro.on) hydro.set(false);
   if (!st.strobe) strobeOn = false;
-  iconHydro(); iconStrobe();
+  iconHydro(); iconStrobe(); iconPeri();
 }
 const iconHydro = () => ib(hydroBtn, hydro.on ? 'hydro' : 'hydroOff', hydro.on ? 'Hydrophone: listening (H)' : 'Hydrophone: off (H)');
 const iconStrobe = () => { ib(strobeBtn, strobeOn ? 'strobe' : 'strobeOff', strobeOn ? 'Strobe: on (R)' : 'Strobe: off (R)'); strobeBtn.classList.toggle('cool', strobeOn && strobeCool > 0); };
+/** the periscope button follows the mast's state in the game (`game.periscope`: want / ok, main.js); disabled while a mini game holds the sub or the mini sub flies */
+function iconPeri() {
+  const p = G.periscope, on = p.want, ok = p.ok; periShown = (on ? 1 : 0) + (ok ? 2 : 0);
+  ib(periBtn, on ? 'periscope' : 'periscopeOff', on ? 'Periscope: out (V)' : 'Periscope: in (V)'); periBtn.disabled = !ok;
+}
 
 function toggleHydro() {
   if (!st.hydro) return;
@@ -55,10 +64,27 @@ function toggleStrobe() {
   if (strobeOn) warmStrobe();
   G.bus.emit('equipment', { kind: 'strobe', on: strobeOn });
 }
+function togglePeriscope() {
+  const p = G.periscope;
+  if (!st.periscope || !p.ok || !G.viewfinder) return;
+  p.want = !p.want; iconPeri(); G.say(p.want ? 'periscope extended' : 'periscope retracted');
+  G.bus.emit('equipment', { kind: 'periscope', on: p.want });
+}
 // ---------- strobe ----------
 const strobeLights = (on) => { if (on) { G.scene.add(strobeAmb); G.scene.add(strobePt); } else { G.scene.remove(strobeAmb); G.scene.remove(strobePt); } };
 /** compile the shader variants with the extra lights once, when the strobe is armed, so the first flash does not hitch */
 function warmStrobe() { strobeLights(true); try { G.renderer.compile(G.scene, G.camera); } catch { /* compile is only a warm-up */ } strobeLights(false); }
+// ---------- periscope ----------
+/** where the mast cuts the waterline a small ring spreads from it now and then (faster with the sub's speed): the mast is out, its base below the surface, its head above it */
+function pierce(dt) {
+  const m = G.subModel.periscope;
+  if (!m || m.len < 0.05) return;
+  const x = m.base.x, z = m.base.z, wl = G.sea.waterline(x, z);
+  if (m.base.y > wl + 0.02 || m.tip.y < wl) return;
+  pierceT -= dt; if (pierceT > 0) return;
+  const sp = Math.min(1, G.sub.speed / 4); pierceT = 0.5 - 0.25 * sp;
+  ripples.ring(x, z, 0.01 + 0.015 * sp, 0.04, 1.5, 0.26, 0.9);
+}
 /** main.js emits 'capture' { phase: 'before', cam, flags, h } (h: render height in px) right before the snapshot render and { phase: 'after' } right after it */
 function onCapture(e) {
   const fl = $('flash');
@@ -111,6 +137,7 @@ export const equipment = {
 #hydroHud[hidden]{display:none}
 body.vf #hydroHud{display:none}
 #tools button.cool,#vfBar button.cool{opacity:.4}
+#vfBar button:disabled{opacity:.4;cursor:default}
 #flash.go.strobe{animation:strobeFlash 1s ease-out}
 @keyframes strobeFlash{0%{opacity:1}35%{opacity:.7}100%{opacity:0}}`);
     hydro = new HydrophoneHud(game); sonar = new Sonar(game);
@@ -118,10 +145,14 @@ body.vf #hydroHud{display:none}
     strobeBtn = document.createElement('button'); strobeBtn.id = 'vfStrobe'; ib(strobeBtn, 'strobeOff', 'Strobe: off (R)');
     strobeBtn.addEventListener('click', (e) => { toggleStrobe(); e.currentTarget.blur(); });
     $('vfBar').querySelector('.vfR').appendChild(strobeBtn);   // right of the shutter, after the lamp button
+    periBtn = document.createElement('button'); periBtn.id = 'vfPeri'; periBtn.hidden = true; ib(periBtn, 'periscopeOff', 'Periscope: in (V)');
+    periBtn.addEventListener('click', (e) => { togglePeriscope(); e.currentTarget.blur(); });
+    $('vfBar').querySelector('.vfL').prepend(periBtn);   // outermost on the left, so the album button stays next to the shutter and both sides of the bar keep three buttons at most
     strobeAmb = new game.THREE.AmbientLight(0xe8f6ff, 0); strobePt = new game.THREE.PointLight(0xffffff, 0, 90, 1.4);
     addEventListener('keydown', (e) => {
       if (e.repeat || panelOpen()) return;
       if (e.code === 'KeyH') toggleHydro(); else if (e.code === 'KeyR' && game.viewfinder && !game.detached) toggleStrobe();   // while the mini sub is out R is rise
+      else if (e.code === 'KeyV' && game.viewfinder && !e.ctrlKey && !e.metaKey) togglePeriscope();
     });
     game.bus.on('capture', onCapture);
     game.fleet.onChange(apply);
@@ -133,6 +164,7 @@ body.vf #hydroHud{display:none}
     stealth.lamp = red ? 0 : level * game.daylight.darkness;   // only white light at night startles
     tintLamps(red, level);
     if (strobeCool > 0) { strobeCool = Math.max(0, strobeCool - dt); if (strobeCool === 0) iconStrobe(); }
+    if (st.periscope) { const p = game.periscope; if ((p.want ? 1 : 0) + (p.ok ? 2 : 0) !== periShown) iconPeri(); pierce(dt); }
     sonar.update(dt, !panelOpen()); hydro.update(dt);
   },
 };

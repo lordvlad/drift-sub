@@ -43,6 +43,7 @@ import { announceFestive } from './features/season.js';
 import './groups/deep.js';   // dark-sea species (registers bestiary pages at import time)
 import './groups/pelagic.js';   // open-ocean and cave / wreck species (registers bestiary pages at import time)
 import { registerSetting } from './settings.js';
+import { PERI, periEase, periStep, periOffset, periAvailable, labelRel } from './periscope.js';
 
 // debug settings (src/settings.js, hidden menu): chase camera distance, base field of view, visibility (fog) and daylight brightness multipliers; defaults change nothing
 const DBG = { chase: 1, fov: 62, vis: 1, bright: 1 };
@@ -306,12 +307,15 @@ function layoutZoomGauge() {
   const end = (e) => { if (e.pointerId === drag) drag = null; }; zg.addEventListener('pointerup', end); zg.addEventListener('pointercancel', end);
 }
 let vf = false, vfBlend = 0, wantSnap = false, rt = null, snapBusy = false, snapPending = 0, snapQueue = Promise.resolve();
+/** periscope (src/periscope.js, toggle in features/equipment.js): `want` is the player's choice, `k` the mast position 0..1 (eased in time), `lift` the eye's offset applied by the last vfPose call (m) */
+const peri = { want: false, k: 0, lift: 0, get ok() { return periAvailable(fst.periscope, mini.on, sub.pinned, sub.calm); } };
 const vfEl = $('vf');
 const vfCross = $('vfCross');
 
 function setViewfinder(on) {
   if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
   if (!on && mini.on) recallMini();   // leaving the camera view always calls the mini sub back first
+  if (!on) peri.want = false;   // leaving the camera view retracts the mast
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
   if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
   if (on) {   // the landmark lists a picture reads (photo.js observePhoto: 220 m, islands 800 m) are cached per cell: fill new cells while the view glides into the eye, not in the shutter frame
@@ -408,6 +412,9 @@ function vfPose(pos, quat) {
   if (act === sub) pos.copy(sub.pos).addScaledVector(sub.fwd, 1.0); else pos.copy(act.pos).addScaledVector(act.fwd, 0.33);   // the mini's eye is its nose dome
   pos.y += act === sub ? 0.12 : 0.03;
   quat.setFromEuler(_eul.set(-act.pitch, act.yaw, 0)).multiply(q180);
+  // the periscope lifts the main sub's eye straight up (world up: the mast stays upright while the hull pitches and rolls); the view direction is unchanged
+  peri.lift = act === sub && peri.k > 0 ? periOffset(peri.k, PERI.lift, pos.y, field.heightAt(pos.x, pos.z)) : 0;
+  pos.y += peri.lift;
 }
 const blobOf = (cv, q) => new Promise((res) => cv.toBlob(res, 'image/jpeg', q));
 /** Motion blur of a shot taken right now: amount 0..1 (prices the shot) plus the smear vector in frame heights (dx, dy) and radial scale. */
@@ -506,9 +513,9 @@ function captureSnapshot() {
   const blur = motionBlur(snapCam.fov), damage = act.damage;
   // smeared (moving sub) and flipped on the GPU; the readback runs in the background (no stall of this frame)
   const pixels = renderer.readRenderTargetPixelsAsync(smearPass(rt, w, h, blur), 0, 0, w, h, new Uint8Array(w * h * 4));
-  const obs = observePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active, airborne: !!act.airborne,
+  const obs = observePhoto({ camera: snapCam, fauna, terrain, field, shafts, daylight, depth: -act.pos.y, damage, zoom, blur: blur.amount, profile: fleet.active, airborne: !!act.airborne, lift: peri.lift,
     lit: lampLevel > 0.3, lamp: { level: lampLevel, mode: lampMode }, strobe: flags.strobe });
-  const meta = metaLine({ rel: Math.round(obs.rel * 100) / 100, depth: -act.pos.y, phase: daylight.phase, state: weather.state });   // "25 m deep", "at the surface" or "2.4 m above the waves"
+  const meta = metaLine({ rel: Math.round(labelRel(obs.rel, peri.lift) * 100) / 100, depth: -act.pos.y, phase: daylight.phase, state: weather.state });   // "25 m deep", "at the surface" or "2.4 m above the waves"; read at the hull (labelRel), so a periscope that looks out of the water is "at the surface"
   const eye = [act.pos.x, act.pos.y, act.pos.z];   // where the picture was taken (read by the terrain pages after the shot is stored)
   return { pixels, w, h, obs, meta, eye, damage, lens: lensSnap(snapCam), t: Date.now(), zoom };
 }
@@ -662,6 +669,7 @@ function applyFleet() {
   if (lampMode === 'red' && !fst.redLight) { lampMode = 'on'; lampLabel(); }
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
   miniBtn.hidden = !fst.mini; if (!fst.mini) recallMini(false); else warmMini();
+  if (!fst.periscope) peri.want = false;
   $('vfZoom').hidden = fst.zoomLevels.length < 2; zoom = clamp(zoom, ...zoomRange()); zoomLabel();
   setIntroText(input.touchUI);
 }
@@ -677,7 +685,7 @@ function swapSub(id) {
   subModel.group.position.copy(old.group.position); subModel.group.rotation.copy(old.group.rotation);
   sub.setModel(subModel);
   fleet.switchTo(id);   // moves hull damage to the new sub, then applyFleet() applies its stats
-  lampLevel = 0;
+  lampLevel = 0; peri.want = false; peri.k = 0; subModel.setPeriscope(0, PERI.lift);   // the mast of the old sub is gone: the new one starts retracted
   note(tr('sub: {name}', { name: to.name }));
   bus.emit('swap', { id });
   return true;
@@ -738,7 +746,7 @@ function frame(now) {
     numbered().forEach((b, i) => { b.dataset.key = String(i + 1); });
     const mark = (sel, k) => document.querySelectorAll(sel).forEach((n) => { n.dataset.key = k; });
     mark('#albumClose, #viewClose, #vfExit, .fpanel button[id$="Close"], #donateX', 'Esc');   // encyclopedia buttons and tabs carry their own data-key
-    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#vfMini', 'G'); mark('#miniLever', 'W S');
+    mark('#viewPrev', '←'); mark('#viewNext', '→'); mark('#shutter', tr('Space')); mark('#vfZoom', '+ −'); mark('#vfLamp', 'L'); mark('#vfMini', 'G'); mark('#vfPeri', 'V'); mark('#miniLever', 'W S');
     mark('#mapBtn', '8'); mark('#navMapBox.canmap', '8');   // the minimap opens the Full map on a double tap (features/nav-hud.js sets .canmap with the item)
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
@@ -773,6 +781,9 @@ function frame(now) {
   cam.look.lerp(_tmp, 1 - Math.exp(-dt * 8));
   camera.lookAt(cam.look);
   baseFov += ((DBG.fov + Math.min(8, sub.speed * 0.8)) - baseFov) * 0.1;
+  // periscope: out while the camera view is open and the sub is free; in again when the view closes, the mini sub flies or a mini game holds the sub
+  if (peri.want && !(vf && peri.ok)) peri.want = false;
+  peri.k = periStep(peri.k, peri.want, dt); subModel.setPeriscope(periEase(peri.k), PERI.lift);
   // viewfinder: glide from the chase camera into the sub's own eye
   vfBlend += ((vf ? 1 : 0) - vfBlend) * (1 - Math.exp(-dt * 7));
   if (vfBlend < 0.002) vfBlend = 0; else if (vfBlend > 0.998) vfBlend = 1;
@@ -864,7 +875,7 @@ const game = { worldKept, camAir: false, camWater: 1, sky, sea, THREE, scene, ca
   bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */
-  get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini,
+  get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini, periscope: peri,
   /** true once any sub has floated at the waterline (localStorage 'drift-surfaced', set by sub.js); surface content (commissions, logbook rows) waits for it */
   get surfaced() { try { return localStorage.getItem('drift-surfaced') === '1'; } catch { return false; } } };
 /** `__game.climate(x, z, out?)` = climateAt (a fresh result object when `out` is omitted); `.at` writes into a shared object; `.mul(speciesOrId, x, z)` the species affinity there; `.spot(zone, hemi, nx, nz)` the nearest zone centre */
@@ -874,7 +885,7 @@ for (const f of FEATURES) f.init(game);
 requestAnimationFrame((n) => { last = n; frame(n); });
 window.__sim = { smearPass, get snapPending() { return snapPending; },
   bestiary, encyclopedia, drawCracks, setViewfinder, scorePhoto, album, wallet, store, weather, sub, fauna, terrain, field, camera, scene, input, renderer, seed,
-  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, developSnapshot, storeSnapshot, motionBlur, mini, detachMini, recallMini, get act() { return act; },
+  fleet, swapSub, setZoom, stepZoom, snapCam, captureSnapshot, developSnapshot, storeSnapshot, motionBlur, mini, periscope: peri, detachMini, recallMini, get act() { return act; },
   get zoom() { return zoom; }, get lastShot() { return lastShot; }, get stats() { return fst; },
 };
 

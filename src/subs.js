@@ -7,20 +7,25 @@ import { buildSquid } from './models/sub-squid.js';
 import { buildManta } from './models/sub-manta.js';
 import { buildBarracuda } from './models/sub-barracuda.js';
 import { buildLemon } from './models/sub-lemon.js';
+import { attachMast } from './models/periscope-mast.js';
 
 /**
  * Submarine models. Contract for every type: createSubModel(type) returns
- * { group, prop, disc, setLamps(level 0..1), setHidden(bool), propZ (local z of the propeller, for bubbles), radius (sphere of the buoyancy samples and surface effects, m), hull (collision capsule(s), hull.js; finishModel fits it) }.
+ * { group, prop, disc, setLamps(level 0..1), setHidden(bool), setPeriscope(k, lift) (periscope mast, not on the mini sub), propZ (local z of the propeller, for bubbles), radius (sphere of the buoyancy samples and surface effects, m), hull (collision capsule(s), hull.js; finishModel fits it) }.
  * Nose points +z; group.rotation.order = 'YXZ'.
  */
 export const SUB_TYPES = ['lemon', 'manta', 'barracuda', 'squid'];
 
+/** local z of each sub's periscope mast on the hull's top (models/periscope-mast.js; the mini sub has none) */
+const MAST_Z = { lemon: 0.65, manta: 0.3, barracuda: 0.7, squid: 0.1 };   // ahead of the Lemon's conning tower, off the Barracuda's dorsal fin and the squid's mantle stripe
 export function createSubModel(type = 'lemon') {
-  if (type === 'lemon') return lemonModel();
-  if (type === 'manta') return mantaModel();
-  if (type === 'barracuda') return barracudaModel();
-  if (type === 'squid') return squidModel();
-  throw new Error('unknown sub type ' + type);
+  let m;
+  if (type === 'lemon') m = lemonModel();
+  else if (type === 'manta') m = mantaModel();
+  else if (type === 'barracuda') m = barracudaModel();
+  else if (type === 'squid') m = squidModel();
+  else throw new Error('unknown sub type ' + type);
+  return attachMast(m, MAST_Z[type]);   // model.setPeriscope(k, lift) / model.periscope
 }
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
