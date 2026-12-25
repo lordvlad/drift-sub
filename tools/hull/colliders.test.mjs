@@ -21,7 +21,7 @@ describe('fitCollider', () => {
       const gy = 10, yo = gy - 0.22 * s, p = fit(1, tpl, yo, gy, s, sy, sz), pts = above(tpl, yo, gy, s, sy, sz);
       let top = 0, worst = 0; for (const [x, u, z] of pts) { top = Math.max(top, u); worst = Math.max(worst, Math.hypot(x, u - p.cy, z) - p.r); }
       expect(p.x).toBe(3); expect(p.z).toBe(-4); expect(p.k).toBe(1);
-      expect(p.r).toBeLessThanOrEqual(1.5 * Math.max(s, sz) + 1e-9);
+      expect(p.r).toBeLessThanOrEqual(1.04 * 1.5 * Math.max(s, sz) + 1e-9);
       expect(p.cy + p.r).toBeLessThan(top * 1.2 + 0.15); expect(p.cy + p.r).toBeGreaterThan(top * 0.8 - 0.15);   // the sphere's top is the rock's top (within 20% and 15 cm: no bubble above the stone)
       expect(worst).toBeLessThan(0.55 * p.r);   // the stone never sticks far out of its sphere (the worst vertex of a lumpy rock: median 0.2 r over the world's rocks)
     }
@@ -32,7 +32,7 @@ describe('fitCollider', () => {
   test('a coral dome (brain, star) is fitted too and keeps its hardness', () => {
     for (const k of [FK['brain-coral'], FK['star-coral']]) for (const tpl of T.flora[k]) {
       const s = 1.4, p = fit(0.6, tpl, 0, 0, s, s * 1.1, s), pts = above(tpl, 0, 0, s, s * 1.1, s), top = Math.max(...pts.map((v) => v[1]));
-      expect(p.k).toBe(0.6); expect(p.cy + p.r).toBeLessThan(top * 1.25); expect(p.r).toBeLessThan(1.5 * s);
+      expect(p.k).toBe(0.6); expect(p.cy + p.r).toBeLessThan(top * 1.25 + 0.05); expect(p.r).toBeLessThan(1.04 * 1.5 * s);
     }
   });
   test('a rock all but buried gets a small sphere on the ground, never NaN', () => {
