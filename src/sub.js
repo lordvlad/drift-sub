@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { bus } from './bus.js';
 import { registerSetting } from './settings.js';
 import { sea } from './sea.js';
+import { HEAT_FROM, HEAT_GAIN, HEAT_COOL, HEAT_RELEASE, HEAT_CAP, HEAT_CAP_SPEED, HEAT_CRAWL } from './autopilot/heat.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
-/** Motor overheating. Heat rises when the sub runs above HEAT_FROM of its full-power top speed (boost about doubles that), cools faster the slower it goes. */
-const HEAT_FROM = 0.6, HEAT_GAIN = 0.0365, HEAT_COOL = 0.034, HEAT_RELEASE = 0.55, HEAT_CAP = 0.35, HEAT_CAP_SPEED = 0.38, HEAT_CRAWL = 1.5;
+/** Motor overheating. Heat rises when the sub runs above HEAT_FROM of its full-power top speed (boost about doubles that), cools faster the slower it goes. The constants live in autopilot/heat.js (the autopilot's duty cycle and its offline model use the same numbers). */
 /** debug settings (src/settings.js): burst = thrust factor while boosting (default 1.6), heat = motor heat on, damage = hull damage on (off: nothing ever raises `damage`) */
 const DBG = { burst: 1.6, heat: true, damage: true };
 registerSetting({ id: 'sub.burst', group: 'Sub', label: 'Burst thrust factor (x, 1.6 = normal)', type: 'number', min: 1, max: 6, step: 0.1, value: 1.6, apply: (v) => { DBG.burst = v; } });
@@ -30,7 +30,7 @@ export class Sub {
     this.fwd = new THREE.Vector3(0, 0, 1);
     this.yaw = 0; this.pitch = 0; this.roll = 0; this.yawRate = 0; this.pitchRate = 0;
     this.throttle = 0; this.omega = 0; this.speed = 0; this.vf = 0; this.propAngle = 0;
-    this.t = 0; this.touchedGround = 0;
+    this.t = 0; this.touchedGround = 0; this.bumpN = 0;   // bumpN: contacts so far (every one cuts the engine; the autopilot counts them)
     this.propPos = new THREE.Vector3(); this.limit = 0;
     /** surface state (see _medium), read by everyone: phi = submerged fraction 0..1 (1 = fully under), water = waterline height under the sub (m), air = hull centre above that (m, negative under),
      *  airborne = phi < 0.05 and not touching the ground, floating = at the waterline (|air| < 1.2 R, not airborne, surface trim on or phi < 0.95) */
@@ -69,7 +69,7 @@ export class Sub {
   }
   /** impact at speed `spd` against something of hardness k (rock 1 .. sand 0.15). Gentle touches are free. */
   hit(spd, k) {
-    this.bumped = true; this.throttle = 0;   // any contact cuts the engine (the controls reset the thrust lever, see main.js)
+    this.bumped = true; this.bumpN++; this.throttle = 0;   // any contact cuts the engine (the controls reset the thrust lever, see main.js)
     if (!DBG.damage) return;   // invulnerable: the contact still cuts the engine (above), nothing else happens
     if (this.hitCool > 0 || spd < 0.6) return;
     this.hitCool = 0.35;

@@ -51,6 +51,8 @@ The light follows your clock: dawn, day, evening and night. Above the waves the 
 
 Aurora ribbons of green and violet light drift across the night sky over the polar seas, and show through the surface from below.
 
+The game remembers where you left your submarine.
+
 Ocean currents flow in deep open water and carry your submarine, small drifters and marine snow along; the map marks the ones you have drifted through.
 
 The sea has climates. Warm turquoise reefs lie near the equator, the water turns cooler and greyer further out and cold and dark near the poles, and different animals live in each. The minimap shows the water temperature and the map has a climate layer.
@@ -75,6 +77,8 @@ Equipment belongs to one submarine and does not move to another. Gear you alread
 The periscope lifts the camera above the hull, so you can photograph above the waves and half over, half under water.
 
 Navigation is bought once and works on every submarine. It adds a round minimap at the top left that always shows the way you are heading, your position as latitude and longitude, a bearing rail along the top, and two buoys you can drop and steer back to. Tap the minimap to show or hide the rail. Double tap it to open the full map, once you own that. Buoy extensions in the submarine menu raise the buoys to twelve. The sonar pings by itself every few seconds and shows animals and places near you on the same minimap, with a thin arc around the rim that fills until the next ping. You can make the minimap bigger or smaller: hold it and drag, drag the small handle on its rim, or press plus and minus while it is selected.
+
+The autopilot flies you to the target you set on the map, even while you are away.
 
 There is no health bar. Hard bumps damage the hull and can break the camera. A repair kit in the submarine menu fixes it.
 

@@ -64,6 +64,7 @@ export const ITEMS = [
   { id: 'minisub', group: 'Instruments', name: 'Mini sub',              price: 12000, effect: 'A small camera drone you can detach from the camera view (G): fly it up to 40 m from your sub, take pictures from its point of view, and call it back with one tap.' },
   { id: 'nav',    group: 'Instruments', shared: true, name: 'Navigation',  price: 9000,  effect: 'A round minimap at the top left with your position as latitude and longitude, and a bearing rail along the top (tap the minimap to show or hide it). Includes 2 buoys to drop (B) and steer back to. Applies to all submarines.' },
   { id: 'map',    group: 'Instruments', shared: true, name: 'Full map',    price: 14000, requires: 'nav', effect: 'A chart of everything you have seen so far: terrain, depth, places and climate (8, or double tap the minimap). Pick a place or a buoy on it to set your course. Applies to all submarines.' },
+  { id: 'autopilot', group: 'Instruments', shared: true, name: 'Autopilot', price: 20000, requires: 'map', effect: 'Flies your sub to the target you set on the map, as fast as the motor allows, and keeps going while you are away (N). Steer yourself and it hands the helm back. Applies to all submarines.' },
   { id: 'buoy1',  group: 'Instruments', shared: true, buoys: 2, name: 'Buoy extension I',   price: 2000, requires: 'nav',   effect: '+2 buoys (4 in total). Applies to all submarines.' },
   { id: 'buoy2',  group: 'Instruments', shared: true, buoys: 3, name: 'Buoy extension II',  price: 4500, requires: 'buoy1', effect: '+3 buoys (7 in total). Applies to all submarines.' },
   { id: 'buoy3',  group: 'Instruments', shared: true, buoys: 5, name: 'Buoy extension III', price: 9000, requires: 'buoy2', effect: '+5 buoys (12 in total). Applies to all submarines.' },
@@ -151,7 +152,7 @@ export class Fleet {
       heatGain: b.heat * (h('sink2') ? 0.55 : h('sink1') ? 0.75 : 1),   // motor heat-up rate: the sub's own character x heat sinks (see sub.js, motor)
       coolRate: h('pump2') ? 1.8 : h('pump1') ? 1.4 : 1,                // motor cool-down speed multiplier (coolant pump)
       stabilizer: h('stab2') ? 2 : h('stab') ? 1 : 0, heatProof: h('heat'),
-      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), periscope: h('periscope'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'), nav: h('nav'), map: h('map'), buoys: this.buoyCount(),
+      redLight: h('redlight'), wide: h('wide'), strobe: h('strobe'), periscope: h('periscope'), hydro: h('hydro'), sonar: h('sonar'), mini: h('minisub'), nav: h('nav'), map: h('map'), autopilot: h('autopilot'), buoys: this.buoyCount(),
     };
   }
 

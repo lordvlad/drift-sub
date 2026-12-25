@@ -10,6 +10,8 @@ import { buildDecorTemplates } from './models/flora.js';
 import { Terrain, CS } from './terrain.js';
 import { makeTerrainMaterial, makeDecorMaterial, shared } from './materials.js';
 import { Sub } from './sub.js';
+import { createResume, placeSafely } from './resume.js';
+import { restoreAtBoot } from './features/autopilot.js';   // the autopilot's offline catch-up (the rest of it is a feature)   // resume where you left off: the kept world remembers the sub's place
 import { MiniSub } from './minisub.js';
 import { createSubModel } from './subs.js';
 import { Fleet, SUBS } from './fleet.js';
@@ -139,7 +141,29 @@ const weather = new Weather(() => {
 const [sx, sz] = field.findStart();
 sub.pos.set(sx, Math.min(-12, field.heightAt(sx, sz) + 9), sz);
 sub.yaw = Math.random() * 6.28;
-terrain.update(sx, sz, 99);
+// resume where you left off (src/resume.js): the kept world remembers the sub's place; the listeners are registered here, before the features' own (the sync's hide handler runs after them)
+const resume = createResume({ ls: localStorage, seed, kept: worldKept });
+const rs = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, hold: false };   // one reused object: the tick runs every frame
+const resumeState = () => { rs.x = sub.pos.x; rs.z = sub.pos.z; rs.y = sub.pos.y; rs.yaw = sub.yaw; rs.pitch = sub.pitch; rs.hold = !!(sub.pinned || sub.calm || mini.on || sub.airborne); return rs; };
+const resumeFlush = (why) => resume.flush(resumeState(), why);
+addEventListener('visibilitychange', () => { if (document.hidden) resumeFlush('hidden'); });
+addEventListener('pagehide', () => resumeFlush('pagehide'));
+let resumed = '';
+{ const rec = resume.load();
+  if (rec) {
+    const p = placeSafely(rec, { heightAt: field.heightAt, radius: sub.hull.max, maxDepth: fst.maxDepth, start: [sx, sz, sub.pos.y] });
+    sub.pos.set(p.x, p.y, p.z); sub.yaw = p.yaw; sub.pitch = p.pitch; sub.vel.set(0, 0, 0); sub.throttle = 0; resumed = p.how || 'saved';
+  } }
+{ // an autopilot that was underway (or arrived) when the page closed: the offline model says where the sub is now (the record holds the route, the resume record the position it left)
+  const ap = restoreAtBoot({ seed, kept: worldKept, fleet, field, sub });
+  if (ap) { resume.set({ x: ap.x, z: ap.z, y: ap.y, yaw: ap.yaw, pitch: 0, hold: false }); resumed = 'autopilot'; }
+}
+terrain.update(sub.pos.x, sub.pos.z, 99);
+if (resumed) {   // the chunks are built: push the hull out of any rock or coral that now stands where it was saved (the ground may have changed with a generator fix)
+  const z0 = new THREE.Vector3();
+  for (let i = 0; i < 4; i++) { const H = sub.hull.place(sub.pos, sub.pitch, sub.yaw, 0); terrain.collide(H.c, z0, H); sub.pos.copy(H.c).sub(H.off); }
+  sub.vel.set(0, 0, 0); sub.bumped = false;
+}
 fauna.init(sub);
 
 // ---------- UI / input ----------
@@ -316,7 +340,7 @@ function setViewfinder(on) {
   if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
   if (!on && mini.on) recallMini();   // leaving the camera view always calls the mini sub back first
   if (!on) peri.want = false;   // leaving the camera view retracts the mast
-  vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on;
+  vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on; vfLook.yaw = vfLook.pitch = 0;
   if (on) fsBanner.hidden = true;   // the mouse stays captured between the sub view and the camera view
   if (on) {   // the landmark lists a picture reads (photo.js observePhoto: 220 m, islands 800 m) are cached per cell: fill new cells while the view glides into the eye, not in the shutter frame
     const { x, z } = act.pos;
@@ -407,11 +431,13 @@ const miniInput = {
 };
 const snapCam = new THREE.PerspectiveCamera(VF_FOV, 1, 0.1, 320), q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _eul = new THREE.Euler(0, 0, 0, 'YXZ'), _vq = new THREE.Quaternion(), _vp = new THREE.Vector3();
+/** camera-only aim while the autopilot flies (rad, added to the sub's yaw and pitch in vfPose); the hull is not turned by aiming then */
+const vfLook = { yaw: 0, pitch: 0 };
 /** the sub's eye: front viewport, level horizon, looking where the nose points */
 function vfPose(pos, quat) {
   if (act === sub) pos.copy(sub.pos).addScaledVector(sub.fwd, 1.0); else pos.copy(act.pos).addScaledVector(act.fwd, 0.33);   // the mini's eye is its nose dome
   pos.y += act === sub ? 0.12 : 0.03;
-  quat.setFromEuler(_eul.set(-act.pitch, act.yaw, 0)).multiply(q180);
+  quat.setFromEuler(_eul.set(-(act.pitch + (act === sub ? vfLook.pitch : 0)), act.yaw + (act === sub ? vfLook.yaw : 0), 0)).multiply(q180);
   // the periscope lifts the main sub's eye straight up (world up: the mast stays upright while the hull pitches and rolls); the view direction is unchanged
   peri.lift = act === sub && peri.k > 0 ? periOffset(peri.k, PERI.lift, pos.y, field.heightAt(pos.x, pos.z)) : 0;
   pos.y += peri.lift;
@@ -588,6 +614,19 @@ function angLerp(a, b, k) { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d 
   cam.pos.set(sub.pos.x - Math.sin(sub.yaw) * 6, sub.pos.y + 1.6, sub.pos.z - Math.cos(sub.yaw) * 6);
 }
 
+/** move the sub in one step (the autopilot's offline catch-up): build the terrain there, push the hull out of anything solid, no camera swoosh, no false 'jump' for the round-the-world counter */
+function relocate(x, y, z, yaw) {
+  sub.pos.set(x, y, z); if (yaw !== undefined) sub.yaw = yaw;
+  sub.pitch = sub.pitchRate = sub.yawRate = 0; sub.vel.set(0, 0, 0); sub.throttle = 0;
+  terrain.update(x, z, 99);
+  const z0 = new THREE.Vector3();
+  for (let i = 0; i < 4; i++) { const H = sub.hull.place(sub.pos, sub.pitch, sub.yaw, 0); terrain.collide(H.c, z0, H); sub.pos.copy(H.c).sub(H.off); }
+  sub.vel.set(0, 0, 0); sub.bumped = false;
+  if (game.circ) game.circ.skip();
+  cam.yaw = sub.yaw; cam.pitch = 0;
+  cam.pos.set(sub.pos.x - Math.sin(sub.yaw) * 6, sub.pos.y + 1.6, sub.pos.z - Math.cos(sub.yaw) * 6); cam.look.copy(sub.pos);
+}
+
 const tmpC = new THREE.Color(), _clim = { w: {} };
 const SUN_UNDER = new THREE.Vector3(0.3, 1, 0.2).normalize(), _litC = new THREE.Color();
 function updateWater(camY, dt) {
@@ -727,7 +766,7 @@ function frame(now) {
   const t = shared.uTime.value;
   fitMsgs(dt);
 
-  const inp = !started ? idleInput : vf ? vfInput : input;
+  let inp = !started ? idleInput : vf ? vfInput : input;
   // dynamic resolution
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 2) {
@@ -750,6 +789,13 @@ function frame(now) {
     mark('#mapBtn', '8'); mark('#navMapBox.canmap', '8');   // the minimap opens the Full map on a double tap (features/nav-hud.js sets .canmap with the item)
   }
   document.body.classList.toggle('kbhint', input.hints && !input.touchUI);
+  // the autopilot (features/autopilot.js) hands the sub its own controls while it flies; panels never stop it. In the camera view the aiming then moves a camera-only look offset, the hull keeps its course
+  let apOn = false;
+  { const ap = game.autopilot, a = ap && !mini.on ? ap.pre(dt, started, vf) : null; if (a) { inp = a; apOn = true; } }
+  if (vf && apOn) {
+    const k = 0.002 / zoom, lx = input.takeLookX(), ly = input.takeLookY();
+    vfLook.yaw = clamp(vfLook.yaw - lx * k - input.turn * 0.9 * dt / zoom, -1.3, 1.3); vfLook.pitch = clamp(vfLook.pitch - ly * k, -0.9, 0.9);
+  } else if (vfLook.yaw || vfLook.pitch) { const d = Math.exp(-dt * 6); vfLook.yaw = Math.abs(vfLook.yaw) < 1e-3 ? 0 : vfLook.yaw * d; vfLook.pitch = Math.abs(vfLook.pitch) < 1e-3 ? 0 : vfLook.pitch * d; }
   // the main sub idles (pinned, engines off) while the mini is out; the player's sub (`act`) drives fauna, terrain, bubbles and audio
   sub.update(dt, mini.on ? idleInput : inp, terrain, field, fauna);
   if (mini.on) {
@@ -872,7 +918,7 @@ const gate = shaderGate(renderer, scene, camera);   // new shader programs link 
 resize(); addEventListener('resize', resize);
 // plug-in features (src/features.js) get the whole game state
 const game = { worldKept, camAir: false, camWater: 1, sky, sea, THREE, scene, camera, renderer, canvas, field, terrain, fauna, sub, fleet, wallet, album, store, bestiary, encyclopedia, daylight, weather, audio, input,
-  bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
+  bubbles, snow, shafts, surface, say, toast, bus, params, swapSub, relocate, vfLook, resume, resumeState, resumeFlush, get resumed() { return resumed; }, setViewfinder, get subModel() { return subModel; }, get viewfinder() { return vf; }, get zoom() { return zoom; },
   get lampLevel() { return lampLevel; }, get lampMode() { return lampMode; }, setLampMode(m) { lampMode = m; lampLabel(); say(tr('lamps {mode}', { mode: tr(lampMode) })); },
   /** the Sub the player flies right now: the mini sub while it is detached (features that look at where the player is use this), else `sub` */
   get active() { return act; }, get detached() { return mini.on; }, mini, detachMini, recallMini, periscope: peri,

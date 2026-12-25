@@ -41,6 +41,11 @@ export function createLocal({ ls, idb, hash = chunkHash }) {
       }
       out.album = (await idb.keys('album')).length; out.gallery = (await idb.keys('gallery')).length; out.pictures = out.album + out.gallery;
       const s = keptSeed(); if (s != null) out.tiles = (await idb.tileKeys(s)).length;
+      if (s != null) {   // the freshest of the device-local and the synced position record (src/resume.js)
+        let best = null;
+        for (const k of ['drift-pos-' + s, 'drift-resume-' + s]) { try { const r = JSON.parse(ls.getItem(k) || 'null'); if (r && Number.isFinite(r.x) && Number.isFinite(r.z) && (!best || r.t > best.t)) best = r; } catch { /* unreadable */ } }
+        out.pos = best && { x: best.x, z: best.z };
+      }
       return out;
     },
 

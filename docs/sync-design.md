@@ -21,7 +21,7 @@ Everything the player owns stays in sync between their devices, optionally. No c
 
 ## What is stored where today (source of truth for the sync allow list)
 
-- `localStorage`: `drift-*` keys (wallet, fleet via `store`, bestiary / encyclopedia progress, logbook, commissions, settings, `drift-seed`, `drift-beacons-<seed>`, `drift-regions-<seed>`, `drift-currents-<seed>`, `drift-nav-*`, `drift-gallery`, `drift-enc-hints` ...). Inventory them with a grep of `localStorage` before building; keep an explicit allow list (device-local things such as `drift-lang`, `drift-debug*`, `drift-nav-size`, fullscreen hints stay local).
+- `localStorage`: `drift-*` keys (wallet, fleet via `store`, bestiary / encyclopedia progress, logbook, commissions, settings, `drift-seed`, `drift-beacons-<seed>`, `drift-regions-<seed>`, `drift-currents-<seed>`, `drift-resume-<seed>` (where the sub was left: written coarsely, its frequent device-local twin `drift-pos-<seed>` is not synced), `drift-autopilot` (the autopilot's underway / arrived record with its route: written coarsely, its 5 s twin `drift-autopilot-live` is not synced; the larger `wall` wins a pull), `drift-nav-*`, `drift-gallery`, `drift-enc-hints` ...). Inventory them with a grep of `localStorage` before building; keep an explicit allow list (device-local things such as `drift-lang`, `drift-debug*`, `drift-nav-size`, fullscreen hints stay local).
 - IndexedDB: `drift-album` (src/album.js: records + image blobs), `drift-gallery` (`frames`), `drift-seamap` (`tiles`, per seed), pursuit and canyon records DBs (hidden games: synced as data, never named in UI).
 
 ## Folder layout: append-only segments (decided after discussion)

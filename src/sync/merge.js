@@ -2,6 +2,7 @@
  * Merge rules for the few synced localStorage values that only ever grow, so a pulled remote value is combined with the local one instead of replacing it
  * (local.js apply, normal pulls only; a restore writes the remote value as it is). Pure: strings in, string out; unreadable input never throws.
  *
+ * `drift-resume-<seed>` (where the sub was left): the record with the larger `t` (mergeNewest); `drift-autopilot`: the record with the larger `wall`.
  * `drift-circ-<seed>` (round-the-world progress) = JSON { v: 1, nx, nz, ax, az, done }:
  *   ax, az   field-wise max (the travelled distance along each axis only grows)
  *   done     the larger of the two (0 = not yet; a non-zero value is never lost)
@@ -23,9 +24,20 @@ export function mergeCirc(local, remote) {
   return JSON.stringify({ v: 1, nx: num(far.nx), nz: num(far.nz), ax: Math.max(num(a.ax), num(b.ax)), az: Math.max(num(a.az), num(b.az)), done: Math.max(num(a.done), num(b.done)) });
 }
 
+const RESUME_RE = /^drift-resume-(-?\d+)$/;
+/** the newer of two position records (`drift-resume-<seed>`, JSON { v: 1, t, ... }): the larger `t` wins, a tie or an unreadable side takes the remote value */
+export function mergeNewest(local, remote, field = 't') {
+  const a = parse(local), b = parse(remote);
+  if (!a || !Number.isFinite(a[field])) return remote;
+  if (!b || !Number.isFinite(b[field])) return local;
+  return a[field] > b[field] ? local : remote;
+}
+
 /** the value to write for `key` when `remote` is pulled while `local` (string or null) is there; keys without a rule take the remote value */
 export function mergeKv(key, local, remote) {
   if (local == null || local === remote) return remote;
   if (CIRC_RE.test(key)) return mergeCirc(local, remote);
+  if (RESUME_RE.test(key)) return mergeNewest(local, remote);
+  if (key === 'drift-autopilot') return mergeNewest(local, remote, 'wall');
   return remote;
 }

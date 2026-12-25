@@ -181,5 +181,8 @@ export function summarize(s) {
   for (const m of Object.values(s.tb)) for (const [, n] of Object.values(m)) tiles += n;
   for (const m of Object.values(s.tiles)) tiles += Object.keys(m).length;
   const pearls = Number(s.kv['drift-pearls']) || 0, album = Object.keys(s.idb.album || {}).length, frames = Object.keys(s.idb.gallery || {}).length;
-  return { pearls, fleet: owned, pages, stars, pictures: album + frames, album, gallery: frames, tiles, seed: s.kv[SEED_KEY] };
+  const seed = s.kv[SEED_KEY];
+  let pos = null;   // where the sub was left (src/resume.js), shown as a place in the dialogs
+  try { const r = JSON.parse(s.kv['drift-resume-' + (Number(seed) | 0)] || 'null'); if (r && Number.isFinite(r.x) && Number.isFinite(r.z)) pos = { x: r.x, z: r.z }; } catch { /* unreadable */ }
+  return { pearls, fleet: owned, pages, stars, pictures: album + frames, album, gallery: frames, tiles, seed, pos };
 }

@@ -10,6 +10,7 @@ import { addStyle } from '../ui.js';
 import { ib } from '../icons.js';
 import { useBus } from '../ui/index.js';
 import { saveBlobAs, pickZipFile } from '../sync/zip.js';
+import { fmtPos, navSeed } from '../nav.js';
 import { messageFor } from '../sync/manager.js';
 import { bridge } from '../platform.js';
 
@@ -39,7 +40,11 @@ const when = (ms) => (ms ? new Date(ms).toLocaleString(locale(), { dateStyle: 'm
 const nf = (n) => Number(n || 0).toLocaleString(locale());
 const size = (b) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + ' GB' : b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
 
+/** where the sub was left, as the lat / lon label of the game (only for the world this device plays: the labels follow the seed) */
+const placeOf = (s) => { if (!s || !s.pos || s.seed == null || (Number(s.seed) | 0) !== navSeed()) return ''; const g = fmtPos(s.pos.x, s.pos.z); return g.lat + ' ' + g.lon; };
+
 function Side({ title, at, s, newer }) {
+  const place = placeOf(s);
   return (
     <div class={'col' + (newer ? ' newer' : '')}>
       <h3>{title}</h3>
@@ -49,6 +54,7 @@ function Side({ title, at, s, newer }) {
       <div class="row"><span>{t('Encyclopedia pages')}</span><b>{nf(s.pages)}</b></div>
       <div class="row"><span>{t('Pictures')}</span><b>{nf(s.pictures)}</b></div>
       <div class="row"><span>{t('Map')}</span><b>{t('{n} tiles', { n: nf(s.tiles) })}</b></div>
+      {place && <div class="row"><span>{t('Position')}</span><b>{place}</b></div>}
     </div>
   );
 }

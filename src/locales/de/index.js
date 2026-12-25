@@ -30,6 +30,7 @@ import './mangrove-shore.js';   // mudskipper, fiddler crab and upside-down jell
 import './mangrove-fish.js';   // archerfish, mangrove fry, tarpon and juvenile lemon sharks
 import './nav.js';   // navigation HUD, shop items Navigation and Full map
 import './map.js';   // Map panel
+import './autopilot.js';   // the Autopilot item and its messages
 import './climate.js';   // climate zones: zone names, temperature, zone-change message, Climate map layer, hint phrases
 import './sync.js';   // device sync dialog, title screen entry and messages
 import './mangrove.js';   // the mangrove coast: map label, the shallow-water hint

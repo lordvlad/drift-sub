@@ -69,6 +69,7 @@ addStyle(`#mapPanel .fbar{align-items:baseline}#mapPanel .fbar .ib{align-self:ce
 body.kbhint #mapPanel .mp-b [data-key]::after,body.kbhint #mapPanel .mp-zc [data-key]::after{top:-4px;bottom:auto;transform:translate(-50%,-100%)}
 @media (max-width:560px){.mp-list{max-height:42%}#mapPanel .fbar{flex-wrap:wrap;row-gap:0}#mapPanel .mp-pills{order:5;flex:1 0 100%;margin:4px 0 0;overflow-x:auto;scrollbar-width:none}#mapPanel .mp-pills::-webkit-scrollbar{display:none}#mapPanel .mp-pills .ctab{min-height:36px;padding:0 12px;font-size:14px}
 .mp-zc{right:6px;width:40px}.mp-rw{right:54px;bottom:8px}.mp-ro{font-size:12px}.mp-b{width:62px;font-size:10.5px}.mp-leg{bottom:46px}.mp-zl{bottom:46px}.mp-cl.cz{bottom:108px}}
+@media (max-width:440px){.mp-bar{gap:2px}.mp-b{width:calc((100vw - 24px) / 7);font-size:9.5px}}
 @media (max-height:520px){.mp-b span{display:none}.mp-bar{padding-top:4px}}`);
 
 // ---- actions (buttons and keys) ----
@@ -226,7 +227,7 @@ const Cap = ({ label, children }) => <div class="mp-b">{children}<span>{t(label)
 export function MapPanel({ game }) {
   const cvRef = useRef(), stageRef = useRef(), roRef = useRef(), zRef = useRef(), viewRef = useRef();
   const [info, setInfo] = useState({ bounds: undefined }), [, bump] = useReducer((n) => n + 1, 0);
-  useBus(['nav', 'maplayer', 'currents'], () => { if (ctl.view) ctl.view.invalidate(); });
+  useBus(['nav', 'maplayer', 'currents', 'autopilot'], () => { if (ctl.view) ctl.view.invalidate(); });
   useEffect(() => { const id = setInterval(bump, 1500); return () => clearInterval(id); }, []);
 
   useLayoutEffect(() => {
@@ -289,7 +290,7 @@ export function MapPanel({ game }) {
   }, []);
 
   const v = viewRef.current, sm = game.seamap, enabled = sm.enabled, empty = info.bounds !== undefined && (!info.bounds || (!!v && !v.loading && !v.hasGround()));
-  const hasTarget = !!getTarget();
+  const hasTarget = !!getTarget(), ap = game.autopilot, showAp = !!(ap && ap.owned && hasTarget);
   return (
     <>
       <div class="mp-stage" ref={stageRef}>
@@ -317,6 +318,7 @@ export function MapPanel({ game }) {
         <Cap label="Track"><IconButton icon="mpTrack" label="Track on / off" keyHint="T" class={ctl.track ? 'on' : ''} aria-pressed={ctl.track} onClick={act.track} /></Cap>
         <Cap label="Currents"><IconButton icon="mpCurrent" label="Ocean currents on / off" keyHint="S" class={ctl.currents ? 'on' : ''} aria-pressed={ctl.currents} onClick={act.currents} /></Cap>
         <Cap label="Layers"><IconButton icon="mpLayers" label="Map layers" keyHint="L" onClick={act.layers} /></Cap>
+        {showAp && <Cap label="Autopilot"><IconButton icon="autopilot" label={ap.active ? 'Autopilot: on (N)' : 'Autopilot (N)'} keyHint="N" class={ap.active ? 'on' : ''} aria-pressed={ap.active} disabled={!ap.active && !ap.usable} onClick={() => ap.toggle()} /></Cap>}
         <Cap label="Clear target"><IconButton icon="close" label="Clear target" disabled={!hasTarget} onClick={act.clear} /></Cap>
       </div>
     </>

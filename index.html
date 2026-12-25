@@ -107,7 +107,7 @@
   #sgIcons { position: absolute; left: calc(100% + 54px); bottom: 0; display: flex; gap: 8px; }   /* loudness / heat: bottom right of the left lever, clear of the speed label at rest */
   #sgIcons .sgI { width: 30px; height: 30px; display: none; place-items: center; }
   #sgIcons .sgI svg { width: 26px; height: 26px; filter: drop-shadow(0 1px 4px #0008); }
-  #sgIcons .sgI.on { display: grid; } #sgIcons .y { color: #ffd21f; } #sgIcons .r { color: #ff5d4d; }
+  #sgIcons .sgI.on { display: grid; } #sgIcons .y { color: #ffd21f; } #sgIcons .c { color: #7fdcff; } #sgIcons .r { color: #ff5d4d; }
   #sgIcons .flash { animation: sgFlash .7s steps(2, jump-none) infinite; } @keyframes sgFlash { 0% { opacity: 1; } 100% { opacity: .15; } }
   body.vf #tools, body.vf #speedGauge, body.vf #hud, body.vf #gauge, body.vf #dock, body.vf #fsBanner { display: none !important; }
   body.vf #msgs { top: calc(max(4.5%, var(--sat, 0px)) + 80px); }
@@ -204,7 +204,7 @@
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="speedGauge"><div id="sgIcons"><i class="sgI" id="sgNoiseI"></i><i class="sgI" id="sgHeatI"></i></div><div id="sgTicks"></div><div id="sgTarget" hidden></div><div id="sgNow"><b id="speed"></b></div></div>
+<div id="speedGauge"><div id="sgIcons"><i class="sgI" id="sgNoiseI"></i><i class="sgI" id="sgHeatI"></i><i class="sgI" id="sgAutoI"></i></div><div id="sgTicks"></div><div id="sgTarget" hidden></div><div id="sgNow"><b id="speed"></b></div></div>
 <div id="gauge"><div id="gTicks"></div><div id="gMark"><span id="gVal"></span></div></div>
 <div id="tools"><button id="modeBtn" title="Switch between touch / keyboard+mouse controls"></button><button id="bookBtn" title="Encyclopedia"></button><button id="albumBtn" title="Snapshot album"></button><button id="timeBtn" title="Time of day (auto = your clock)"></button><button id="waveBtn" title="Sea state"></button><button id="soundBtn"></button><button id="fsBtn" hidden></button></div>
 <div id="touchui"><div id="joy"><b class="jl">◀</b><b class="jr">▶</b><div id="knob"></div></div><div id="lever"><b class="lu">▲</b><b class="ld">▼</b><div id="lknob"></div></div></div>

@@ -463,10 +463,13 @@ export class MapView {
       }
       g.setLineDash([]);
     }
-    // route to the target: the copy of it nearest the sub
+    // route to the target: the copy of it nearest the sub; while the autopilot flies, its planned route (the rest of it, in the sub's frame) instead of the straight line
     if (tg) {
-      const tx = (tg.x + frameShift(tg.x, sub.x) - ox) * s, tz = (tg.z + frameShift(tg.z, sub.z) - oz) * s;
-      g.beginPath(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,210,31,.9)'; g.setLineDash([9, 6]); g.moveTo(sx0, sz0); g.lineTo(tx, tz); g.stroke(); g.setLineDash([]);
+      const tx = (tg.x + frameShift(tg.x, sub.x) - ox) * s, tz = (tg.z + frameShift(tg.z, sub.z) - oz) * s, ap = this.game.autopilot, R = ap && ap.active && ap.route.length > 3 ? ap.route : null;
+      g.beginPath(); g.lineWidth = 2; g.setLineDash([9, 6]);
+      if (R) { g.strokeStyle = 'rgba(127,220,255,.95)'; g.moveTo(sx0, sz0); for (let i = Math.min(ap.seg + 1, (R.length >> 1) - 1); i < R.length >> 1; i++) g.lineTo((R[2 * i] - ox) * s, (R[2 * i + 1] - oz) * s); }
+      else { g.strokeStyle = 'rgba(255,210,31,.9)'; g.moveTo(sx0, sz0); g.lineTo(tx, tz); }
+      g.stroke(); g.setLineDash([]);
       this._label(g, targetName(tg) + ' \u00b7 ' + fmtDist(dist(sub.x, sub.z, tg.x, tg.z)), tx, tz, true, '#ffd21f');
     }
     // beacons

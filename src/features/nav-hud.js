@@ -120,6 +120,14 @@ function drawMap(px, pz) {
     else if (ty === 'wreck') { c.fillStyle = '#f2fbff'; c.fillRect(x - 2.5 * sc, y - 2 * sc, 5 * sc, 4 * sc); }
     else { c.fillStyle = '#d8f3ff'; c.beginPath(); c.arc(x, y, 2.3 * sc, 0, TAU); c.fill(); }
   }
+  // the autopilot's route: the rest of it as a thin cyan line from the sub (the minimap is drawn about the sub: plain differences in the frame)
+  { const ap = G.autopilot;
+    if (ap && ap.active && ap.route.length > 3) {
+      const P = ap.route, n = P.length >> 1; let i0 = Math.min(ap.seg + 1, n - 1);
+      c.strokeStyle = 'rgba(127,220,255,.85)'; c.lineWidth = Math.max(1, 1.4 * sc); c.setLineDash([4 * sc, 3 * sc]); c.beginPath(); c.moveTo(h, h);
+      for (let i = i0; i < n; i++) c.lineTo(h + (P[2 * i] - px) * k, h + (P[2 * i + 1] - pz) * k);
+      c.stroke(); c.setLineDash([]);
+    } }
   // beacons and the target (the target stays pinned to the rim when out of range)
   for (let i = wpN - 1; i >= 0; i--) {
     const w = wps[i], dx = w.fx - px, dz = w.fz - pz, d2 = dx * dx + dz * dz;
@@ -297,16 +305,25 @@ function slow() {
 // ---- target chip, position text, world markers ----
 function chipUpdate(px, pz, py) {
   const w = wpN && wps[0].tg ? wps[0] : null;
-  const show = !!w && (chipT > 0 || w.d < CHIP_NEAR);
+  const ap = G.autopilot, apOn = !!(ap && ap.active), show = !!w && (chipT > 0 || w.d < CHIP_NEAR || apOn);
   chip.classList.toggle('on', show);
   if (!w) return;
   if (chipName.textContent !== w.name) chipName.textContent = w.name;
   const g = fmtPos(w.x, w.z), p = g.lat + ' ' + g.lon; if (chipPos.textContent !== p) chipPos.textContent = p;
-  const ln = t('Bearing') + ' ' + fmtBearing(w.brg) + ' · ' + fmtDist(w.d) + (w.hy ? ' · ' + fmtDepthDiff(w.y - py) : '');
+  const ln = apOn && ap.line ? ap.line : t('Bearing') + ' ' + fmtBearing(w.brg) + ' · ' + fmtDist(w.d) + (w.hy ? ' · ' + fmtDepthDiff(w.y - py) : '');
+  apBtnUpdate(w, ap, apOn);
   if (chipLine.textContent !== ln) chipLine.textContent = ln;
   const rel = Math.round(angleDiff(hd, w.brg) / 2) * 2;
   if (rel !== lastChipRot) { lastChipRot = rel; chipArr.style.transform = 'rotate(' + rel + 'deg)'; }
 }
+/** the autopilot button of the chip: there when the item is owned and a target is set, lit while it flies, greyed while the sub cannot use it */
+function apBtnUpdate(w, ap, apOn) {
+  const own = !!(ap && ap.owned), vis = own && !!w, dis = vis && !apOn && !ap.usable, k = (vis ? 1 : 0) | (apOn ? 2 : 0) | (dis ? 4 : 0);
+  if (k === apBtnK) return; apBtnK = k;
+  apBtn.hidden = !vis; apBtn.classList.toggle('on', apOn); apBtn.disabled = dis;
+  apBtn.title = apBtn.ariaLabel = t(apOn ? 'Autopilot: on (N)' : 'Autopilot (N)');
+}
+let apBtn = null, apBtnK = -1;
 const tmp = { w: {} };
 let tempR = 1e9;
 function posUpdate(px, pz) {
@@ -360,6 +377,7 @@ body.touch #navGrip{display:none}
 #navChipArr{flex:none;width:28px;height:28px;fill:${GOLD};stroke:#04141f;stroke-width:1.2;stroke-linejoin:round}
 #navChip .nm{min-width:0;display:flex;flex-direction:column;gap:1px;font-size:12px;line-height:1.3}#navChip .l1{display:flex;gap:8px;align-items:baseline;min-width:0}
 #navChip b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#navChip i{font-style:normal;font-size:11px;opacity:.75;white-space:nowrap}#navChip .l2{font-weight:600;white-space:nowrap}
+#navChipAp{flex:none;color:#dff6ff;background:#ffffff1a;border:1px solid #9fe3ff33;cursor:pointer;font:inherit;width:32px!important;height:32px!important}#navChipAp svg{width:18px;height:18px}#navChipAp[hidden]{display:none}#navChipAp.on{background:#7fdcff33;border-color:#7fdcffaa;color:#7fdcff}#navChipAp:disabled{opacity:.4;cursor:default}
 #navChipX{flex:none;color:#dff6ff;background:#ffffff1a;border:1px solid #9fe3ff33;cursor:pointer;font:inherit;width:32px!important;height:32px!important}#navChipX svg{width:16px;height:16px}
 #navWorld{position:absolute;inset:0;overflow:hidden}#navWorld[hidden]{display:none}
 .nw{position:absolute;left:0;top:0;width:0;height:0;opacity:0;pointer-events:none;will-change:transform,opacity}
@@ -386,12 +404,13 @@ const feature = {
       + '<svg id="navArrow" viewBox="-10 -10 20 20" aria-hidden="true"><path d="M0-8L6 7 0 4-6 7z"/></svg><canvas id="navTop"></canvas>'
       + '<i id="navGrip" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M4 12L12 4M8 13.5L13.5 8"/></svg></i></div>'
       + '<div id="navPos" hidden><span></span><span></span><span class="tp"></span></div></div>'
-      + '<div id="navChip" hidden><svg id="navChipArr" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-10L8 9 0 5-8 9z"/></svg><div class="nm"><div class="l1"><b></b><i></i></div><div class="l2"></div></div><button id="navChipX" class="ib" type="button"></button></div>'
+      + '<div id="navChip" hidden><svg id="navChipArr" viewBox="-12 -12 24 24" aria-hidden="true"><path d="M0-10L8 9 0 5-8 9z"/></svg><div class="nm"><div class="l1"><b></b><i></i></div><div class="l2"></div></div><button id="navChipAp" class="ib" type="button" data-key="N" hidden></button><button id="navChipX" class="ib" type="button"></button></div>'
       + '<div id="navWorld" hidden></div>';
     document.body.appendChild(root);
     wrap = $('navWrap'); mapBox = $('navMapBox'); mapBtn = $('navMap'); turn = $('navTurn'); mapCv = turn.firstChild; mc = mapCv.getContext('2d'); topCv = $('navTop'); tc = topCv.getContext('2d'); gripEl = $('navGrip');
     posEl = $('navPos'); chip = $('navChip'); chipArr = $('navChipArr'); chipName = chip.querySelector('b'); chipPos = chip.querySelector('i'); chipLine = chip.querySelector('.l2'); world = $('navWorld');
     for (let i = 0; i < MAX_WP; i++) { const el = document.createElement('div'); el.className = 'nw'; el._a = 0; el.appendChild(document.createElement('span')); world.appendChild(el); markers.push(el); }
+    apBtn = $('navChipAp'); ib(apBtn, 'autopilot', 'Autopilot (N)'); apBtn.addEventListener('click', (e) => { if (G.autopilot) G.autopilot.toggle(); e.currentTarget.blur(); });
     ib($('navChipX'), 'close', 'Clear target'); $('navChipX').addEventListener('click', (e) => { clearTarget(); e.currentTarget.blur(); });
     mapBtn.setAttribute('aria-label', t('Minimap')); setTitle();
     for (const el of [mapBtn, gripEl]) { el.addEventListener('pointerdown', gDown); el.addEventListener('pointermove', gMove); el.addEventListener('pointerup', gUp); el.addEventListener('pointercancel', gUp); }
@@ -426,7 +445,8 @@ const feature = {
       uiT += dt;
       if (uiT >= 0.25) {   // arrival, chip text, position, landmarks: 4 Hz
         uiT = 0;
-        if (wpN && wps[0].tg && wps[0].d < CFG.arrive) { const nm = wps[0].name; clearTarget(); G.say(t('You have arrived at {name}.', { name: nm })); }
+        // (the autopilot keeps its target and says 'destination reached' itself)
+        if (wpN && wps[0].tg && wps[0].d < CFG.arrive && !(G.autopilot && G.autopilot.holdsTarget)) { const nm = wps[0].name; clearTarget(); G.say(t('You have arrived at {name}.', { name: nm })); }
         lmT += 0.25; if (lmT >= 2 && G.seamap) { lmT = 0; lms = G.seamap.landmarks(); }
         if (chipT > 0) chipT -= 0.25;
         if (vis) { chipUpdate(px, pz, py); posUpdate(px, pz); }
