@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32, hash2 } from './noise.js';
 import { buildPlumes } from './plumes.js';
 import { decorLandmarks } from './landmarks.js';
-import { FLORA_SIZE, coralKind, weedKind } from './templates.js';
+import { FLORA_SIZE, coralKind, weedKind, fitCollider } from './templates.js';
 import { registerSetting } from './settings.js';
 import { bump } from './hull.js';
 import { wrapIdx, WORLD_P } from './world-size.js';
@@ -133,8 +133,9 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
     if (y > -1.5) { const it = field.places.islandAt(x, z)?.type; if (it === 'cay' || it === 'mangrove') continue; }   // a cay is sand and palms, a mangrove coast mud and roots: not boulders
     const jit = R(-0.12, 0.12);
     rockTint.setRGB(1 + jit, 1 + jit * 0.6, 1 + jit * 0.2);
-    out.place(pick(T.rocks), x, y - s * 0.22, z, rng() * 6.28, s, s * R(0.8, 1.2), s * R(0.8, 1.2), nrm, 0.3, rockTint);
-    if (s >= 1.2) colliders.push(x, y + s * 0.2, z, s * 0.85, 1);
+    const tpl = pick(T.rocks), yaw = rng() * 6.28, sy = s * R(0.8, 1.2), sz = s * R(0.8, 1.2);   // (the random stream in its old order)
+    out.place(tpl, x, y - s * 0.22, z, yaw, s, sy, sz, nrm, 0.3, rockTint);
+    if (s >= 1.2) fitCollider(colliders, 1, tpl, x, y - s * 0.22, z, y, s, sy, sz);
     const pn = s > 2 ? 2 + Math.floor(rng() * 4) : Math.floor(rng() * 3);
     for (let k = 0; k < pn; k++) {
       const a = rng() * 6.28, d = s * R(0.9, 1.8), ps = s * R(0.15, 0.4) + 0.2;
@@ -168,7 +169,7 @@ function buildDecor(cx, cz, field, T, seed, far = false) {
       if (!live) continue;
       out.place(tpl, x, y, z, yaw, s, sy, s, nrm, 0.35, col);
       corals.push(x, y + s * 0.5, z); addFlora(k, x, y, z, s);
-      if (ki === 1 || (ki === 2 && s > 1.4)) colliders.push(x, y + s * (ki === 1 ? 0.2 : 0.7), z, s * (ki === 1 ? 0.9 : 1.2), 0.6);
+      if (ki === 1) { if (y <= out.maxY) fitCollider(colliders, 0.6, tpl, x, y, z, y, s, sy, s); } else if (ki === 2 && s > 1.4) colliders.push(x, y + s * 0.7, z, s * 1.2, 0.6);   // (a brain / star coral dome is fitted; a table plate keeps its sphere: it hangs at the height of a hull, the dome above it is the price of reaching its rim)
     }
   }
 

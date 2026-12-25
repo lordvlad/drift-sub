@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mulberry32, hash2, createNoise } from './noise.js';
 import { rockFormationTemplates, buildBridge, STACK_H, STACK_R, stackRadius, MUSH, mushRadius } from './models/landmarks-rock.js';
-import { FK, coralKind, variant } from './templates.js';
+import { FK, coralKind, variant, fitCollider } from './templates.js';
 import { coralK, coralKeep } from './climate-decor.js';
 
 const nz = createNoise(5813);
@@ -84,8 +84,9 @@ function bluehole(f, c, rng, L) {
     if (u > 0.92 && r < 0.55) growth(c, L, rng, x, z, R(rng, 0.8, 1.5));                       // life on the rim and the lip
     else {
       const y = c.ground(x, z), s = R(rng, 0.7, 2.2), rt = c.tint(0x777066, (rng() - 0.5) * 0.3);
-      out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s * R(rng, 0.8, 1.2), s, c.nrm, 0.4, rt);
-      if (s > 1.3) colliders.push(x, y + s * 0.2, z, s * 0.85, 1);
+      const tp = pickFrom(rng, c.T.rocks), yaw = rng() * 6.283, sy = s * R(rng, 0.8, 1.2);   // (the random stream in its old order)
+      out.place(tp, x, y - s * 0.2, z, yaw, s, sy, s, c.nrm, 0.4, rt);
+      if (s > 1.3) fitCollider(colliders, 1, tp, x, y - s * 0.2, z, y, s, sy, s);
     }
   }
 }
@@ -117,8 +118,9 @@ function bridge(f, c, rng, L) {
     const a = rng() * 6.283, d = asm.A * Math.sqrt(rng()) * 1.05, x = f.x + Math.cos(a) * d, z = f.z + Math.sin(a) * d;
     if (!inChunk(c, x, z)) continue;
     const y = c.ground(x, z), s = R(rng, 0.5, 1.4);
-    out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, c.tint(0x777066, (rng() - 0.5) * 0.3));
-    if (s > 1.2) colliders.push(x, y + s * 0.2, z, s * 0.85, 1);
+    const tp = pickFrom(rng, c.T.rocks);
+    out.place(tp, x, y - s * 0.2, z, rng() * 6.283, s, s, s, c.nrm, 0.3, c.tint(0x777066, (rng() - 0.5) * 0.3));
+    if (s > 1.2) fitCollider(colliders, 1, tp, x, y - s * 0.2, z, y, s, s, s);
   }
 }
 
@@ -181,8 +183,9 @@ function terrace(f, c, rng, L) {
     if (q.t > 0.8 && q.t < 0.99) {                                     // rimstone-like dams along the step edges
       if (rng() > 0.55) continue;
       const y = c.ground(x, z), s = R(rng, 1.0, 2.2);
-      out.place(pickFrom(rng, c.T.rocks), x, y - s * 0.3, z, rng() * 6.283, s * 1.2, s * 0.75, s * 1.2, c.nrm, 0.3, c.tint(0xd8cfb4, (rng() - 0.5) * 0.25));
-      colliders.push(x, y + s * 0.15, z, s * 0.95, 1);
+      const tp = pickFrom(rng, c.T.rocks);
+      out.place(tp, x, y - s * 0.3, z, rng() * 6.283, s * 1.2, s * 0.75, s * 1.2, c.nrm, 0.3, c.tint(0xd8cfb4, (rng() - 0.5) * 0.25));
+      fitCollider(colliders, 1, tp, x, y - s * 0.3, z, y, s * 1.2, s * 0.75, s * 1.2);
     } else if (q.t < 0.6 && rng() < 0.05) growth(c, L, rng, x, z, R(rng, 0.7, 1.3));
   }
 }
