@@ -147,7 +147,7 @@ const BAND = (sp, y, g, m) => bandY(sp, y, g, m);
 
 // ───────────────────────────── instanced schools ─────────────────────────────
 let SID = 0;
-class School {
+export class School {
   constructor(scene, sp, geo, slot) {
     this.sp = sp; this.slot = slot; this.cap = sp.count[1];
     this.drift = DRIFT[sp.id] ?? 0;
@@ -160,13 +160,13 @@ class School {
     this.GH = new Float32Array(n); this.GX = new Float32Array(n); this.GZ = new Float32Array(n);   // per member: cached seabed height under it and where that was probed (see update)
     this.stag = SID++ % 4; this.rng = null; this.sid = ''; this.def = null; this.mate = null; this.scanT = 0; this.cC = { ok: false, f: 0, x: 0, z: 0, v: 0, yaw: 0 };   // stag: probe stagger; rng / sid: the planned site's stream and stable id (set at spawn); mate: the other slot of the species; cC: cached seabed probe for the school's centre
     this.c = new THREE.Vector3(); this.vc = new THREE.Vector3(); this.home = new THREE.Vector3();
-    this.active = false; this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1;
+    this.active = false; this.n = 0; this.t = 0; this.yaw = 0; this.fear = 0; this.fs = 0; this.seedP = [0, 0, 0, 0]; this.hid = -1; this.ease = 0;   // ease: 0..1, how used to the sub's company the school is (set by the pursuit's Follower, features/pursuit-follow.js)
   }
   spawn(site, sub, ctx) {
     const spot = site.spot, rng = this.rng = site.rng, R = rng.R, sp = this.sp, n = this.n = rng.int(sp.count[0], sp.count[1]); this.sid = site.sid;
     this.size = R(sp.len[0], sp.len[1]) * sizeMul(sp);
     this.radius = clamp(sp.r0 + Math.cbrt(n) * sp.rk * (0.6 + this.size * 0.4), sp.r0, sp.rmax);
-    this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0; this.hid = -1;
+    this.cruise = R(sp.cruise[0], sp.cruise[1]); this.v = undefined; this.fear = 0; this.fs = 0; this.hid = -1; this.ease = 0;
     this.t = R(0, 100); this.seedP = [R(0, 6), R(0, 6), R(0, 6), R(0, 6)];
     this.depth = R(sp.depth[0], sp.depth[1]);
     this.home.set(spot.x, 0, spot.z);
@@ -210,10 +210,10 @@ class School {
   }
   update(dt, frame, sub, ctx) {
     const sp = this.sp, field = ctx.field, th = ctx.threats; this.t += dt; const t = this.t, S = this.seedP;
-    // fear: threats (sub, sharks, ...) scaled by shyness; the school's own size widens the reach
-    let fx = 0, fz = 0, f = 0;
-    for (const k of th) {
-      const dx = this.c.x - k.x, dy = this.c.y - k.y, dz = this.c.z - k.z, d = Math.hypot(dx, dy, dz), reach = k.r * sp.shy + this.radius * 0.7;
+    // fear: threats (sub, sharks, ...) scaled by shyness; the school's own size widens the reach. A school that is used to the sub (ease: a sub that paces it calmly) hardly minds it (threat 0 is the sub)
+    let fx = 0, fz = 0, f = 0; const calmK = 1 - 0.85 * this.ease;
+    for (let ti = 0; ti < th.length; ti++) {
+      const k = th[ti], dx = this.c.x - k.x, dy = this.c.y - k.y, dz = this.c.z - k.z, d = Math.hypot(dx, dy, dz), reach = (ti === 0 ? k.r * calmK : k.r) * sp.shy + this.radius * 0.7;
       if (d < reach) { const q = 1 - d / reach; if (q > f) f = q; fx += (dx / (d + 0.1)) * q; fz += (dz / (d + 0.1)) * q; }
     }
     this.fs += (f - this.fs) * (1 - Math.exp(-dt * (f > this.fs ? 4 : 0.6)));
@@ -250,7 +250,7 @@ class School {
     const [sx, sy, sz] = sp.shape, R0 = this.radius * (1 + this.fs * 1.2), ca = Math.cos(this.yaw), sa = Math.sin(this.yaw);
     const mill = sp.mode === 'mill' ? t * 0.12 : 0, cm = Math.cos(mill), sm = Math.sin(mill);
     const maxSp = spd * 1.35 + 1.0 + (sp.mode === 'hover' ? 1.5 : 0), arr = this.mesh.instanceMatrix.array;
-    const dartR = (1.2 + Math.pow(sub.speed, 1.3) * 1.4) * (0.7 + this.size * 0.3), dartK = 1.5 + sub.speed * 2.2;
+    const dartR = (1.2 + Math.pow(sub.speed, 1.3) * 1.4) * (0.7 + this.size * 0.3) * (1 - 0.7 * this.ease), dartK = (1.5 + sub.speed * 2.2) * (1 - 0.7 * this.ease);
     const kd = 1 - Math.exp(-dt * (3 + this.fs * 4)), kdir = 1 - Math.exp(-dt * 6), clr = this.size * 0.3 + 0.4;
     const top = -Math.max(2, sp.min), bot = -sp.max, bk = sp.bend, per = maxSp > 6 ? 3 : 4;
     for (let i = 0; i < this.n; i++) {

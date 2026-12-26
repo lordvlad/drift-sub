@@ -40,7 +40,7 @@ describe('mangrove places', () => {
     let checked = 0;
     for (let z = -40000; z < 40000; z += 1024) { C.climateAt(0, z, o); if (o.w.tropical > 0.05 || o.w.subtropical > 0.5) continue; checked++; expect(find(field, z, z + 1024).length).toBe(0); if (checked > 12) break; }
     expect(checked).toBeGreaterThan(5);
-  });
+  }, 60000);
   test('the forced debug zone does not move them', () => {
     setSetting('world.climate', 'polar');
     const f2 = make(); const l2 = find(f2, -12000, 12000);

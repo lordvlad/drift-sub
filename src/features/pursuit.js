@@ -16,72 +16,25 @@ import { tone as playTone } from './mg-tone.js';
 import { addRecord, qualifies, best, fmtScore } from './pursuit-records.jsx';
 import { captureView } from './capture-view.js';
 import { Ball } from '../hull.js';
+import { Follower, FOLLOW } from './pursuit-follow.js';
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const k = clamp((x - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
 
 export const CFG = {
-  followTime: 5,          // seconds of genuine following before the fish bolts
-  followDist: 18,         // m
-  followCos: 0.85,        // velocity similarity
-  followSpeed: 1.5,       // m/s, both
-  followAhead: 0.5,       // cos(60 deg): the fish is within 60 deg of the sub's heading
-  grace: 0.6,             // s a lost criterion may flicker before the follow timer resets
   cooldown: 120,          // s after a pursuit before the next can start
   loseDist: 70, loseTime: 3, idleTime: 10,
   swimAway: 4, fadeTime: 2.5,
   intro: 6, ready: 1.6,   // s: instructions on show (the fish circles), then "Ready?"
   quick: 0.4,             // s between the three quick pulses before the bolt
   holdDist: 8, holdR: 3, holdSpeed: 5, flick: 1.1, flickTime: 0.32,   // the hovering fish: m ahead of the sub, orbit radius, top speed (m/s), flick length (m) and duration (s)
-  endGap: 1.0, endPause: 2.2,   // s: two slow pulses at the end of a chase, then the result messages
+  endGap: 1.0, endPause: 2.2,   // s: two slow pulses at the end of a chase, then the result card
+  cardTime: 8,            // s the result card stays before the HUD returns
 };
-
-/** Detects "following one barracuda": returns the school / member index once the same fish has been followed for followTime seconds. */
-export class Follower {
-  constructor(cfg = CFG) { this.cfg = cfg; this.school = null; this.i = -1; this.time = 0; this.miss = 0; this.cur = {}; this.sv = [0, 0, 0]; }
-  reset() { this.school = null; this.i = -1; this.time = 0; this.miss = 0; }
-  /** does member i of school s qualify right now? (positions in m, velocities in m/s); the tracked fish is judged by its velocity averaged over ~0.4 s, so a flick does not break the follow */
-  fits(sub, s, i, tracked) {
-    const c = this.cfg, m = s.member(i, this.cur);
-    const dx = m.x - sub.pos.x, dy = m.y - sub.pos.y, dz = m.z - sub.pos.z, d = Math.hypot(dx, dy, dz);
-    if (d > c.followDist || d < 0.01) return false;
-    const sv = this.sv, vx = tracked ? sv[0] : m.vx, vy = tracked ? sv[1] : m.vy, vz = tracked ? sv[2] : m.vz;
-    const vs = sub.vel.length(), vf = Math.hypot(vx, vy, vz);
-    if (vs < c.followSpeed || vf < c.followSpeed) return false;
-    if ((sub.vel.x * vx + sub.vel.y * vy + sub.vel.z * vz) / (vs * vf) < c.followCos) return false;
-    return (dx * sub.fwd.x + dy * sub.fwd.y + dz * sub.fwd.z) / d >= c.followAhead;
-  }
-  /** call every frame while the criteria may apply; returns { school, i } when the follow time is reached, else null */
-  update(dt, sub, schools) {
-    if (this.school && (!this.school.active || this.i >= this.school.n || this.i === this.school.hid)) this.reset();
-    if (this.school) {
-      const m = this.school.member(this.i, this.cur), k = 1 - Math.exp(-dt / 0.4), sv = this.sv;
-      sv[0] += (m.vx - sv[0]) * k; sv[1] += (m.vy - sv[1]) * k; sv[2] += (m.vz - sv[2]) * k;
-      if (!this.fits(sub, this.school, this.i, true)) {
-        this.miss += dt;
-        if (this.miss > this.cfg.grace) this.reset();
-      } else this.miss = 0;
-    }
-    if (!this.school) {   // pick the nearest qualifying fish
-      let bd = 1e9;
-      for (const s of schools) {
-        if (!s.active || s.sp.id !== 'gbarracuda') continue;
-        for (let i = 0; i < s.n; i++) {
-          if (i === s.hid || !this.fits(sub, s, i)) continue;
-          const m = s.member(i, this.cur), d = Math.hypot(m.x - sub.pos.x, m.y - sub.pos.y, m.z - sub.pos.z);
-          if (d < bd) { bd = d; this.school = s; this.i = i; this.time = 0; this.miss = 0; this.sv[0] = m.vx; this.sv[1] = m.vy; this.sv[2] = m.vz; }
-        }
-      }
-      return null;
-    }
-    this.time += dt;
-    return this.time >= this.cfg.followTime ? { school: this.school, i: this.i } : null;
-  }
-}
 
 // ───────────────────────────── the feature ─────────────────────────────
 let G, sp, body, follower, extra;
-const S = { phase: 'idle', cool: 0, tau: 0, fish: null, subDist: 0, far: 0, farSince: 0, idle: 0, idleSince: 0, fade: 0, shown: 0, tm: 0, pn: 0, pg: 0, pt: 0, lt: 0, calm: false, pend: null, h: { a: 0, spin: 1, ax: 0, ay: 0, az: 0, dx: 0, dz: 1, v: 0 } };
+const S = { phase: 'idle', cool: 0, tau: 0, fish: null, subDist: 0, far: 0, farSince: 0, idle: 0, idleSince: 0, fade: 0, shown: 0, tm: 0, pn: 0, pg: 0, pt: 0, lt: 0, calm: false, pend: null, hud: 0, shownT: -1, shownD: -1, h: { a: 0, spin: 1, ax: 0, ay: 0, az: 0, dx: 0, dz: 1, v: 0 } };
 const _p = new THREE.Vector3(), _v = new THREE.Vector3(), BALL = new Ball();
 const nbsp = '\u00a0';
 const fmtDist = (m) => m >= 1000 ? (m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + nbsp + 'km' : Math.round(m).toLocaleString(locale()) + nbsp + 'm';
@@ -110,23 +63,65 @@ function env() {
   return e;
 }
 
-// ---- timer and end messages ----
-let timerEl;
+// ---- the chase's own overlay: while it runs the whole HUD is hidden (mini-hud.js) except this and the throttle / dive controls ----
+let ui, uiMsgs, uiT, uiD, uiRead, uiCard;
+const pad2 = (n) => (n < 10 ? '0' : '') + n;
+/** mm:ss.s (the clock of the chase; the record itself stays whole seconds, see pursuit-records.jsx fmtScore) */
+const fmtClock = (s) => { const k = Math.floor(Math.max(0, s) * 10 + 1e-6), m = Math.floor(k / 600), r = k - m * 600; return `${pad2(m)}:${pad2(Math.floor(r / 10))}.${r % 10}`; };
 function buildUi() {
-  addStyle(`#pursuitTimer{position:fixed;left:max(16px,var(--sal,0px));top:calc(14px + var(--sat,0px));z-index:4;font-size:12px;letter-spacing:.14em;opacity:.5;pointer-events:none;text-shadow:0 1px 6px #0008;font-variant-numeric:tabular-nums;transition:opacity .6s}
-#pursuitTimer[hidden]{display:none}
-@keyframes pursuitEnd{0%,100%{opacity:.5}50%{opacity:1}}
-#pursuitTimer.end{animation:pursuitEnd 1s ease-in-out 2}`);
-  timerEl = document.createElement('div'); timerEl.id = 'pursuitTimer'; timerEl.hidden = true; document.body.appendChild(timerEl);
+  addStyle(`#pursuitUi{position:fixed;inset:0;z-index:30;pointer-events:none;color:#e6f7ff;text-shadow:0 1px 3px #000c,0 0 10px #0009;user-select:none;-webkit-user-select:none}
+#pursuitUi[hidden]{display:none}
+#pursuitUi .pMsgs{position:absolute;left:50%;top:max(18px,calc(var(--sat,0px) + 14px));transform:translateX(-50%);width:min(86vw,560px);display:flex;flex-direction:column;align-items:center;gap:2px}
+#pursuitUi .pm{font-size:16px;letter-spacing:.04em;text-align:center;opacity:0;transform:translateY(-8px);max-height:0;overflow:hidden;transition:opacity .8s ease,transform .8s ease,max-height .8s ease}
+#pursuitUi .pm.in{opacity:.95;transform:none;max-height:6em}
+#pursuitUi .pRead{position:absolute;left:max(18px,var(--sal,0px));top:max(18px,calc(var(--sat,0px) + 14px));display:grid;grid-template-columns:auto auto;gap:2px 12px;align-items:baseline;opacity:0;transition:opacity .6s;font-variant-numeric:tabular-nums}
+#pursuitUi .pRead.on{opacity:.8}
+#pursuitUi .pRead span{font-size:10px;letter-spacing:.2em;text-transform:uppercase;opacity:.7}
+#pursuitUi .pRead b{font-size:20px;font-weight:300;letter-spacing:.06em;text-align:right}
+@keyframes pursuitEnd{0%,100%{opacity:.8}50%{opacity:1}}
+#pursuitUi .pRead.end{animation:pursuitEnd 1s ease-in-out 2}
+#pursuitUi .pCard{position:absolute;left:50%;top:max(22%,calc(var(--sat,0px) + 70px));transform:translate(-50%,-6px);text-align:center;opacity:0;transition:opacity 1s ease,transform 1s ease;width:min(86vw,420px)}
+#pursuitUi .pCard.on{opacity:1;transform:translate(-50%,0)}
+#pursuitUi .pCard .pTitle{font-size:15px;letter-spacing:.05em;opacity:.9}
+#pursuitUi .pCard .pBig{font-size:46px;font-weight:200;letter-spacing:.08em;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+#pursuitUi .pCard .pLine{font-size:14px;letter-spacing:.04em;opacity:.85;margin-top:3px}
+#pursuitUi .pCard .pNew{color:#bff6c9;opacity:1}
+@media (max-height:480px){#pursuitUi .pCard{top:max(16%,calc(var(--sat,0px) + 54px))}#pursuitUi .pCard .pBig{font-size:34px}}`);
+  ui = document.createElement('div'); ui.id = 'pursuitUi'; ui.hidden = true;
+  ui.innerHTML = '<div class="pMsgs"></div><div class="pRead"><span></span><b class="pT">00:00.0</b><span></span><b class="pD"></b></div><div class="pCard"></div>';
+  document.body.appendChild(ui);
+  uiMsgs = ui.querySelector('.pMsgs'); uiRead = ui.querySelector('.pRead'); uiT = ui.querySelector('.pT'); uiD = ui.querySelector('.pD'); uiCard = ui.querySelector('.pCard');
+}
+/** one line on the chase's own message stack (the normal one is hidden with the rest of the HUD) */
+function say(text, ms) {
+  while (uiMsgs.children.length > 2) uiMsgs.firstChild.remove();
+  const m = document.createElement('div'); m.className = 'pm'; m.textContent = text; uiMsgs.appendChild(m);
+  requestAnimationFrame(() => requestAnimationFrame(() => m.classList.add('in')));
+  setTimeout(() => { m.classList.remove('in'); setTimeout(() => m.remove(), 1000); }, ms);
+}
+/** the chase begins: hide the HUD but the throttle and dive controls (the touch joystick and lever, or the keyboard thrust lever on the speed ruler) */
+function hudOn() {
+  const lab = uiRead.querySelectorAll('span'); lab[0].textContent = t('Time'); lab[1].textContent = t('Distance');
+  uiMsgs.textContent = ''; uiCard.classList.remove('on'); uiCard.textContent = ''; uiRead.classList.remove('on', 'end'); uiT.textContent = fmtClock(0); uiD.textContent = fmtDist(0); S.hud = 0; S.shownT = -1; S.shownD = -1;
+  ui.hidden = false;
+  G.miniHud.enter('pursuit', { keep: ['#pursuitUi', G.input.touchUI ? '#touchui' : '#speedGauge'], abortOnHide: true, onAbort: () => { if (S.phase !== 'idle' || S.hud > 0) cancel(); } });
+}
+/** back to the normal HUD (every way out: end, cancel, sub swap, page hide) */
+function hudOff() {
+  S.hud = 0; ui.hidden = true; uiMsgs.textContent = ''; uiCard.classList.remove('on'); uiRead.classList.remove('on', 'end');
+  G.miniHud.leave('pursuit');
 }
 const ENDINGS = ['It slipped into the blue.', 'It melted into the deep.', 'The sea took it back.'];
-/** the end of a chase goes to the normal message stack: how it ended, then the time and distance with the record */
+/** the end of a chase: a calm card with how it ended, the time and the distance (and the record); the HUD returns when it has faded */
 function announce({ score, dist, kind, rank, prev }) {
-  G.say(kind === 'idle' ? t('You let it go.') : t(ENDINGS[Math.floor(Math.random() * ENDINGS.length)]), 5200);
-  const parts = [fmtScore(score), t('Distance {dist}', { dist: fmtDist(dist) })];
-  if (rank === 1 && score > prev) parts.push(t('New record!'));
-  else if (best()) parts.push(t('Personal best: {time}', { time: fmtScore(best().score) }));
-  G.say(parts.join(' · '), 7000);
+  const add = (cls, txt) => { const e = document.createElement('div'); e.className = cls; e.textContent = txt; uiCard.appendChild(e); };
+  const fresh = rank === 1 && score > prev;
+  uiCard.textContent = '';
+  add('pTitle', kind === 'idle' ? t('You let it go.') : t(ENDINGS[Math.floor(Math.random() * ENDINGS.length)]));
+  add('pBig', fmtClock(score));
+  add('pLine', t('Distance {dist}', { dist: fmtDist(dist) }));
+  if (fresh) add('pLine pNew', t('New record!')); else if (best()) add('pLine', t('Personal best: {time}', { time: fmtScore(best().score) }));
+  uiCard.classList.add('on'); S.hud = CFG.cardTime;
 }
 
 // ---- state machine ----
@@ -144,7 +139,8 @@ function start(target) {
   h.ax = sub.pos.x + h.dx * CFG.holdDist; h.az = sub.pos.z + h.dz * CFG.holdDist; h.ay = sub.pos.y;
   follower.reset();
   sub.pinned = true; G.input.lever = 0;
-  G.say(t('It is about to bolt - swim after it and stay on its tail for as long as you can.'), (CFG.intro - 1) * 1000);   // gone before "Ready?"
+  hudOn();
+  say(t('It is about to bolt - swim after it and stay on its tail for as long as you can.'), (CFG.intro - 1) * 1000);   // gone before "Ready?"
   tone(523.25, 0, 0.9, 0.05); tone(659.25, 0.16, 0.9, 0.05);
 }
 /** release the sub and the controls (every way out of the held intro, and "Go!") */
@@ -154,18 +150,18 @@ function go() {
   const f = S.fish;
   unhold(); f.tau = 0; f.v = Math.max(f.v, 2);
   S.phase = 'run'; S.tau = 0; S.subDist = 0; S.far = 0; S.farSince = 0; S.idle = 0; S.idleSince = 0; S.shown = -1;
-  timerEl.hidden = false; timerEl.classList.remove('end'); timerEl.style.opacity = ''; timerEl.textContent = '0 s';
-  G.say(t('Go!'), 1800); tone(1046.5, 0, 0.5, 0.05);
+  uiRead.classList.remove('end'); uiRead.classList.add('on'); S.shownT = S.shownD = -1;
+  say(t('Go!'), 1800); tone(1046.5, 0, 0.5, 0.05);
 }
 /** stop without a score (sub swapped, a panel opened ...): the fish just swims on and fades */
 function cancel() {
   if (holding()) { unhold(); S.phase = 'fade'; S.fade = 0; } else if (S.phase === 'run') { S.phase = 'fade'; S.fade = 0; }
-  timerEl.hidden = true; follower.reset();
+  S.pend = null; follower.reset(); hudOff();
 }
 async function finish(kind, score) {
   S.phase = 'fade'; S.fade = 0; S.cool = CFG.cooldown; S.calm = true; follower.reset(); S.result = { kind, score, dist: S.subDist };
   // the end: the fish slows away, the final time pulses twice (two soft tones), then the result messages
-  timerEl.textContent = fmtScore(score); timerEl.classList.remove('end'); void timerEl.offsetWidth; timerEl.classList.add('end');
+  uiT.textContent = fmtClock(score); uiRead.classList.remove('end'); void uiRead.offsetWidth; uiRead.classList.add('end');
   if (kind === 'lost') { tone(392.0, 0, 0.9, 0.045, 0.85); tone(392.0, CFG.endGap, 0.9, 0.045, 0.85); } else { tone(523.25, 0, 0.9, 0.04); tone(440.0, CFG.endGap, 1.1, 0.04); }
   const dist = S.subDist, p = S.pend = { kind, score, dist, rank: 0, prev: 0, ready: false, t: 0 };
   const blob = await captureView(G).catch(() => null);
@@ -177,7 +173,6 @@ function tickPending(dt) {
   const p = S.pend; p.t += dt;
   if (!p.ready || p.t < CFG.endPause) return;
   S.pend = null; announce(p);
-  if (S.phase !== 'run' && !holding()) { timerEl.hidden = true; timerEl.classList.remove('end'); }
 }
 /** pulses: n quick ones `gap` s apart; each one flicks the fish forward with a soft tick */
 function pulses(n, gap) { S.pn = n; S.pg = gap; S.pt = 0; }
@@ -206,25 +201,26 @@ function hover(dt, sub, f, e) {
 }
 /** the held phases: intro -> ready -> count -> go */
 function hold(dt, sub, e) {
-  if (panelOpen()) return cancel();
   S.tm += dt;
-  if (S.phase === 'intro') { if (S.tm >= CFG.intro) { S.phase = 'ready'; S.tm = 0; S.pn = 0; G.say(t('Ready?'), CFG.ready * 1000 + 600); } }
+  if (S.phase === 'intro') { if (S.tm >= CFG.intro) { S.phase = 'ready'; S.tm = 0; S.pn = 0; say(t('Ready?'), CFG.ready * 1000 + 600); } }
   else if (S.phase === 'ready') { if (S.tm >= CFG.ready) { S.phase = 'count'; S.tm = 0; pulses(3, CFG.quick); } }
   else if (S.tm >= CFG.quick * 3 + 0.15) return go();   // three quick pulses, then the bolt
   tickPulses(dt); hover(dt, sub, S.fish, e);
 }
-const idleFollow = (sub, f) => {   // is the sub heading for the fish at a useful speed?
-  const dx = f.x - sub.pos.x, dy = f.y - sub.pos.y, dz = f.z - sub.pos.z, d = Math.hypot(dx, dy, dz) || 1, vs = sub.vel.length();
-  return vs > 2 && (sub.vel.x * dx + sub.vel.y * dy + sub.vel.z * dz) / (vs * d) >= 0.5;
+const idleFollow = (sub, f) => {   // is the sub heading for the fish at a useful (ground) speed?
+  const dx = f.x - sub.pos.x, dy = f.y - sub.pos.y, dz = f.z - sub.pos.z, d = Math.hypot(dx, dy, dz) || 1, vs = sub.gspeed, v = sub.gvel;
+  return vs > 2 && (v.x * dx + v.y * dy + v.z * dz) / (vs * d) >= 0.5;
 };
 
 function update(dt, g) {
   dt = Math.min(dt, 0.1);
   const sub = g.sub;
   if (S.pend) tickPending(dt);
+  if (S.hud > 0 && (S.hud -= dt) <= 0) hudOff();   // the result card has been on long enough
+  if (S.phase !== 'idle' && !ui.hidden && panelOpen()) cancel();   // (the panels are hidden with the HUD: a key that opens one ends the chase)
   if (S.phase === 'idle') {
     S.cool = Math.max(0, S.cool - dt);
-    if (S.cool > 0 || !started() || panelOpen() || g.detached) { follower.reset(); return; }   // (no chase starts while the mini sub is out)
+    if (S.cool > 0 || !started() || panelOpen() || g.detached || sub.pinned || sub.calm) { follower.reset(); return; }   // (no chase starts while the mini sub is out or another game holds the sub)
     const hit = follower.update(dt, sub, g.pelagic.schools);
     if (hit) start(hit);
     return;
@@ -234,11 +230,12 @@ function update(dt, g) {
   if (S.phase === 'run') {
     const dx = fish.x - sub.pos.x, dy = fish.y - sub.pos.y, dz = fish.z - sub.pos.z, d = Math.hypot(dx, dy, dz);
     e.pressure = smooth(45, 12, d);
-    S.tau += dt; S.subDist += sub.speed * dt;
+    S.tau += dt; S.subDist += sub.gspeed * dt;   // over the ground (a current carries the sub too)
     if (d > CFG.loseDist) { if (!S.far) S.farSince = S.tau; S.far += dt; } else S.far = 0;
     if (idleFollow(sub, fish)) S.idle = 0; else { if (!S.idle) S.idleSince = S.tau; S.idle += dt; }
-    const sec = Math.floor(S.tau);
-    if (sec !== S.shown) { S.shown = sec; timerEl.textContent = sec + ' s'; }
+    const tk = Math.floor(S.tau * 10), dm = Math.floor(S.subDist);
+    if (tk !== S.shownT) { S.shownT = tk; uiT.textContent = fmtClock(S.tau); }
+    if (dm !== S.shownD) { S.shownD = dm; uiD.textContent = fmtDist(S.subDist); }
     if (S.far >= CFG.loseTime) finish('lost', S.farSince);
     else if (S.idle >= CFG.idleTime) finish('idle', S.idleSince);
   } else e.pressure = 0;
@@ -268,7 +265,7 @@ export default {
     g.pelagic.extras.push(extra);
     g.bus.on('swap', () => cancel());
     buildUi();
-    g.pursuit = { S, CFG, PLAN, Flee, Follower, follower, start, go, cancel, finish, update, captureView: () => captureView(G), qualifies, get body() { return body; } };
+    g.pursuit = { S, CFG, FOLLOW, PLAN, Flee, Follower, follower, start, go, cancel, finish, update, captureView: () => captureView(G), qualifies, get body() { return body; } };
     window.__pursuit = g.pursuit;
   },
   update,

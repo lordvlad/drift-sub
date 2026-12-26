@@ -31,6 +31,7 @@ import crustaceans from './groups/crustaceans.js';   // lobsters, a mantis shrim
 import mangroveShore from './groups/mangrove-shore.js';   // mudskippers, fiddler crabs and upside-down jellyfish of the mangrove coast (their pages come after the crustaceans')
 import mangroveFish from './groups/mangrove-fish.js';   // archerfish, mangrove fry, tarpon and juvenile lemon sharks of the mangrove coast (their pages come after the mangrove shore animals')
 import penguins from './groups/penguins.js';   // emperor, Adelie and gentoo penguins: rafts at sea, colonies on islands, icebergs and floes (their pages come after the mangrove coast's)
+import miniHud from './features/mini-hud.js';   // mini-game HUD mode: hides the HUD except what a game keeps, see features/mini-hud.js
 import pursuit from './features/pursuit.js';
 import dance from './features/dance.js';
 import canyon from './features/canyon.js';
@@ -57,4 +58,4 @@ import surface from './features/surface.js';   // surface physics, game side: tr
 import islandLod from './features/island-lod.js';   // far view of islands beyond the chunk window (above water only)
 import icebergs from './features/icebergs.js';   // icebergs: floating places of the polar seas (meshes, sway, colliders, bergy bits), game.ice for the animals on the ice
 import seaice from './features/seaice.js';   // sea ice floes at the polar surface (needs game.ice)
-export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, icebergs, seaice, deep, jellies, places, pelagic, pinnipeds, dugong, manatee, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, crustaceans, mangroveShore, mangroveFish, penguins, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, currents, currentFx, climate, mangrove, navHud, map, autopilot, resume, debug];
+export const FEATURES = [donate, sync, logbook, wardrobe, submarine, gallery, commissions, equipment, surface, icebergs, seaice, deep, jellies, places, pelagic, pinnipeds, dugong, manatee, cuttlefish, whaleshark, sunfish, shellfish, crabs, cephalopods, birds, turtles, echinoderms, gastropods, crustaceans, mangroveShore, mangroveFish, penguins, miniHud, pursuit, dance, canyon, plankton, splash, wake, lens, whales, islandLod, flora, terrain, wrecks, ruins, seamap, currents, currentFx, climate, mangrove, navHud, map, autopilot, resume, debug];

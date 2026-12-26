@@ -1,5 +1,5 @@
 /**
- * Record list of the Manta's jelly game: the five longest rounds with their date, kept in localStorage 'drift-dance'.
+ * Record list of the Manta's jelly game: the five best games (stage reached; the field is still called `rounds`) with their date, kept in localStorage 'drift-dance'.
  * Read synchronously by the Records tab of the Commissions panel (the DanceRecords section registered at the bottom).
  */
 import { t } from '../i18n.js';
@@ -16,8 +16,8 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(list)); } ca
 export const records = () => list.slice();
 export const best = () => list[0] || null;
 export const qualifies = (rounds) => rounds > 0 && (list.length < KEEP || rounds > list[list.length - 1].rounds);
-/** "1 round" / "{n} rounds" */
-export const fmtRounds = (n) => (n === 1 ? t('1 round') : t('{n} rounds', { n }));
+/** "1 stage" / "{n} stages" */
+export const fmtRounds = (n) => (n === 1 ? t('1 stage') : t('{n} stages', { n }));
 
 /** Store a finished game. Returns { rank (1 = new best, 0 = not in the top five), prev (previous best, 0 when none) }. */
 export function addRecord({ rounds, t: when }) {

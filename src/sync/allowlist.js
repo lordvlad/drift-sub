@@ -14,7 +14,7 @@
  *   album   drift-album / shots     (snapshots: metadata + full image + thumbnail)
  *   gallery drift-gallery / frames  (pinned copies: full image + thumbnail)
  *   pursuit drift-pursuit / best    (hidden game: record pictures)
- *   canyon  drift-canyon / best     (hidden game: record pictures)
+ *   canyon  drift-canyon / best     (hidden game: the picture of each canyon's best run, keyed by the run's `pic` id)
  *   tiles   drift-seamap / tiles    (discovered map, per seed, KEPT seed only; ~40 B each, folded into 8 x 8 tile bundles; the keys are canonical tile indices in [-624, 624), see state.js)
  */
 export const KV_KEYS = new Set([

@@ -6,13 +6,14 @@ export class Input {
     this.keys = new Set(); this.sens = 1;
     this.lookX = 0; this.lookY = 0;
     this.joy = { x: 0, y: 0 }; this.lever2 = 0; this.lateral = false;
+    this.frozen = false;   // a mini game that reads the controls itself (features/mini-hud.js `freeze`): the sub gets none of them
     this.boost = false; this.hints = false; this.locked = false; this.lever = 0; this.mute = new Set(); this.tap = { KeyW: [0, 0], KeyS: [0, 0] }; this.mode = 'auto'; this.touchUI = false;
     this.coarse = matchMedia('(pointer: coarse)').matches || (matchMedia('(hover: none)').matches && navigator.maxTouchPoints > 0);
     this._bindKeys(); this._bindMouse(); this._bindTouch();
     this.setMode('auto');
   }
   /** keyboard: W / S move a sticky thrust lever (this.lever, -1..1) instead of being a hold-to-thrust key; touch: the joystick */
-  get thrust() { return this.touchUI ? clamp(this.joy.y, -1, 1) : this.lever; }
+  get thrust() { return this.frozen ? 0 : this.touchUI ? clamp(this.joy.y, -1, 1) : this.lever; }
   /** advance the keyboard lever: slow enough for a gentle approach; it stops at 0 so a held key never sails straight through to reverse */
   tick(dt) {
     if (this.touchUI) return;
@@ -30,13 +31,13 @@ export class Input {
     if (now - t[0] < 400 && ((k === 'KeyS' && t[1] > 0) || (k === 'KeyW' && t[1] < 0))) { this.lever = 0; this.mute.add(k === 'KeyS' ? 'dn' : 'up'); t[0] = 0; }
     else { t[0] = now; t[1] = sign; }
   }
-  get turn() { return clamp((this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0), -1, 1); }
+  get turn() { return this.frozen ? 0 : clamp((this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) - (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0), -1, 1); }
   /** sideways thrust (manoeuvring kit only): Q / E, or the x axis of the touch joystick. Never turns the sub. */
-  get strafe() { return !this.lateral ? 0 : clamp((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0) + (this.touchUI ? this.joy.x : 0), -1, 1); }
+  get strafe() { return !this.lateral || this.frozen ? 0 : clamp((this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0) + (this.touchUI ? this.joy.x : 0), -1, 1); }
   /** rise (+) / dive (-): R / F, or the touch rise-dive lever (continuous, springs back to 0) */
-  get rise() { return clamp((this.keys.has('KeyR') ? 1 : 0) - (this.keys.has('KeyF') ? 1 : 0) + (this.touchUI ? this.lever2 : 0), -1, 1); }
-  takeLookX() { const v = this.lookX; this.lookX = 0; return v; }
-  takeLookY() { const v = this.lookY; this.lookY = 0; return v; }
+  get rise() { return this.frozen ? 0 : clamp((this.keys.has('KeyR') ? 1 : 0) - (this.keys.has('KeyF') ? 1 : 0) + (this.touchUI ? this.lever2 : 0), -1, 1); }
+  takeLookX() { const v = this.lookX; this.lookX = 0; return this.frozen ? 0 : v; }
+  takeLookY() { const v = this.lookY; this.lookY = 0; return this.frozen ? 0 : v; }
 
   setMode(m) {
     this.mode = m;

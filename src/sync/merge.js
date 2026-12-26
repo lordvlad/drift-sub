@@ -3,11 +3,13 @@
  * (local.js apply, normal pulls only; a restore writes the remote value as it is). Pure: strings in, string out; unreadable input never throws.
  *
  * `drift-resume-<seed>` (where the sub was left): the record with the larger `t` (mergeNewest); `drift-autopilot`: the record with the larger `wall`.
+ * `drift-canyon` (the canyon run records, one entry per canyon): every canyon of either side stays, the better best result wins per canyon (canyon-logic.js mergeStores).
  * `drift-circ-<seed>` (round-the-world progress) = JSON { v: 1, nx, nz, ax, az, done }:
  *   ax, az   field-wise max (the travelled distance along each axis only grows)
  *   done     the larger of the two (0 = not yet; a non-zero value is never lost)
  *   nx, nz   the position pair of the document with the larger ax + az (the one that has gone further, ties keep the local one)
  */
+import { mergeStores } from '../features/canyon-logic.js';
 const CIRC_RE = /^drift-circ-(-?\d+)$/;
 const num = (v) => (Number.isFinite(v) ? v : 0);
 
@@ -39,5 +41,6 @@ export function mergeKv(key, local, remote) {
   if (CIRC_RE.test(key)) return mergeCirc(local, remote);
   if (RESUME_RE.test(key)) return mergeNewest(local, remote);
   if (key === 'drift-autopilot') return mergeNewest(local, remote, 'wall');
+  if (key === 'drift-canyon') return mergeStores(local, remote);
   return remote;
 }

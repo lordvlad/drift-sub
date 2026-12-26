@@ -337,7 +337,7 @@ const vfEl = $('vf');
 const vfCross = $('vfCross');
 
 function setViewfinder(on) {
-  if (on === vf || (on && (!started || album.isOpen || submarineOpen()))) return;
+  if (on === vf || (on && (!started || album.isOpen || submarineOpen() || (game.miniHud && game.miniHud.on)))) return;   // a mini game's HUD mode (features/mini-hud.js) keeps the chase view
   if (!on && mini.on) recallMini();   // leaving the camera view always calls the mini sub back first
   if (!on) peri.want = false;   // leaving the camera view retracts the mast
   vf = on; document.body.classList.toggle('vf', on); vfEl.hidden = !on; vfLook.yaw = vfLook.pitch = 0;

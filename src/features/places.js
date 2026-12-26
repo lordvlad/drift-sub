@@ -19,7 +19,7 @@ function install(game) {
   const { field, sub, terrain } = game, sim = window.__sim;
   if (!sim || sim.goto) return;
   /** jump to the nearest landmark of `type` (string or array; 'zone:<polar|temperate|subtropical|tropical>[:north|:south]' = the nearest climate zone stretch, see climate.js zoneSpot) and face it; opts: { dist (m, or <=3 = fraction of the feature radius), up (m above the seabed), yaw (view angle around it), maxR }.
-   *  type 'runcanyon': the nearest long canyon with a marker (see runCanyons), `dist` m before its entrance (default 90) looking in, opts.skip = n skips the n nearest */
+   *  type 'runcanyon': the nearest crevice entrance (either end, see runCanyons), `dist` m before it (default 90) looking in, opts.skip = n skips the n nearest */
   sim.goto = (type, opts = {}) => {
     if (typeof type === 'string' && type.startsWith('zone:')) {   // 'zone:polar', 'zone:tropical:north', 'zone:temperate:south': the nearest stretch of that climate zone (either hemisphere unless given), 8 m deep (opts.y)
       const [, zone, hs] = type.split(':'), p = zoneSpot(zone, hs === 'south' ? -1 : hs === 'north' ? 1 : 0, sub.pos.x, sub.pos.z);
@@ -58,16 +58,20 @@ function install(game) {
     sub.yaw = Math.atan2(f.x - x, f.z - z); sub.pitch = opts.pitch ?? -0.12;
     return f;
   };
-  /** the run canyons (the long canyons with a marker at the entrance, f.f.run) whose entrance is within maxR of the sub, nearest entrance first:
-   *  [{ f (the place), x, z (entrance), dx, dz (unit heading into the canyon), dist, total (length, m) }]; the search widens step by step so a near one stays cheap */
+  /** the run canyons (the crevices with a red smoker at each end, f.f.run) with an ENTRANCE (either end) within maxR of the sub, nearest entrance first:
+   *  [{ f (the place), end (0 = first / 1 = last point of its line), x, z (that entrance), dx, dz (unit heading into the canyon), dist, total (length, m) }]; the search widens step by step so a near one stays cheap */
   sim.runCanyons = (maxR = 4000) => {
     const p = sub.pos;
     for (let R = Math.min(1000, maxR); ; R = Math.min(R * 2, maxR)) {
       const out = [];
       for (const f of field.featuresNear(p.x, p.z, R)) {
         if (f.type !== 'canyon' || !f.f.run) continue;
-        const L = f.f.line, q = L.pts, dist = Math.hypot(q[0] - p.x, q[1] - p.z);
-        if (dist <= R) out.push({ f, x: q[0], z: q[1], dx: (q[2] - q[0]) / L.len[0], dz: (q[3] - q[1]) / L.len[0], dist, total: L.total });
+        const L = f.f.line, q = L.pts, n = q.length;
+        const ends = [[q[0], q[1], (q[2] - q[0]) / L.len[0], (q[3] - q[1]) / L.len[0]], [q[n - 2], q[n - 1], (q[n - 4] - q[n - 2]) / L.len[L.len.length - 1], (q[n - 3] - q[n - 1]) / L.len[L.len.length - 1]]];
+        for (let end = 0; end < 2; end++) {
+          const [x, z, dx, dz] = ends[end], dist = Math.hypot(x - p.x, z - p.z);
+          if (dist <= R) out.push({ f, end, x, z, dx, dz, dist, total: L.total });
+        }
       }
       if (out.length || R >= maxR) return out.sort((a, b) => a.dist - b.dist);
     }

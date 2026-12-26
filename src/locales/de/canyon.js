@@ -2,16 +2,16 @@ import { registerStrings } from '../../i18n.js';
 
 registerStrings('de', {
   'Canyon run': 'Canyon-Rennen',
-  'Canyon run - follow the canyon to its far end. Keep clear of the walls.': 'Canyon-Rennen – folge dem Canyon bis zum Ende. Halte Abstand zu den Wänden.',
+  'Canyon run - fly through the crevice to the red smoker at its other end. Keep clear of the walls.': 'Canyon-Rennen – flieg durch die Felsspalte bis zum roten Rauch am anderen Ende. Halte Abstand zu den Wänden.',
   'Hull damaged - rising out of the canyon.': 'Rumpf beschädigt – das Boot steigt aus dem Canyon auf.',
   'Go!': 'Los!',
   'Locked during the canyon run': 'Während des Canyon-Rennens gesperrt',
-  'Through in {time}': 'Durch in {time}',
-  '{dist} of {total} m': '{dist} von {total} m',
-  'Through the canyon!': 'Durch den Canyon!',
-  'The hull took a knock.': 'Der Rumpf hat etwas abbekommen.',
+  'Done: {time}': 'Geschafft: {time}',
+  'Got to {dist} of {total} m': 'Bis {dist} von {total} m',
+  '{len} m long': '{len} m lang',
+  'Last: {result}': 'Zuletzt: {result}',
+  'First result!': 'Erstes Ergebnis!',
   'You left the canyon.': 'Du hast den Canyon verlassen.',
   'You ran out of steam.': 'Dir ist die Puste ausgegangen.',
-  'Time {time}': 'Zeit {time}',
   'Best: {result}': 'Bestleistung: {result}',
 });

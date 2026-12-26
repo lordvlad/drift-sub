@@ -77,7 +77,7 @@ export default {
       game.toast(f ? 'teleported to ' + type : 'no ' + type + ' within 4 km');
       queueMicrotask(() => setSetting('misc.teleport', ''));
     };
-    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (long canyon with a smoke marker)' }, ...ZONE_GOTO], value: '', apply: teleport });
+    registerSetting({ id: 'misc.teleport', group: 'Misc', label: 'Teleport to the nearest ...', type: 'select', transient: true, options: [{ value: '', label: '(choose)' }, ...PLACE_TYPES.map((p) => ({ value: p, label: p })), { value: 'runcanyon', label: 'runcanyon (crevice with a red smoker at each end)' }, ...ZONE_GOTO], value: '', apply: teleport });
 
     // islands (biomes-islands.js): jump to the nearest one of a kind, just under the waterline (group 'Surface')
     for (const [type, label] of [['islet', 'rocky islet'], ['volisland', 'volcanic island'], ['cay', 'coral cay'], ['mangrove', 'mangrove coast']]) {

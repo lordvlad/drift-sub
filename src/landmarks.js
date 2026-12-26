@@ -419,6 +419,7 @@ function canyon(f, c, rng) {
   for (let i = 0; i < 26; i++) {
     const x = c.x0 + rng() * c.CS, z = c.z0 + rng() * c.CS;
     if (c.field.rockAt(x, z) < 0.6 || !places.near(x, z).some((g) => g === f || g.id === f.id)) continue;   // (by id: the cell caches may have been rebuilt since `f` was listed)
+    if (f.run && places.runClear(f, x, z)) continue;   // a crevice's floor, walls and ramps are the flyable corridor: no slabs or spires there
     const y = c.ground(x, z), steep = 1 - c.nrm[1];
     if (steep < 0.18 && rng() < 0.7) continue;
     const s = R(rng, 1, 2), yaw = rng() * 6.283;
