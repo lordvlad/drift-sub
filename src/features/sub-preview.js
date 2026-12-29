@@ -1,6 +1,6 @@
 /**
  * Small live 3D preview of a submarine model (own WebGL canvas, own model instance from createSubModel; the in-game sub is untouched).
- * createSubPreview(type) -> { el, setPaint(cfg), setDecals(cfg), setLamps(level), dispose() }. Drag to turn, slow auto-rotate. dispose() frees the GL context.
+ * createSubPreview(type) -> { el, setPaint(cfg), setDecals(cfg), setLamps(level), setLampWide(bool), dispose() }. Drag to turn, slow auto-rotate. dispose() frees the GL context.
  * The render loop only runs while the canvas is on screen (IntersectionObserver) and the page is visible; see sub-preview-view.jsx for the component.
  */
 import * as THREE from 'three';
@@ -20,7 +20,7 @@ export function createSubPreview(type) {
   const canvas = document.createElement('canvas'); el.appendChild(canvas);
   let renderer, bg;
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' }); }
-  catch { el.textContent = t('3D view is not available on this device'); return { el, setPaint() {}, setDecals() {}, setLamps() {}, dispose() { el.remove(); } }; }
+  catch { el.textContent = t('3D view is not available on this device'); return { el, setPaint() {}, setDecals() {}, setLamps() {}, setLampWide() {}, dispose() { el.remove(); } }; }
   const hint = document.createElement('div'); hint.className = 'sp-hint'; hint.textContent = t('Drag to turn'); el.appendChild(hint);
 
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(FOV, 1.6, 0.05, 200);
@@ -76,6 +76,7 @@ export function createSubPreview(type) {
     setPaint: (cfg) => model.setPaint(cfg),
     setDecals: (cfg) => model.setDecals(cfg),
     setLamps: (level) => model.setLamps(level),
+    setLampWide: (wide) => model.setLampWide(wide),
     dispose() {
       if (disposed) return; disposed = true; cancelAnimationFrame(raf); if (io) io.disconnect(); document.removeEventListener('visibilitychange', sync);
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) for (const x of Array.isArray(m) ? m : [m]) x.dispose(); });

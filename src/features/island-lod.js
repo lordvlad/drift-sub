@@ -20,6 +20,7 @@ import { registerSetting } from '../settings.js';
 import { sea } from '../sea.js';
 import { bus } from '../bus.js';
 import { CELL } from '../biomes.js';
+import { BIG_K } from '../places-big.js';
 import { CS, RADIUS, groundShade } from '../terrain.js';
 import { buildPlumes, PLUME } from '../plumes.js';
 import { mulberry32 } from '../noise.js';
@@ -37,6 +38,8 @@ const MAX_CELLS = 100;       // across an island (the step is the finest of STEP
 const CULL = -4;             // a cell with every corner lower than this (m) is left out: under the water
 const SLICE = 2;             // ms of work per frame
 const MAX_ALIVE = 8;
+const BIG_REACH = 720;       // m: the land radius of the biggest island (landRadius), so the scan reaches the cells whose island could still be in range
+
 const FADE = 1.2;            // s
 const N = 2 * RADIUS + 3;    // flag grid: the loaded chunks, window and the one-chunk hysteresis ring (terrain drops a chunk at RADIUS + 2)
 
@@ -249,7 +252,7 @@ function scan(game, until, cam) {
   const IS = game.field.places.islands;
   if (!sweep) {
     if (clock - lastSweep < 1) return;
-    const cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL), n = Math.ceil((RANGE + 300) / CELL);
+    const cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL), n = Math.ceil((RANGE + 300 + (BIG_K > 0 ? BIG_REACH : 0)) / CELL);   // a big island's centre can lie its own land radius farther out
     sweep = { cx, cz, n, i: -n, j: -n, list: [] };
     lastSweep = clock;
   }
@@ -292,7 +295,7 @@ export default {
   name: 'islandLod',
   init(game) {
     G = game;
-    bus.on('setting', (id) => { if (id === 'surface.islands' || id === 'places.mangrove') clearAll(); });
+    bus.on('setting', (id) => { if (id === 'surface.islands' || id === 'places.mangrove' || id === 'places.big') clearAll(); });
     game.islandLod = {
       recs, mask: U.have.value,   // mask: the loaded-chunk flags the LOD discards under (zero them to see the LOD alone)
       /** { alive, visible, draws (meshes + plumes drawn), tris } */

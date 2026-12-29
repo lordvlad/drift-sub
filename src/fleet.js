@@ -52,6 +52,7 @@ export const ITEMS = [
   { id: 'strafe', group: 'Hull & drive',  name: 'Manoeuvring kit',      price: 3500, effect: 'Sideways thrusters: strafe left / right (Q / E, or the touch joystick).' },
   { id: 'lamp',   group: 'Lights & lenses', name: 'Headlights',           price: 400,  effect: 'Twin headlights for the dark and the deep (L).' },
   { id: 'redlight', group: 'Lights & lenses', name: 'Red-light filter', price: 3000, requires: 'lamp', effect: 'A fourth lamp mode: red light. Animals are not startled by it (white lamps mildly alarm shy animals at night within 15 m).' },
+  { id: 'lamp2',  group: 'Lights & lenses', name: 'Headlight Mk II',   price: 8000, requires: 'lamp', effect: 'Wider light cones: the lamps light up a much broader area ahead, at the cost of a slightly shorter reach.' },
   { id: 'zoom2',  group: 'Lights & lenses', name: 'Zoom objective 2×',  price: 1200, effect: 'Viewfinder zoom: step to 2× (zoom button, mouse wheel, + / −).' },
   { id: 'zoom4',  group: 'Lights & lenses', name: 'Zoom objective 4×',  price: 4000, requires: 'zoom2', effect: 'Viewfinder zoom up to 4× for distant animals.' },
   { id: 'wide',   group: 'Lights & lenses', name: 'Wide-angle lens',    price: 6500, effect: 'Adds a 0.6× viewfinder step (about 86° field of view) for reefs and big animals up close.' },
@@ -145,7 +146,7 @@ export class Fleet {
       fragility: b.fragility,
       thrust: (DBG.top > 0 ? (0.32 * DBG.top + 0.035 * DBG.top * DBG.top) / 5.2 : b.thrust * (h('prop3') ? 1.4 : h('prop2') ? 1.2 : 1)) * DBG.thrust,
       turn: b.turn * DBG.turn,
-      hasLamp: h('lamp'),
+      hasLamp: h('lamp'), lamp2: h('lamp2'),   // lamp2: Headlight Mk II, wider cones (lamps.js)
       zoomLevels: [...(h('wide') ? [0.6] : []), 1, ...(h('zoom2') ? [2] : []), ...(h('zoom4') ? [4] : [])],   // ascending; zoom4 without zoom2 is not buyable
       lateral: h('strafe'),
       noise: (h('quiet2') ? 0.6 : h('quiet1') ? 0.8 : 1) * DBG.noise,   // multiplies how far animals notice the sub

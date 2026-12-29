@@ -77,7 +77,7 @@ const capY = (x, z, r) => sea.waterline(x, z) - r - 0.08;
  * Game-wide stealth state, driven by src/features/equipment.js: `noise` multiplies how far animals notice the sub (quiet propeller 0.8 / 0.6);
  * `lamp` (0..1) is the glare of white lamps in the dark (0 for red light, lamps off, or daylight).
  */
-export const stealth = { noise: 1, lamp: 0 };
+export const stealth = { noise: 1, lamp: 0, lampC0: 0.3, lampSpan: 0.5 };   // lampC0 / lampSpan: the glare's 'ahead' ramp over the cosine of the angle off the nose (wider for the Headlight Mk II, lamps.js)
 /**
  * Krill swarms (groups/crustaceans.js, groups/krill.js) that baleen whales and dolphin pods swim to and feed on: the group refills { n, x, y, z, r } (centre and cloud radius) every frame; `feederNear` returns the index of the
  * nearest swarm within `range` metres (horizontal) of a point, or -1, and leaves its distance in `feeders.d`. A whale or pod that finds one turns toward it, slows down to feed and takes its depth.
@@ -94,7 +94,7 @@ export function alarm(sub, x, y, z, sens = 1) {
   const r = (3 + Math.pow(sub.speed, 1.4) * 3.2) * sens * stealth.noise;
   let f = d < r ? 1 - d / r : 0;
   if (stealth.lamp > 0.01 && d < 15 && d > 0.01) {   // white headlights mildly startle shy animals caught in the beam (within 15 m, ahead of the sub)
-    const ahead = clamp(((dx * sub.fwd.x + dy * sub.fwd.y + dz * sub.fwd.z) / d - 0.3) / 0.5, 0, 1);
+    const ahead = clamp(((dx * sub.fwd.x + dy * sub.fwd.y + dz * sub.fwd.z) / d - stealth.lampC0) / stealth.lampSpan, 0, 1);
     f = Math.max(f, 0.4 * stealth.lamp * ahead * (1 - d / 15) * clamp(sens, 0.5, 1.5));
   }
   return f;

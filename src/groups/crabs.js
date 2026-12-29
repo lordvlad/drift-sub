@@ -409,10 +409,10 @@ function shoreSites(f, isl) {
   const s = [];
   const near = (x, z) => { for (let q = 0; q < s.length; q += 2) if ((s[q] - x) ** 2 + (s[q + 1] - z) ** 2 < 25) return true; return false; };
   for (const sp of shoreSpots(f, isl, 'rock')) if (sp.y >= SHORE.lo && sp.y <= SHORE.hi && !near(sp.x, sp.z)) s.push(sp.x, sp.z);
-  const rng = mulberry32(hash2(isl.id | 0, 31, (isl.seed | 0) + 0x5a12)), rays = 40;
+  const rng = mulberry32(hash2(isl.id | 0, 31, (isl.seed | 0) + 0x5a12)), big = !!isl.big, rays = big ? 120 : 40, d0 = big ? Math.min(isl.R, isl.r * 1.25 + 30) : isl.R;   // a big island: more rays, a shorter and coarser march in from just outside its shore
   for (let a = 0; a < rays; a++) {
     const th = ((a + rng()) / rays) * TAU, c = Math.cos(th), sn = Math.sin(th);
-    for (let d = isl.R; d > 1; d -= 0.8) {
+    for (let d = d0; d > 1; d -= big ? 2 : 0.8) {
       const x = isl.x + c * d, z = isl.z + sn * d, h = f.heightAt(x, z);
       if (h < 0.5) continue;   // the first dry ground from the sea
       if (h <= SHORE.hi - 0.2 && shoreSuit(f, x, z) > 0 && slopeAt(f, x, z) <= SHORE.slope && !near(x, z)) s.push(x, z);

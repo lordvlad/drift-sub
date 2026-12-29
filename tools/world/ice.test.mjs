@@ -51,11 +51,11 @@ describe('places', () => {
     setSetting('surface.icebergs', 1);
     expect(bergs(polar.x, polar.z).length).toBe(n);
   }, T);
-  test('size, draft and clearance: 15-120 m, a keel at least 12 m over the seabed, no overlap, not on an island', () => {
+  test('size, draft and clearance: 15-120 m (big ones up to 620 m), a keel at least 12 m over the seabed, no overlap, not on an island', () => {
     const l = bergs(polar.x, polar.z);
     for (const b of l) {
       const f = b.f;
-      expect(f.L).toBeGreaterThanOrEqual(14.9); expect(f.L).toBeLessThanOrEqual(121);
+      expect(f.L).toBeGreaterThanOrEqual(14.9); expect(f.L).toBeLessThanOrEqual(f.big ? 621 : 121);   // (the big ones: places-big.js)
       expect(f.D).toBeGreaterThanOrEqual(9); expect(f.h).toBeGreaterThanOrEqual(1.6);
       expect(f.D).toBeLessThanOrEqual(-field.heightAt(f.x, f.z) - 11);
       expect(field.places.islandAt(f.x, f.z)).toBe(null);

@@ -86,6 +86,8 @@ registerStrings('de', {
   'Sideways thrusters: strafe left / right (Q / E, or the touch joystick).': 'Seitliche Schubdüsen: seitwärts nach links / rechts gleiten (Q / E oder per Touch-Joystick).',
   'Red-light filter': 'Rotlichtfilter',
   'A fourth lamp mode: red light. Animals are not startled by it (white lamps mildly alarm shy animals at night within 15 m).': `Ein vierter Lampenmodus: Rotlicht. Tiere erschrecken davon nicht (weiße Lampen beunruhigen scheue Tiere nachts im Umkreis von 15${N}m leicht).`,
+  'Headlight Mk II': 'Scheinwerfer Mk II',
+  'Wider light cones: the lamps light up a much broader area ahead, at the cost of a slightly shorter reach.': 'Breitere Lichtkegel: Die Lampen leuchten einen viel größeren Bereich vor dir aus, dafür reicht das Licht etwas weniger weit.',
   'Zoom objective 2×': 'Zoomobjektiv 2×',
   'Viewfinder zoom: step to 2× (zoom button, mouse wheel, + / −).': 'Sucher-Zoom: Stufe 2× (Zoom-Taste, Mausrad, + / −).',
   'Zoom objective 4×': 'Zoomobjektiv 4×',

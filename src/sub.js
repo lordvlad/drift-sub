@@ -20,6 +20,11 @@ registerSetting({ id: 'surface.gravity', group: 'Surface', label: 'Gravity (x, 9
 let surfacedSeen = false;   // the 'drift-surfaced' key (the first time any sub floats), cached
 try { surfacedSeen = localStorage.getItem('drift-surfaced') === '1'; } catch { /* no storage */ }
 const wrapPi = (a) => a - 6.283185307179586 * Math.round(a / 6.283185307179586);
+/**
+ * Colliders that live in modules the Sub must not import (the sea ice floes of src/seaice.js, set by features/seaice.js): `floes` = { collide(pos, vel, hull) -> impact speed, hit: { x, y, z } of the contact,
+ * min: the speed (m/s) from which it hurts, k: its hardness }. They work on the ground velocity like the fauna colliders; a touch under `min` only pushes the hull out.
+ */
+export const EXTRA = { floes: null };
 const _fo = { x: 0, y: 0, z: 0, speed: 0, depth: 0 };   // scratch for field.currents.at
 const sstep = (a, b, x) => { const q = x < a ? 0 : x > b ? 1 : (x - a) / (b - a); return q * q * (3 - 2 * q); };
 
@@ -290,6 +295,11 @@ export class Sub {
     let whump = fauna ? fauna.collide(c, v, H) : 0;   // whales are big and do not step aside
     if (whump > 0 && flowing) whump = this._rel(whump, wx, wy, wz, 1.5);
     if (whump > 0) this.hit(whump, 0.7);
+    const fl = EXTRA.floes;
+    if (fl) {   // sea ice: plates do not drift, so the impact is the ground speed against them (no current discount); gentle touches only push
+      const ih = fl.collide(c, v, H);
+      if (ih >= fl.min) { this.hit(ih, fl.k); bus.emit('splash', { x: fl.hit.x, y: sea.waterline(fl.hit.x, fl.hit.z), z: fl.hit.z, power: clamp(ih / 16, 0.05, 0.5), dir: 'out', vy: clamp(ih * 0.6, 1, 6) }); }
+    }
     if (flowing) { v.x -= wf.x; v.z -= wf.z; }
     this.pos.copy(c).sub(H.off);
     // seaweed scrapes the hull while ploughing through it

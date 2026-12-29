@@ -18,6 +18,7 @@ import { createIslandPlaces } from './biomes-islands.js';
 import { createIcePlaces } from './biomes-ice.js';
 import { registerSetting } from './settings.js';
 import { coralK } from './climate-decor.js';
+import { BIG_K, BIG_MAX_RAD } from './places-big.js';
 
 export const CELL = 256;
 const INV = 1 / CELL, CELL_KM2 = (CELL * CELL) / 1e6;
@@ -772,6 +773,13 @@ export function createBiomes(seed, base) {
       const ox = Math.max(x0 - f.x, 0, f.x - (x0 + CELL)), oz = Math.max(z0 - f.z, 0, f.z - (z0 + CELL));
       if (ox * ox + oz * oz < f.R * f.R) list.push(f);
     }
+    const bg = IS.bigAround(ix, iz);   // big islands reach farther than the 5x5 window: the ones whose centre is outside it (and whose skirt reaches this cell) join
+    for (let i = 0; i < bg.length; i++) {
+      const f = bg[i], dx = Math.floor(f.x * INV) - ix, dz = Math.floor(f.z * INV) - iz;
+      if (dx >= -2 && dx <= 2 && dz >= -2 && dz <= 2) continue;
+      const ox = Math.max(x0 - f.x, 0, f.x - (x0 + CELL)), oz = Math.max(z0 - f.z, 0, f.z - (z0 + CELL));
+      if (ox * ox + oz * oz < f.R * f.R) list.push(f);
+    }
     // wreck pads are applied last so a neighbouring trench / drop-off cannot carve the seabed out from under the hull; the shoal is laid first: every
     // other place shapes the ground on top of it
     const shape = [], runs = [], isles = [];
@@ -1130,6 +1138,11 @@ export function createBiomes(seed, base) {
     }
     return p;
   };
+  /** featuresNear for the big islands outside the cell block: the query disc against the place's own footprint disc */
+  const wideHit = (out, g, x, z, radius, field) => { const dx = g.x - x, dz = g.z - z, R = radius + g.r; if (dx * dx + dz * dz < R * R) out.push(pubOf(g, field)); };
+  /** largest query radius `IS.bigAround` (the cached list of the big islands within IS.BS cells) covers for footprints up to BIG_MAX_RAD */
+  const BIG_FAST = (IS.BS - 1) * CELL - BIG_MAX_RAD;
+  let bgX = NaN, bgZ = NaN, bgL = EMPTY;
 
   // The *L variants take a near() list so a composite query (biomeAt, terrain vertices, ...) looks it up once for all of its parts.
   function heightL(L, x, z, h) {
@@ -1167,7 +1180,7 @@ export function createBiomes(seed, base) {
     return fl;
   }
 
-  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); runMemo.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; IS.reset(); ICE.reset(); };
+  const resetCells = () => { cells.clear(); rawCells.clear(); wreckCache.clear(); runMemo.clear(); trails.clear(); nearA.clear(); nearB.clear(); blocks.clear(); mKey = NaN; mList = EMPTY; bgX = NaN; bgZ = NaN; bgL = EMPTY; IS.reset(); ICE.reset(); };
   bus.on('setting', (id) => { if (id.startsWith('places.') || id === 'wrecks.rare' || id === 'surface.islands' || id === 'surface.icebergs' || id === 'world.climate' || id === 'world.wrap') resetCells(); });   // debug rarity settings: places are made again (features/debug.js rebuilds the terrain)
   return {
     /** test hook (wrecks/place.js forceRare): drop every cached cell so features are made again */
@@ -1196,13 +1209,34 @@ export function createBiomes(seed, base) {
     reefInfo(f, x, z, o) { reefW(f, x, z); o.w = RW; o.u = RU; o.lag = RLAG; return o; },
     /** features whose disc intersects the query disc */
     featuresNear(x, z, radius, field) {
-      const out = [], fl = blockFeatures(Math.floor(x * INV), Math.floor(z * INV), Math.ceil((radius + 400) * INV));
+      const cx = Math.floor(x * INV), cz = Math.floor(z * INV), span = Math.ceil((radius + 400) * INV), out = [], fl = blockFeatures(cx, cz, span);
       for (let i = 0; i < fl.length; i++) {
         const f = fl[i], dx = f.x - x, dz = f.z - z, R = radius + f.r;
         if (!(R > 0)) continue;
         // squared distances; within a hair of the rim the exact Math.hypot test decides so the result set is unchanged
         const d2 = dx * dx + dz * dz, R2 = R * R;
         if (d2 < R2 * (1 - 1e-9) || (d2 <= R2 * (1 + 1e-9) && Math.hypot(dx, dz) < R)) out.push(pubOf(f, field));
+      }
+      if (BIG_K > 0) {   // a big island's footprint (r up to BIG_MAX_RAD) reaches past the block's +400 m: the ones whose centre cell lies outside the block are tested here (the cached list of the cell up to BIG_FAST, else a walk over the cells that can hold one)
+        // (no closure: this runs every frame for several callers)
+        if (radius <= BIG_FAST) {
+          if (cx !== bgX || cz !== bgZ) { bgX = cx; bgZ = cz; bgL = IS.bigAround(cx, cz); }   // (the last cell's list: the callers stay in one cell for many calls)
+          const bg = bgL;
+          for (let i = 0; i < bg.length; i++) {
+            const g = bg[i], dx = g.x - x, dz = g.z - z, R = radius + g.r;
+            if (dx * dx + dz * dz >= R * R) continue;   // (out of reach: the common case)
+            const gx = Math.floor(g.x * INV) - cx, gz = Math.floor(g.z * INV) - cz;
+            if (gx < -span || gx > span || gz < -span || gz > span) out.push(pubOf(g, field));   // (the ones inside the block were found above)
+          }
+        } else {
+          const n = Math.ceil((radius + BIG_MAX_RAD) * INV) + 1;   // (a centre d away can lie in a cell up to d / CELL + 1 cells off)
+          for (let dz = -n; dz <= n; dz++) for (let dx = -n; dx <= n; dx++) {
+            if (dx >= -span && dx <= span && dz >= -span && dz <= span) continue;
+            if (!IS.bigCandidate(cx + dx, cz + dz)) continue;
+            const b = IS.cellIslands(cx + dx, cz + dz).big;
+            if (b) for (let i = 0; i < b.length; i++) wideHit(out, b[i], x, z, radius, field);
+          }
+        }
       }
       return out;
     },

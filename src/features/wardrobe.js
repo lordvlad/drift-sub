@@ -83,7 +83,7 @@ function apply() {
 /** ov: an item being looked at before it is bought / applied ({ paint | lamp | prop | decal, mount }): shown on the model without changing the choice */
 function previewOf(sub, ov = {}) {
   const paint = paintOf(sub, ov), lampOn = game.fleet.has('lamp', sub) || !!ov.lamp;
-  return { paint, decals: decalsOf(sub, ov, ov.mount, ov.paint ? decalColorsFor(sub, ov.paint) : null), lamps: lampOn ? 1 : 0 };
+  return { paint, decals: decalsOf(sub, ov, ov.mount, ov.paint ? decalColorsFor(sub, ov.paint) : null), lamps: lampOn ? 1 : 0, wide: game.fleet.has('lamp2', sub) };   // wide: Headlight Mk II cones
 }
 
 function equip(slot, sub, it) { (sel[sub] ||= {})[slot] = it.id; save(); if (sub === game.fleet.active) apply(); bus.emit('wardrobe'); }

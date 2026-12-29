@@ -13,6 +13,7 @@ import { mulberry32, hash2 } from './noise.js';
 import { wrapCell } from './world-size.js';
 import { climateAt } from './climate.js';
 import { registerSetting } from './settings.js';
+import { BIG_K, BIG_ODDS } from './places-big.js';
 
 /** roll odds per km2 at a polar weight of 1, before the depth and island filters (the lived-in density is about 1 per km2 in the polar sea) */
 export const ICE_RATE = 1.2;
@@ -115,11 +116,15 @@ const SPOTS = new Map();
  * `gap` = the least distance between two spots (2 m for penguins and puffins, 4 for seals and walrus); at most `max` spots, shuffled by the berg's seed.
  */
 export function bergSpots(f, gap = 2, max = 60) {
+  if (f.big) max *= 3;   // a big berg has far more ledge to stand on
   const key = f.id + ':' + gap + ':' + max, hit = SPOTS.get(key); if (hit) return hit;
   const out = [];
   if (f.ledges.length) {
     const rng = mulberry32(hash2(f.id | 0, 41, (f.seed | 0) + 0x1ce3)), box = bergBox(f), cand = [], G = 1.2;
+    let reach = 0;   // a big berg: only the rim band the ledges can lie in is scanned (a cheap footprint test first)
+    if (f.big) { for (let i = 0; i < f.ledges.length; i += 5) reach = Math.max(reach, f.ledges[i + 3] + f.ledges[i + 4]); reach += 6; }
     for (let z = -box[3]; z <= box[3]; z += G) for (let x = -box[0]; x <= box[0]; x += G) {
+      if (f.big) { const s0 = radial0(f, x, z); if (s0 > 1.06 || (1 - s0) * f.q > reach) continue; }
       const jx = x + (rng() - 0.5) * G * 0.8, jz = z + (rng() - 0.5) * G * 0.8, y = bergTop(f, jx, jz);
       if (!(y >= 0.35 && y <= 1.35)) continue;
       const s = bergRadial(f, jx, 0.6, jz);
@@ -140,7 +145,7 @@ export function bergSpots(f, gap = 2, max = 60) {
       for (let k = 0; k < 40; k++) {
         px += dx * 1.4; pz += dz * 1.4;
         const t = bergTop(f, px, pz);
-        if (t === -Infinity) { pts.push(px, pz); ys.push(-0.15); px += dx * 1.4; pz += dz * 1.4; pts.push(px, pz); ys.push(-0.4); ok = true; break; }
+        if (t === -Infinity) { pts.push(px, pz); ys.push(-0.15); px += dx * 1.4; pz += dz * 1.4; pts.push(px, pz); ys.push(-0.4); ok = !f.big || bergTop(f, px, pz) === -Infinity; break; }   // (a big berg's outline can curve back: the way down must end in open water)
         pts.push(px, pz); ys.push(t);
       }
       if (!ok) continue;
@@ -179,15 +184,22 @@ export function createIcePlaces(H) {
     const ledges = [], nl = rng() < 0.5 ? 1 : 2, tun = [], nt = L > 32 ? 1 + Math.floor(rng() * 3) : rng() < 0.5 ? 1 : 0, bits = [];
     for (let i = 0; i < nl; i++) ledges.push(rng() * TWO_PI, rr(rng, 0.5, 0.9), rr(rng, 0.45, 1.05), rr(rng, 3, 8), rr(rng, 5, 12));
     const caveRad = Math.max(1.8, Math.min(6.5, L * 0.06)), tunR = [];
+    const bigBerg = BIG_K > 0 ? makeBig(ix, iz, wx, wz, pol) : null;   // after the ordinary draws: the ordinary stream is never touched
     for (let i = 0; i < nt; i++) tunR.push(rng() * TWO_PI, rr(rng, -0.4, 0.4), rr(rng, 0.14, 0.42), rr(rng, 0.7, 1.15), rng() < 0.55 ? 1 : 0, rng());
     const nb = 3 + Math.floor(rng() * 5 + L / 18);
     for (let i = 0; i < nb; i++) bits.push(rng() * TWO_PI, (1.12 + rng() * 1.1) * ext, rr(rng, 0.7, 2.2 + L * 0.03), Math.floor(rng() * 3), rng() * TWO_PI);
-    if (lim < 9) return null;
+    if (lim < 9) return bigBerg ? Object.assign(bigBerg, { ord: null }) : null;   // (the big berg keeps the ordinary one of its cell as its fallback, `ord`)
     if (D > lim) { const k = lim / D; D = lim; h = Math.max(1.6, h * Math.max(k, 0.55)); }
     // ledges stay low and short on a small berg
     for (let i = 0; i < ledges.length; i += 5) { ledges[i + 2] = Math.min(ledges[i + 2], h * 0.7); ledges[i + 3] = Math.min(ledges[i + 3], 0.4 * b + 1); ledges[i + 4] = Math.min(ledges[i + 4], 0.5 * b + 2); }
     const f = { type: 'iceberg', x, z, r: ext * 1.15, R: 0, a, b, p, ip: 1 / p, q: Math.sqrt(a * b), yaw, h, D, weath, o, ledges, tun, bits, L: 2 * ext };
-    // tunnels: an arch (both ends outside the wall) or a blind cave (one end inside) at 12-42 % of the keel depth, in berg-local coordinates
+    addTunnels(f, tunR, caveRad, ext);
+    f.pol = pol; f.pr = 0;
+    return bigBerg ? Object.assign(bigBerg, { ord: f }) : f;
+  }
+  /** tunnels: an arch (both ends outside the wall) or a blind cave (one end inside) at 12-42 % of the keel depth, in berg-local coordinates */
+  function addTunnels(f, tunR, caveRad, ext) {
+    const D = f.D;
     for (let i = 0; i < tunR.length; i += 6) {
       const rad = Math.min(caveRad * (0.8 + 0.4 * tunR[i + 5]), 0.2 * D), ylo = 1.5 + rad, yhi = D * 0.85 - rad;
       if (yhi < ylo) continue;   // too shallow a keel for a tunnel
@@ -199,6 +211,37 @@ export function createIcePlaces(H) {
       if (blind) f.tun.push(x0, yc + dip, z0, x1, yc, z1, rad);
       else { const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2; f.tun.push(x0, yc, z0, mx, yc + dip * rad * 0.4, mz, rad, mx, yc + dip * rad * 0.4, mz, x1, yc, z1, rad); }
     }
+  }
+  /**
+   * A big tabular berg (200-620 m long, up to 50 m of freeboard, the keel as deep as the water allows with 12 m to spare), made in the cell of an ordinary berg from its own stream: it takes the cell's berg
+   * and may stand anywhere in the cell (up to eight sites are tried for water deep enough: it needs 30 m of keel), with a flat top, two to four wide ledges and three to five wide arches and caves.
+   * Null (the ordinary berg stays) when the stream says no or no site is deep enough.
+   */
+  function makeBig(ix, iz, wx, wz, pol) {
+    const br = mulberry32(hash2(wx * 131 + 223, wz * 7 + 59, seed * 31 + 0x1ce7));
+    if (br() >= Math.min(0.9, BIG_ODDS.iceberg * BIG_K)) return null;
+    const L0 = 200 + 420 * Math.pow(br(), 1.6), asp = rr(br, 0.45, 0.95), yaw = br() * Math.PI, p = rr(br, 2.6, 4.2);
+    let x = 0, z = 0, lim = -1, k = 1;
+    for (let t = 0; t < 8 && lim < 30; t++) {   // the first four sites at full size, then at 0.75 (the water is not deep enough for the big ones everywhere)
+      k = t < 4 ? 1 : 0.75;
+      const a0 = L0 * k / 2;
+      x = (ix + 0.08 + br() * 0.84) * CELL; z = (iz + 0.08 + br() * 0.84) * CELL;
+      let minD = depthAt(x, z);
+      for (let q = 0; q < 8; q++) { const th = q * 0.7854, c = Math.cos(th), s = Math.sin(th); minD = Math.min(minD, depthAt(x + c * a0 * 0.5, z + s * a0 * 0.5), depthAt(x + c * a0 * 0.25, z + s * a0 * 0.25)); }   // (the keel is the narrow part: the seabed under its footprint is what counts)
+      lim = minD - 12;
+    }
+    const L = L0 * k, a = L / 2, b = a * asp, sz = Math.max(0, (L - 200) / 420);
+    const hWant = rr(br, 16, 34) + sz * rr(br, 0, 16), weath = br() < 0.25 ? rr(br, 0.3, 0.7) : 0.08 * br(), o = br() * 90, ratio = rr(br, 6.5, 8.2);
+    const nl = 2 + Math.floor(br() * 3), ledges = [], nt = 3 + Math.floor(br() * 3), tun = [], tunR = [], bits = [];
+    for (let i = 0; i < nl; i++) ledges.push(br() * TWO_PI, rr(br, 0.4, 0.9), rr(br, 0.45, 1.05), rr(br, 6, 16), rr(br, 8, 20));
+    for (let i = 0; i < nt; i++) tunR.push(br() * TWO_PI, rr(br, -0.4, 0.4), rr(br, 0.14, 0.42), rr(br, 0.7, 1.15), br() < 0.4 ? 1 : 0, br());
+    const nb = 6 + Math.floor(br() * 6 + L / 40);
+    for (let i = 0; i < nb; i++) bits.push(br() * TWO_PI, (1.12 + br() * 1.1) * a, rr(br, 0.7, 5), Math.floor(br() * 3), br() * TWO_PI);
+    if (lim < 30) return null;
+    const D = Math.min(lim, hWant * ratio), h = Math.min(hWant, D / 3.4);
+    for (let i = 0; i < ledges.length; i += 5) { ledges[i + 2] = Math.min(ledges[i + 2], h * 0.7); ledges[i + 3] = Math.min(ledges[i + 3], 0.4 * b + 1); ledges[i + 4] = Math.min(ledges[i + 4], 0.5 * b + 2); }
+    const f = { type: 'iceberg', big: true, x, z, r: a * 1.15, R: 0, a, b, p, ip: 1 / p, q: Math.sqrt(a * b), yaw, h, D, weath, o, ledges, tun, bits, L: 2 * a };
+    addTunnels(f, tunR, Math.max(3, Math.min(14, L * 0.035)), a);
     f.pol = pol; f.pr = 0;
     return f;
   }
@@ -213,8 +256,10 @@ export function createIcePlaces(H) {
       const f = make(ix, iz);
       if (f) {
         const wx = wrapCell(ix), wz = wrapCell(iz);
-        f.id = hash2(wx + 5000, wz, seed ^ 0x1ce5); f.seed = hash2(wx, wz + 9100, seed + 0x1ce5); f.s = f.seed | 0;
-        f.sx = (ix - wx) * CELL; f.sz = (iz - wz) * CELL;   // frame offset of this copy of the berg (0 inside the old world)
+        for (const g of f.ord ? [f, f.ord] : [f]) {
+          g.id = hash2(wx + 5000, wz, seed ^ 0x1ce5); g.seed = hash2(wx, wz + 9100, seed + 0x1ce5); g.s = g.seed | 0;
+          g.sx = (ix - wx) * CELL; g.sz = (iz - wz) * CELL;   // frame offset of this copy of the berg (0 inside the old world)
+        }
         list = [f];
       }
     }
@@ -222,17 +267,33 @@ export function createIcePlaces(H) {
     raws.set(key, list);
     return list;
   }
+  /** does berg f (of cell ix, iz) give way: to an island on it, to a big berg, or (of two alike) to the one with the smaller id */
+  function loses(f, ix, iz) {
+    const isl = islandsAround(ix, iz);
+    for (let i = 0; i < isl.length; i++) if (Math.hypot(f.x - isl[i].x, f.z - isl[i].z) < isl[i].R + f.r) return true;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (let g of rawBergs(ix + dx, iz + dz)) {
+      if (g.id === f.id) continue;
+      if (g.big && bigLoses(g, Math.floor(g.x * INV), Math.floor(g.z * INV))) g = g.ord;   // a big berg that has no room is the ordinary berg of its cell again
+      if (g && Math.hypot(f.x - g.x, f.z - g.z) < f.r + g.r + 6 && (g.big ? !f.big || g.id < f.id : !f.big && g.id < f.id)) return true;   // a big berg wins over an ordinary one, of two alike the smaller id
+    }
+    return false;
+  }
+  /** a big berg gives way to an island on it and to a big berg with the smaller id */
+  function bigLoses(f, ix, iz) {
+    const isl = islandsAround(ix, iz);
+    for (let i = 0; i < isl.length; i++) if (Math.hypot(f.x - isl[i].x, f.z - isl[i].z) < isl[i].R + f.r) return true;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (const g of rawBergs(ix + dx, iz + dz)) if (g.big && g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < f.r + g.r + 6) return true;
+    return false;
+  }
   /** the icebergs of cell (ix, iz): none on an island, of two that overlap the one with the smaller id stays */
   function cellBergs(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
     if (list) return list;
     list = EMPTY;
-    for (const f of rawBergs(ix, iz)) {
-      let lose = false;
-      const isl = islandsAround(ix, iz);
-      for (let i = 0; i < isl.length && !lose; i++) if (Math.hypot(f.x - isl[i].x, f.z - isl[i].z) < isl[i].R + f.r) lose = true;
-      for (let dz = -3; dz <= 3 && !lose; dz++) for (let dx = -3; dx <= 3 && !lose; dx++) for (const g of rawBergs(ix + dx, iz + dz)) if (g.id !== f.id && g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < f.r + g.r + 6) { lose = true; break; }
+    for (let f of rawBergs(ix, iz)) {
+      let lose = f.big ? bigLoses(f, ix, iz) : loses(f, ix, iz);
+      if (lose && f.big && f.ord) { f = f.ord; lose = loses(f, ix, iz); }   // a big berg that has no room leaves the ordinary berg of its cell
       if (lose) continue;
       if (list === EMPTY) list = [];
       list.push(f);

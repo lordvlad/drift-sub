@@ -120,8 +120,8 @@ export function SkinsView({ sub }) {
   useBus(['wardrobe', 'wallet', 'fleet', 'swap', 'stars']);
   const [peek, setPeek] = useState(null);   // the item on show in the preview before it is bought: { slot, it } (decals: slot 'decal' + mount)
   const ov = peek ? (peek.slot === 'decal' ? { decal: peek.it, mount: peek.mount } : { [peek.slot]: peek.it }) : {};
-  const sig = [peek ? peek.slot + ':' + peek.it.id + (peek.mount || '') : '', ...SLOTS.map((s) => wardrobe.chosen(s, sub).id), ...(DECAL_MOUNTS[sub] || []).map((m) => wardrobe.decalChosen(sub, m).id), wardrobe.game.fleet.has('lamp', sub) ? 1 : 0].join();
-  const apply = (api) => { const v = wardrobe.previewOf(sub, ov); api.setPaint(v.paint); api.setDecals(v.decals); api.setLamps(v.lamps); };
+  const sig = [peek ? peek.slot + ':' + peek.it.id + (peek.mount || '') : '', ...SLOTS.map((s) => wardrobe.chosen(s, sub).id), ...(DECAL_MOUNTS[sub] || []).map((m) => wardrobe.decalChosen(sub, m).id), wardrobe.game.fleet.has('lamp', sub) ? 1 : 0, wardrobe.game.fleet.has('lamp2', sub) ? 1 : 0].join();
+  const apply = (api) => { const v = wardrobe.previewOf(sub, ov); api.setPaint(v.paint); api.setDecals(v.decals); api.setLamps(v.lamps); api.setLampWide(v.wide); };
   return (
     <>
       <SubPreview class="wd-prev" type={sub} sig={sig} apply={apply} />

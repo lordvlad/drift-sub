@@ -52,8 +52,12 @@ function volisland(f, c, rng, L) {
       if (i % 4 === 0) emitters.push(x, y, z, PLUME.SPARK, 1.1, 1.0);
     }
   }
+  if (f.c2 && inChunk(c, f.c2[0], f.c2[1])) {   // a big volcano's second cone: a thin plume out of its small crater
+    const y = c.ground(f.c2[0], f.c2[1]) + 0.4;
+    emitters.push(f.c2[0], y, f.c2[1], PLUME.WHITE, 2.0, 0.8); emitters.push(f.c2[0], y, f.c2[1], PLUME.ASH, 1.8, 0.7);
+  }
   // lava boulders, basalt columns and rocks over the cone
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < (f.big ? 40 : 16); i++) {
     const x = c.x0 + rng() * c.CS, z = c.z0 + rng() * c.CS, d = Math.hypot(x - f.x, z - f.z);
     if (d > f.rho * 1.05 || d < f.rimR) continue;
     const y = c.ground(x, z), r = rng(), yaw = rng() * 6.283, sc = R(rng, 0.6, 1.5);

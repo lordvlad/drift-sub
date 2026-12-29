@@ -52,7 +52,7 @@ function floeView(c) {
   ice.floesNear(cam.position.x, cam.position.z, 60, _fl);
   const T = g.THREE, fr = new T.Frustum().setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), v = new T.Vector3();
   let n = 0, sx = 0, sy = 0;
-  for (let i = 0; i < _fl.length; i += 4) {
+  for (let i = 0; i < _fl.length; i += 8) {   // FLOE_STRIDE of src/seaice.js: x, z, radius, yaw, offset, three outline phases
     v.set(_fl[i], g.sea.waterline(_fl[i], _fl[i + 1]), _fl[i + 1]);
     if (!fr.containsPoint(v)) continue;
     v.project(cam); sx += v.x; sy += v.y; n++;

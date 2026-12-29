@@ -327,7 +327,7 @@ class TurtleGroup {
     const night = this.nightKey(), u = hash2(isl.seed | 0, night, 0x7571) / 4294967296;
     if (u >= share) return 0;
     const v = hash2(isl.seed | 0, night, 0x91) / 4294967296;
-    return cay ? 1 + Math.floor(v * 3) : 1 + Math.floor(v * 2);
+    return (cay ? 1 + Math.floor(v * 3) : 1 + Math.floor(v * 2)) * (isl.big ? 3 : 1);   // a big island has three times the beach
   }
   swimmers() { let n = 0; for (const a of this.slots) if (a.active && a.mode === 'swim') n++; return n; }
   nesters() { let n = 0; for (const a of this.slots) if (a.active && a.mode === 'nest') n++; return n; }

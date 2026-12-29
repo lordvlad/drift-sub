@@ -328,8 +328,10 @@ class BirdGroup {
     }
     if (it) {
       let ok = false;
-      home = [it.x, it.z, it.r || 0];
-      for (let k = 0; k < 10 && !ok; k++) { const a = R(0, TAU), d = (it.r || 0) * (0.6 + 0.12 * k) + R(5, 25); x = it.x + Math.cos(a) * d; z = it.z + Math.sin(a) * d; ok = field.heightAt(x, z) < -2.5; }
+      const big = !!(it.f && it.f.big);
+      home = [it.x, it.z, big ? it.r * 1.25 : it.r || 0];   // a big island: the circling flight stays outside its shore
+      const a0 = big ? Math.atan2(sub.pos.z - it.z, sub.pos.x - it.x) : 0;   // ... and the party forms on the side the sub is on
+      for (let k = 0; k < 10 && !ok; k++) { const a = big ? a0 + R(-0.6, 0.6) : R(0, TAU), d = (it.r || 0) * (big ? 1.02 + 0.03 * k : 0.6 + 0.12 * k) + R(5, 25); x = it.x + Math.cos(a) * d; z = it.z + Math.sin(a) * d; ok = field.heightAt(x, z) < -2.5; }
       if (!ok) return false;
     } else if (sp.isl) return false;   // island-bound and no island: the species does not appear
     else if (!sp.wave) home = [x + R(-30, 30), z + R(-30, 30)];

@@ -57,7 +57,7 @@ Ocean currents flow in deep open water and carry your submarine, small drifters 
 
 The sea has climates. Warm turquoise reefs lie near the equator, the water turns cooler and greyer further out and cold and dark near the poles, and different animals live in each. The minimap shows the water temperature and the map has a climate layer.
 
-Icebergs float in the polar seas: white tabular ice above the waves, glowing blue ice below, with low ledges, tunnels and caves you can swim through, and bergy bits and loose sea ice floes around them. The Polar pages of the encyclopedia are for them.
+Icebergs float in the polar seas: white tabular ice above the waves, glowing blue ice below, with low ledges, tunnels and caves you can swim through, and bergy bits and loose sea ice floes around them. The Polar pages of the encyclopedia are for them. A few islands and icebergs are huge, far bigger than the rest.
 
 Emperor, Adélie and gentoo penguins live in the cold south. They stand about on icebergs, ice floes and island shores, waddle to the edge and slide down on their bellies, and dive in with a splash. In the water they swim in rafts, leap along the surface and fly underwater, and a calm sub makes them curious. Walruses and seals also rest on the icebergs of the north, and puffins sit on their ledges.
 
@@ -72,7 +72,7 @@ At night and in the dark deep, glowing plankton drifts through the water. It glo
 | Barracuda | 45 m | Costs ◎80,000. |
 | Squid | 95 m | Costs ◎150,000. It dives deepest and its hull is the most fragile. |
 
-Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps, zoom lenses, a wide lens, a strobe, image stabilizers, a sonar, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine. The sonar and the hydrophone have an info button in the Equipment tab that explains their colours. The hydrophone shows large animals on an arc along the top with their distance, and with Navigation it shares that arc with the bearing rail.
+Equipment belongs to one submarine and does not move to another. Gear you already own on a different submarine costs half price on the new one. Equipment includes lamps (two stages, the second lights a wider area), zoom lenses, a wide lens, a strobe, image stabilizers, a sonar, a hydrophone, quieter propellers, hull strengthening, a manoeuvring kit for sideways movement, and a mini sub: a small camera drone you detach from the camera view. It stays within 40 m of the submarine, fits into narrow caves and lets you photograph your own submarine. The sonar and the hydrophone have an info button in the Equipment tab that explains their colours. The hydrophone shows large animals on an arc along the top with their distance, and with Navigation it shares that arc with the bearing rail.
 
 The periscope lifts the camera above the hull, so you can photograph above the waves and half over, half under water.
 

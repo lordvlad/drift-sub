@@ -16,6 +16,7 @@ import { mulberry32, hash2 } from './noise.js';
 import { tropicalNatural } from './climate.js';
 import { wrapCell } from './world-size.js';
 import { registerSetting } from './settings.js';
+import { BIG_K, BIG_ODDS, BIG_MAX_R, BIG_MAX_RAD } from './places-big.js';
 
 /** roll odds per km2 for [lemon, manta, barracuda, squid], before the site (depth, reefs, clear of other places) filters them like the RATES of the other places
  *  (the lived-in densities come out at about 0.03-0.2 per km2) */
@@ -40,6 +41,8 @@ let MG_RATE = 1;
 registerSetting({ id: 'places.mangrove', group: 'Places', label: 'Mangrove coasts rarity (x, 0 = none; the world is then identical to one without mangroves)', type: 'number', min: 0, max: 20, step: 0.1, value: 1, apply: (v) => { MG_RATE = v; } });
 
 const TWO_PI = 6.283185307179586;
+/** the first draw of `mulberry32(a)` without making the closure */
+const first01 = (a) => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** smooth maximum (quadratic, blend width k): never below max(a, b) */
 const smax = (a, b, k) => { const d = a > b ? a - b : b - a; return (a > b ? a : b) + (d < k ? (k - d) * (k - d) / (4 * k) : 0); };
 
@@ -157,21 +160,95 @@ export function createIslandPlaces(H) {
     },
   };
 
+  // ---------------------------------------------------------------- big places: the same site as the ordinary island, their own rng stream (the ordinary draws are never touched)
+  /** deepest seabed around a big island's centre, capped: its skirt never reaches farther than R <= BIG_MAX_R */
+  const bigDepth = (x, z, rad) => Math.min(120, maxDepth(x, z, rad));
+  const BIGMAKE = {
+    /** a rocky island 150-480 m across: sea cliffs 22-70 m high round a plateau of grass, coves with beaches on some bearings, a wave-cut ledge, a ring of stacks */
+    islet(rng, s) {
+      const rho = 75 + Math.pow(rng(), 1.4) * 165, hh = rr(rng, 22, 40) + (rho - 75) / 165 * rr(rng, 8, 30);
+      const slope = 1.1 + rng() * 0.4, cl0 = rr(rng, 0.7, 0.82), o = rng() * 90, d0 = bigDepth(s[0], s[1], rho * 1.4 + 40) + 4;
+      const Rin = rho * 1.25 + d0 / slope + 4;
+      const sp = [], n = 5 + Math.floor(rng() * 8);
+      for (let t = 0; t < n * 6 && sp.length < n * 6; t++) {
+        const a = rng() * TWO_PI, d = rho * rr(rng, 1.03, 1.3) + 6, x = s[0] + Math.cos(a) * d, z = s[1] + Math.sin(a) * d, rad = rr(rng, 3, 7.5);
+        let ok = depthAt(x, z) < 35;
+        for (let i = 0; ok && i < sp.length; i += 6) if (Math.hypot(sp[i] - x, sp[i + 1] - z) < sp[i + 3] + rad + 4) ok = false;
+        if (ok) sp.push(x, z, rr(rng, 5, Math.min(26, 6 + hh * 0.5)), rad, Math.floor(rng() * 3), rng() * TWO_PI);
+      }
+      let reach = rho; for (let i = 0; i < sp.length; i += 6) reach = Math.max(reach, Math.hypot(sp[i] - s[0], sp[i + 1] - s[1]) + sp[i + 3]);
+      return { kind: 'islet', big: true, x: s[0], z: s[1], r: reach, rho, R: Math.max(Rin, reach + 6) + 18, Rin: Math.max(Rin, reach + 6), H: hh, slope, wob: rho * 0.14, wf: 1.2 / (rho + 4), tf: 3 / rho, cl0, o, sp, y0: -d0 };
+    },
+    /** a volcanic island 440-1,120 m across, summit 120-300 m over the water: a wide crater, 11-20 gullies, 3-5 lava rivers, a second smaller cone on the flank */
+    volisland(rng, s) {
+      const rho = 220 + Math.pow(rng(), 1.3) * 340, hh = Math.min(rr(rng, 120, 300), rho * 0.62);
+      const craterR = rho * rr(rng, 0.1, 0.18), rimR = craterR * 1.5, crater = rr(rng, 30, 60);
+      const dmax = bigDepth(s[0], s[1], rho + 60) + 8, slope = Math.max(0.42, dmax / 200);
+      const Rin = Math.min(rho + dmax / slope, BIG_MAX_R - 34);
+      const rivers = [], nr = 3 + Math.floor(rng() * 3);
+      for (let i = 0; i < nr; i++) rivers.push({ a: rng() * TWO_PI, ph: rng() * 6.283, r1: rho * rr(rng, 0.45, 0.8) });
+      const a2 = rng() * TWO_PI, d2 = rho * rr(rng, 0.5, 0.72), r2 = rho * rr(rng, 0.2, 0.32), H2 = Math.min(hh * rr(rng, 0.22, 0.4), 80);
+      const c2 = [s[0] + Math.cos(a2) * d2, s[1] + Math.sin(a2) * d2, r2, H2, r2 * 0.2, rr(rng, 6, 14)];
+      return { kind: 'volisland', big: true, x: s[0], z: s[1], r: rho, rho, R: Rin + 30, Rin, H: hh, craterR, rimR, crater, slope, wob: rho * 0.1, wf: 0.8 / (rho + 10), o: rng() * 90, gk: 11 + Math.floor(rng() * 10), rivers, c2, rw: 2.6 * Math.sqrt(rho / 100), gl: 3 * Math.sqrt(rho / 100), y0: -dmax };
+    },
+    /** a big cay: an atoll 300-840 m across (a ring of motus round a lagoon 6-12 m deep) or a sand island 140-340 m across on a reef flat */
+    cay(rng, s) {
+      const ring = rng() < 0.6;
+      if (ring) {
+        const Rr = rr(rng, 150, 420), wd = rr(rng, 20, 45), Hc = rr(rng, 2, 3.6), lag = rr(rng, 6, 12), o = rng() * 90, bias = rng() * 0.3, af = 2.6 + Rr / 160;
+        const dmax = bigDepth(s[0], s[1], Rr + wd + 30) + 4, Rin = Math.min(Rr + wd * 0.9 + (dmax - 1.5) / 0.6 + 6, BIG_MAX_R - 24);
+        const f = { kind: 'cay', big: true, ring: true, x: s[0], z: s[1], r: Rr + wd, Rr, wd, Hc, lag, bias, af, R: Rin + 24, Rin, wob: 0, wf: 0, o, y0: -dmax, pal: [] };
+        const n = 40 + Math.floor(rng() * 50);
+        for (let t = 0; t < n * 8 && f.pal.length < n * 5; t++) {
+          const a = rng() * TWO_PI, d = Rr + (rng() - 0.5) * wd * 0.8, x = s[0] + Math.cos(a) * d, z = s[1] + Math.sin(a) * d;
+          if (ringArc(f, Math.cos(a), Math.sin(a)) > 0.92) f.pal.push(x, z, rr(rng, 0.8, 1.25), rng() * TWO_PI, Math.floor(rng() * 3));
+        }
+        return f;
+      }
+      const rho = rr(rng, 70, 170), Hc = rr(rng, 2.5, 4.5), fd = rr(rng, 2.6, 3.6), o = rng() * 90;
+      const rf = rho + fd / 0.11 + rr(rng, 40, 90), dmax = 28, Rin = rf + (dmax - fd) / 0.55 + 4;
+      const f = { kind: 'cay', big: true, ring: false, x: s[0], z: s[1], r: rho, rho, rf, fd, Hc, dn: 0.5, R: Rin + 24, Rin, wob: rho * 0.2, wf: 1.1 / (rho + 4), o, y0: -dmax, pal: [] };
+      const n = 25 + Math.floor(rng() * 40);
+      for (let t = 0; t < n * 6 && f.pal.length < n * 5; t++) {
+        const a = rng() * TWO_PI, d = rho * 0.72 * Math.sqrt(rng()), x = s[0] + Math.cos(a) * d, z = s[1] + Math.sin(a) * d;
+        let ok = true;
+        for (let i = 0; ok && i < f.pal.length; i += 5) if (Math.hypot(f.pal[i] - x, f.pal[i + 1] - z) < 2.2) ok = false;
+        if (ok) f.pal.push(x, z, rr(rng, 0.8, 1.25), rng() * TWO_PI, Math.floor(rng() * 3));
+      }
+      return f;
+    },
+  };
+
   // ---------------------------------------------------------------- generation, per cell (own rng stream per type; k = 0 islet, 1 volisland, 2 cay)
   /** an island (r + 40 m of it) must keep clear of run canyons, wrecks and ruins: they are never dropped for an island */
+  const blockMemo = new Map();   // big islands only: the scan of a big island's reach is up to 85 cells of raw places, and the island caches below are cleared often
   function blocked(f) {
-    const ix = Math.floor(f.x * INV), iz = Math.floor(f.z * INV);
-    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-      for (const g of rawFeatures(ix + dx, iz + dz)) {
-        if (g.run) { if (Math.hypot(f.x - g.x, f.z - g.z) < g.R + f.R && distToLine(g.line.pts, f.x, f.z) < g.hw * 3 + 12 + f.R) return true; }
-        else if (g.type === 'wreck' && Math.hypot(f.x - g.x, f.z - g.z) < g.R + f.R) return true;
+    if (!f.big) return blockedScan(f);
+    const key = f.id + ':' + f.sx + ':' + f.sz;
+    let v = blockMemo.get(key);
+    if (v === undefined) { v = blockedScan(f); if (blockMemo.size > 400) blockMemo.clear(); blockMemo.set(key, v); }
+    return v;
+  }
+  function blockedScan(f) {
+    // a big island: its footprint plus a 150 m skirt is what must stay clear (the rest of the influence disc lies deeper than any seabed place, the island is below it there); the cells scanned are the ones
+    // whose nearest corner is within that plus 450 m (the reach of a run canyon, wreck or ruin)
+    const FR = f.big ? f.r + 150 : f.R, ix = Math.floor(f.x * INV), iz = Math.floor(f.z * INV), W = f.big ? Math.ceil((FR + 450) / CELL) : 2;
+    for (let dz = -W; dz <= W; dz++) for (let dx = -W; dx <= W; dx++) {
+      if (f.big) {
+        const nx = Math.max((ix + dx) * CELL - f.x, 0, f.x - (ix + dx + 1) * CELL), nz = Math.max((iz + dz) * CELL - f.z, 0, f.z - (iz + dz + 1) * CELL);
+        if (nx * nx + nz * nz > (FR + 450) * (FR + 450)) continue;
       }
-      for (const p of ruinCell(ix + dx, iz + dz)) if (Math.hypot(f.x - p.x, f.z - p.z) < p.R + f.R) return true;
+      for (const g of rawFeatures(ix + dx, iz + dz)) {
+        if (g.run) { if (Math.hypot(f.x - g.x, f.z - g.z) < g.R + FR && distToLine(g.line.pts, f.x, f.z) < g.hw * 3 + 12 + FR) return true; }
+        else if (g.type === 'wreck' && Math.hypot(f.x - g.x, f.z - g.z) < g.R + FR) return true;
+      }
+      for (const p of ruinCell(ix + dx, iz + dz)) if (Math.hypot(f.x - p.x, f.z - p.z) < p.R + FR) return true;
     }
     return false;
   }
-  const raws = new Map(), cells = new Map(), near3 = new Map();
-  /** the islands whose centre falls in cell (ix, iz), before the island-island clash filter */
+  const BS = Math.floor((BIG_MAX_R + 400) / CELL) + 1;   // cells: how far from a cell a big island's centre can be and still touch it: its influence radius (<= BIG_MAX_R) plus the reach of an ordinary place (<= 400 m, line places included) is BS - 1 cells (6)
+  const raws = new Map(), cells = new Map(), near3 = new Map(), bigRaw = new Map(), bigSurv = new Map();
+  /** the islands whose centre falls in cell (ix, iz), before the island-island clash filter. `list.big` = the big ones among them (undefined: none) */
   function rawIslands(ix, iz) {
     const key = ckey(ix, iz);
     let list = raws.get(key);
@@ -185,47 +262,121 @@ export function createIslandPlaces(H) {
         if (k === MG_K) { if (MG_RATE <= 0) continue; mul = MG_RATE * sstep(0.5, 0.9, tropicalNatural((ix + 0.5) * CELL, (iz + 0.5) * CELL)); if (mul <= 0) continue; }   // the mangrove coast: tropical cells only (no rng drawn elsewhere)
         const rng = mulberry32(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517));
         if (rng() >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K * mul)) continue;
-        const f = MAKE[type](rng, ix, iz, PR);
+        let f = MAKE[type](rng, ix, iz, PR);
         if (!f) continue;
-        f.type = type; f.id = hash2(wx + (k + 7) * 1000, wz, seed ^ 0x1517 ^ (PR.id * 7919)); f.seed = hash2(wx, wz + (k + 7) * 77, seed + PR.id + 0x1517); f.isl = ISL_CODE[type];
-        f.sx = (ix - wx) * CELL; f.sz = (iz - wz) * CELL;   // frame offset of this copy of the island (0 inside the old world)
-        f.pr = PR.id;
-        if (blocked(f)) continue;
+        const id = hash2(wx + (k + 7) * 1000, wz, seed ^ 0x1517 ^ (PR.id * 7919)), sd = hash2(wx, wz + (k + 7) * 77, seed + PR.id + 0x1517);
+        const stamp = (g) => { g.type = type; g.id = id; g.seed = sd; g.isl = ISL_CODE[type]; g.sx = (ix - wx) * CELL; g.sz = (iz - wz) * CELL; g.pr = PR.id; };   // sx, sz: frame offset of this copy of the island (0 inside the old world)
+        stamp(f);
+        if (BIG_K > 0 && k !== MG_K) {   // the promotion: its own stream, after the ordinary draws; a big island that is blocked falls back to the ordinary one
+          const br = mulberry32(hash2(wx * 131 + 89 + k, wz * 7 + 29, seed * 31 + 0x1b16));
+          if (br() < Math.min(0.9, BIG_ODDS[type] * BIG_K)) {
+            const fb = BIGMAKE[type](br, [f.x, f.z]);
+            stamp(fb);
+            if (!blocked(fb)) { fb.ord = blocked(f) ? null : f; f = fb; }   // (`ord`: the ordinary island it replaces, which stays if the big one has no room, see cellIslands)
+          }
+        }
+        if (!f.big && blocked(f)) continue;
         if (list === EMPTY) list = [];
         list.push(f);
+        if (f.big) (list.big || (list.big = [])).push(f);
       }
     }
     if (raws.size > 2000) raws.clear();
     raws.set(key, list);
     return list;
   }
-  /** the islands of cell (ix, iz): of two overlapping islands the one with the smaller id stays */
+  /** cheap test (the two rolls only, no site search, no record): can cell (ix, iz) hold a big island? Cached for a long time: the scans below walk 15 x 15 cells per cell and must not regenerate islands for it */
+  const bigCand = new Map();
+  function bigCandidate(ix, iz) {
+    const key = ckey(ix, iz);
+    let v = bigCand.get(key);
+    if (v !== undefined) return v;
+    v = false;
+    if (BIG_K > 0 && ISL_K > 0) {
+      const PR = RG.cell(ix, iz), wx = wrapCell(ix), wz = wrapCell(iz);
+      for (let k = 0; k < ISLAND_TYPES.length && !v; k++) {
+        if (k === MG_K) continue;
+        const type = ISLAND_TYPES[k];
+        if (first01(hash2(wx * 131 + 83 + k, wz * 7 + 23, seed * 31 + 0x1517)) >= Math.min(0.9, ISLAND_RATES[type][PR.id] * CELL_KM2 * ISL_K)) continue;
+        if (first01(hash2(wx * 131 + 89 + k, wz * 7 + 29, seed * 31 + 0x1b16)) < Math.min(0.9, BIG_ODDS[type] * BIG_K)) v = true;
+      }
+    }
+    if (bigCand.size > 60000) bigCand.clear();
+    bigCand.set(key, v);
+    return v;
+  }
+  /** the big raw islands whose centre is within BS cells of (ix, iz) (shared EMPTY when there is none: almost always) */
+  function bigRawAround(ix, iz) {
+    const key = ckey(ix, iz);
+    let l = bigRaw.get(key);
+    if (l) return l;
+    l = EMPTY;
+    if (BIG_K > 0) for (let dz = -BS; dz <= BS; dz++) for (let dx = -BS; dx <= BS; dx++) { if (!bigCandidate(ix + dx, iz + dz)) continue; const b = rawIslands(ix + dx, iz + dz).big; if (b) { if (l === EMPTY) l = []; for (const f of b) l.push(f); } }
+    if (bigRaw.size > 2000) bigRaw.clear();
+    bigRaw.set(key, l);
+    return l;
+  }
+  /** does island f (of cell ix, iz) give way: to an overlapping island with the smaller id, to a big island (an ordinary one), a mangrove coast to every other kind */
+  function islandLoses(f, ix, iz, bigs) {
+    if (f.big) {   // of two big islands the smaller id stays (the other one is the ordinary island of its cell again, see cellIslands)
+      for (let i = 0; i < bigs.length; i++) { const g = bigs[i]; if (g.id !== f.id && g.id < f.id && Math.hypot(f.x - g.x, f.z - g.z) < f.r + g.r + 60) return true; }
+      return false;
+    }
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (const g of rawIslands(ix + dx, iz + dz)) if (g.id !== f.id && clashes(f, g)) return true;
+    for (let i = 0; i < bigs.length; i++) { const g = bigs[i]; if (g.id !== f.id && clashes(f, g)) return true; }
+    return false;
+  }
+  /** does the ordinary island f give way to the raw island g? A big g counts only where it stands (it may have given way to another big one and be the ordinary island of its cell again: that one counts then) */
+  function clashes(f, g) {
+    if (g.big) { g = islandLoses(g, Math.floor(g.x * INV), Math.floor(g.z * INV), bigRawAround(Math.floor(g.x * INV), Math.floor(g.z * INV))) ? g.ord : g; if (!g) return false; }
+    if (Math.hypot(f.x - g.x, f.z - g.z) >= f.r + g.r + 60) return false;
+    if (g.big) return true;
+    return f.type === 'mangrove' ? g.type !== 'mangrove' || g.id < f.id : g.type !== 'mangrove' && g.id < f.id;   // a mangrove coast gives way to every older island kind and never takes another one's place
+  }
+  /** the islands of cell (ix, iz): of two overlapping islands the one with the smaller id stays; a big island wins over every ordinary one, of two big ones the smaller id stays */
   function cellIslands(ix, iz) {
     const key = ckey(ix, iz);
     let list = cells.get(key);
     if (list) return list;
     list = EMPTY;
-    for (const f of rawIslands(ix, iz)) {
-      let lose = false;
-      for (let dz = -3; dz <= 3 && !lose; dz++) for (let dx = -3; dx <= 3 && !lose; dx++) for (const g of rawIslands(ix + dx, iz + dz)) {
-        if (g === f || Math.hypot(f.x - g.x, f.z - g.z) >= f.r + g.r + 60) continue;
-        if (f.type === 'mangrove' ? g.type !== 'mangrove' || g.id < f.id : g.type !== 'mangrove' && g.id < f.id) { lose = true; break; }   // a mangrove coast gives way to every older island kind and never takes another one's place
-      }
+    const bigs = bigRawAround(ix, iz);
+    for (let f of rawIslands(ix, iz)) {
+      let lose = islandLoses(f, ix, iz, bigs);
+      if (lose && f.big && f.ord) { f = f.ord; lose = islandLoses(f, ix, iz, bigs); }   // a big island that has no room leaves the ordinary island of its cell
       if (lose) continue;
       if (list === EMPTY) list = [];
       list.push(f);
+      if (f.big) (list.big || (list.big = [])).push(f);
     }
     if (cells.size > 2000) cells.clear();
     cells.set(key, list);
     return list;
   }
-  /** every island whose centre lies within three cells of (ix, iz) (the ones that can take places away from that cell) */
+  /** the big islands (survivors) whose centre lies within BS cells of (ix, iz): the ones whose terrain, footprint or clash reach can touch that cell (shared EMPTY when there is none) */
+  function bigAround(ix, iz) {
+    const key = ckey(ix, iz);
+    let l = bigSurv.get(key);
+    if (l) return l;
+    l = EMPTY;
+    if (BIG_K > 0 && bigRawAround(ix, iz) !== EMPTY) for (let dz = -BS; dz <= BS; dz++) for (let dx = -BS; dx <= BS; dx++) { if (!bigCandidate(ix + dx, iz + dz)) continue; const b = cellIslands(ix + dx, iz + dz).big; if (b) { if (l === EMPTY) l = []; for (const f of b) l.push(f); } }
+    if (bigSurv.size > 2000) bigSurv.clear();
+    bigSurv.set(key, l);
+    return l;
+  }
+  /** every island whose centre lies within three cells of (ix, iz) (the ones that can take places away from that cell), and the big ones farther out that reach it */
   function islandsAround(ix, iz) {
     const key = ckey(ix, iz);
     let l = near3.get(key);
     if (l) return l;
     l = EMPTY;
     for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) { const c = cellIslands(ix + dx, iz + dz); if (c !== EMPTY) { if (l === EMPTY) l = []; for (const f of c) l.push(f); } }
+    const bg = bigAround(ix, iz);
+    for (let i = 0; i < bg.length; i++) {
+      const g = bg[i], gx = Math.floor(g.x * INV) - ix, gz = Math.floor(g.z * INV) - iz;
+      if (gx >= -3 && gx <= 3 && gz >= -3 && gz <= 3) continue;   // (already in the list)
+      if (l === EMPTY) l = [];
+      l.push(g);
+    }
     if (near3.size > 2000) near3.clear();
     near3.set(key, l);
     return l;
@@ -233,18 +384,18 @@ export function createIslandPlaces(H) {
   /** true when an ordinary place (any non-island feature `f`, `lineReach` for line places) is inside the footprint of one of the islands `isl` */
   function swallows(f, isl, isLine) {
     for (let i = 0; i < isl.length; i++) {
-      const g = isl[i];
+      const g = isl[i], GR = g.big && (f.run || f.type === 'wreck') ? g.r + 150 : g.R;   // (a big island keeps only its footprint and a 150 m skirt clear of run canyons and wrecks, as `blocked` does: the rest of its disc is deep water the island does not reach)
       if (isLine[f.type]) {
         const reach = (f.hw ? f.hw * 3 + 12 : f.lat || 24);
-        if (Math.hypot(f.x - g.x, f.z - g.z) < f.R + g.R && distToLine(f.line.pts, g.x, g.z) < g.R + reach) return true;
-      } else if (Math.hypot(f.x - g.x, f.z - g.z) < g.R + f.r) return true;
+        if (Math.hypot(f.x - g.x, f.z - g.z) < f.R + GR && distToLine(f.line.pts, g.x, g.z) < GR + reach) return true;
+      } else if (Math.hypot(f.x - g.x, f.z - g.z) < GR + f.r) return true;
     }
     return false;
   }
 
   // ---------------------------------------------------------------- shape
   /** angular mask 0..1 of the cays on an atoll ring (c, s = cos / sin of the bearing) */
-  function ringArc(f, c, s) { return sstep(-0.1, 0.2, N0.n2(c * 2.2 + f.o, s * 2.2 - f.o) + f.bias - 0.1); }
+  function ringArc(f, c, s) { const A = f.af || 2.2; return sstep(-0.1, 0.2, N0.n2(c * A + f.o, s * A - f.o) + f.bias - 0.1); }
   /** the island's own surface height g (absolute y, m) at distance d from its centre; the terrain is smax(seabed, g) inside R */
   function surfaceY(f, x, z, d) {
     switch (f.type) {
@@ -252,31 +403,41 @@ export function createIslandPlaces(H) {
         const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
         let g;
         if (dd >= f.rho) g = -(dd - f.rho) * f.slope;
-        else { const u = dd / f.rho, q = 1 - u * u; g = f.H * Math.pow(q, 0.8) + f.H * 0.14 * N.n1((x - f.sx) * 0.3 + f.o, (z - f.sz) * 0.3) * q; }
+        else if (f.big) {   // a big rocky island: sea cliffs round a plateau with hills; on some bearings the cliff is replaced by a wide gentle ramp (a cove with a beach)
+          const u = dd / f.rho, sx = x - f.sx, sz = z - f.sz, top = 1 + 0.14 * N.n2(sx * f.tf + f.o, sz * f.tf) + 0.05 * N.n1(sx * 0.05, sz * 0.05 + f.o);
+          const cliff = f.H * top * (1 - sstep(f.cl0, 1, u)), ia0 = d > 1e-6 ? 1 / d : 0;
+          const bm = sstep(-0.05, 0.4, N0.n2((x - f.x) * ia0 * 1.5 + f.o * 0.37, (z - f.z) * ia0 * 1.5 - f.o * 0.21)), ramp = f.H * 0.85 * Math.pow(1 - u, 1.7) * (0.9 + 0.1 * top);
+          g = cliff + (ramp - cliff) * bm;
+        } else { const u = dd / f.rho, q = 1 - u * u; g = f.H * Math.pow(q, 0.8) + f.H * 0.14 * N.n1((x - f.sx) * 0.3 + f.o, (z - f.sz) * 0.3) * q; }
         // a wave-cut platform: on some bearings a flat rock ledge ~0.8 m above the waterline, 3-8 m wide, at the foot of the dome (the haul-out spots of seals, groups/pinnipeds.js; pure function of the island, no rng).
         // It is a LOCAL shelf: it eases back into the dome's own flank over the first 2-8 m beyond the ledge, and where `arc` is partial it only lifts the flank by that share. (It used to be
         // `max(g, sh * arc - 4 * (1 - arc))`, a -4 m shelf that outlived the ledge on every bearing with arc > 0 and, once the flank fell below -4 m, ended in a radial cliff of up to 30 m at each
         // edge of the arc, which the 1.6 m seabed grid turned into rows of knife-like teeth; tools/world/saw.test.mjs guards the rule.)
         const ia = d > 1e-6 ? 1 / d : 0, arc = sstep(-0.3, 0.05, N0.n2((x - f.x) * ia * 1.8 + f.o * 0.7, (z - f.z) * ia * 1.8 - f.o * 0.4));
         if (arc > 0) {
-          const e = Math.max(0, dd - f.rho - (3 + 0.12 * f.rho)), sh = 0.8 + 0.12 * N.n1((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25) - e * 1.1;
+          const e = Math.max(0, dd - f.rho - (3 + 0.12 * Math.min(f.rho, 40))), sh = 0.8 + 0.12 * N.n1((x - f.sx) * 0.25 + f.o, (z - f.sz) * 0.25) - e * 1.1;
           if (sh > g) g += (sh - g) * arc * (1 - sstep(2, 8, e));
         }
         return g;
       }
       case 'volisland': {
         const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
+        let g;
         if (dd < f.rimR) {
           const yF = f.H - f.crater, k = sstep(f.craterR * 0.55, f.rimR, dd);
-          return yF + (f.H + 0.8 - yF) * k * k + 0.25 * N.n1((x - f.sx) * 0.3, (z - f.sz) * 0.3);
+          g = yF + (f.H + 0.8 - yF) * k * k + 0.25 * N.n1((x - f.sx) * 0.3, (z - f.sz) * 0.3);
+        } else if (dd < f.rho) {
+          const t = (dd - f.rimR) / (f.rho - f.rimR), th = Math.atan2(z - f.z, x - f.x), fq = f.big ? sstep(0, 0.1, t) : 1;   // (a big cone: the relief eases in from the rim, so its 20 % of 200 m does not make a wall there)
+          const gul = 1 + fq * 0.06 * N.n3((x - f.sx) * 0.04 + f.o, (z - f.sz) * 0.04) + fq * 0.03 * N.n2((x - f.sx) * 0.11, (z - f.sz) * 0.11)
+            + fq * 0.09 * (1 - t) * Math.sin(th * f.gk + 2.2 * N.n2((x - f.sx) * 0.02 + f.o, (z - f.sz) * 0.02));   // radial gullies, fading toward the shore
+          g = f.H * Math.pow(1 - t, 1.5) * gul + 0.8 * Math.exp(-(((dd - f.rimR) / 3) ** 2)) * (1 - t);
+        } else { const e = dd - f.rho; g = -f.slope * e * (0.25 + 0.75 * sstep(0, 25, e)); }
+        const c2 = f.c2;
+        if (c2) {   // a big volcano carries a second, smaller cone on its flank (a parasitic vent with its own small crater)
+          const q = Math.hypot(x - c2[0], z - c2[1]);
+          if (q < c2[2]) { const u = q / c2[2]; g += c2[3] * Math.pow(1 - u, 1.7) - c2[5] * Math.exp(-(q / c2[4]) * (q / c2[4])) * (1 - u); }
         }
-        if (dd < f.rho) {
-          const t = (dd - f.rimR) / (f.rho - f.rimR), th = Math.atan2(z - f.z, x - f.x), gul = 1 + 0.06 * N.n3((x - f.sx) * 0.04 + f.o, (z - f.sz) * 0.04) + 0.03 * N.n2((x - f.sx) * 0.11, (z - f.sz) * 0.11)
-            + 0.09 * (1 - t) * Math.sin(th * f.gk + 2.2 * N.n2((x - f.sx) * 0.02 + f.o, (z - f.sz) * 0.02));   // radial gullies, fading toward the shore
-          return f.H * Math.pow(1 - t, 1.5) * gul + 0.8 * Math.exp(-(((dd - f.rimR) / 3) ** 2)) * (1 - t);
-        }
-        const e = dd - f.rho;
-        return -f.slope * e * (0.25 + 0.75 * sstep(0, 25, e));
+        return g;
       }
       case 'mangrove': {
         const sx = x - f.sx, sz = z - f.sz, dd = d + f.wob * N.n2(sx * f.wf + f.o, sz * f.wf - f.o);
@@ -303,7 +464,7 @@ export function createIslandPlaces(H) {
       default: {   // cay
         if (!f.ring) {
           const dd = d + f.wob * N.n2((x - f.sx) * f.wf + f.o, (z - f.sz) * f.wf - f.o);
-          if (dd < f.rho) { const u = dd / f.rho; return f.Hc * Math.pow(1 - u * u, 0.7) + 0.22 * N.n1((x - f.sx) * 0.2 + f.o, (z - f.sz) * 0.2) * (1 - u); }
+          if (dd < f.rho) { const u = dd / f.rho; return f.Hc * Math.pow(1 - u * u, 0.7) + (f.dn || 0.22) * N.n1((x - f.sx) * 0.2 + f.o, (z - f.sz) * 0.2) * (1 - u); }
           const e = dd - f.rho, flat = -Math.min(e * 0.11, f.fd) + 0.3 * N.n2((x - f.sx) * 0.08 + f.o, (z - f.sz) * 0.08) * Math.min(1, e / 6) * sstep(f.fd * 0.5, f.fd, e * 0.11);
           return dd > f.rf ? -f.fd - (dd - f.rf) * 0.55 : flat;
         }
@@ -342,13 +503,13 @@ export function createIslandPlaces(H) {
     if (f.type === 'volisland') {
       const ash = 0.5 + 0.5 * N.n2((x - f.sx) * 0.05 + f.o, (z - f.sz) * 0.05), v = 0.12 + ash * 0.1;
       mix(o, 0.93 * (1 - sstep(f.rho * 1.1, f.rho * 1.1 + 60, d)), v, v * 0.97, v * 1.03);
-      o.glow = Math.max(o.glow, 0.8 * Math.exp(-Math.max(0, d - f.craterR * 0.45) / 3) * (d < f.rimR ? 1 : 0));
+      o.glow = Math.max(o.glow, 0.8 * Math.exp(-Math.max(0, d - f.craterR * 0.45) / (f.gl || 3)) * (d < f.rimR ? 1 : 0));
       if (d < f.rho) {   // the lava trickles: a narrow glowing line along a heading, wandering a little
         const th = Math.atan2(z - f.z, x - f.x);
         for (const rv of f.rivers) {
           if (d < f.rimR * 1.1 || d > rv.r1) continue;
           let dt = th - rv.a - 0.18 * Math.sin(rv.ph + d * 0.045); dt -= TWO_PI * Math.round(dt / TWO_PI);
-          o.glow = Math.max(o.glow, 0.42 * Math.pow(Math.max(0, 1 - Math.abs(dt) * d / 2.6), 2.6) * (1 - sstep(rv.r1 * 0.6, rv.r1, d)));
+          o.glow = Math.max(o.glow, 0.42 * Math.pow(Math.max(0, 1 - Math.abs(dt) * d / (f.rw || 2.6)), 2.6) * (1 - sstep(rv.r1 * 0.6, rv.r1, d)));
         }
       }
       return;
@@ -364,8 +525,8 @@ export function createIslandPlaces(H) {
   }
 
   return {
-    types, MAKE, cellIslands, islandsAround, swallows, islandH, surfaceY, rockK, shapeSurface,
-    reset() { raws.clear(); cells.clear(); near3.clear(); },
+    types, MAKE, BIGMAKE, cellIslands, islandsAround, bigAround, bigCandidate, BS, swallows, islandH, surfaceY, rockK, shapeSurface,
+    reset() { raws.clear(); cells.clear(); near3.clear(); bigRaw.clear(); bigSurv.clear(); bigCand.clear(); blockMemo.clear(); },
     ringArc,
   };
 }

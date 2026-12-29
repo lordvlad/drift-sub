@@ -558,7 +558,8 @@ class HaulParty {
       else this.away(m, dt, sub);
       if (m.fr && m.active) m.place();   // the berg moved
     }
-    if (Math.hypot(this.isl.x - sub.pos.x, this.isl.z - sub.pos.z) > 260) this.despawn();
+    const anchor = this.isl.big ? this.members[0].pos : this.isl;   // a big island: the colony is where its first animal lies, not at the island's far-away centre
+    if (Math.hypot(anchor.x - sub.pos.x, anchor.z - sub.pos.z) > 260) this.despawn();
   }
   /** lying or watching: breathe, peek, scratch; watch a sub that comes near; leave for the sea when frightened (or when the colony's time of day is over) */
   rest(m, dt, sub) {

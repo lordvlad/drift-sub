@@ -16,6 +16,9 @@ import { drift } from '../drift.js';
 import { wrap } from '../world-size.js';
 import { meshHeight, islandsNear, loaded, blockedAt, shoreSpots } from '../shore.js';
 import { bump } from '../hull.js';
+import { bergGround } from '../ice-frame.js';
+import { floePlane, PLANE, floeEdge, FLOE_UP, FLOE_STRIDE, floeThick } from '../seaice.js';
+import { climateAt } from '../climate.js';
 
 /**
  * Penguins of the cold south (fauna.addGroup): emperor, Adelie and gentoo penguin.
@@ -134,20 +137,36 @@ class Spot {
 class Host {
   constructor(kind, game, ref) {
     this.kind = kind; this.game = game; this.ref = ref; this.key = ''; this.berg = null; this.ice = game.ice || null; this.spots = []; this.x = 0; this.z = 0; this.r = 0; this.f = game.field; this.th = 0.15; this.minH = kind === FLOE ? 0.08 : 0.25;
+    this.sh = null;   // a floe's outline: { yaw, off, a1, a2, a3 } (src/seaice.js)
   }
   /** local (lx, lh, lz) to world */
   world(lx, lh, lz, out) {
     if (this.kind === BERG) this.ice.toWorld(this.berg, lx, lh, lz, out);
-    else if (this.kind === FLOE) out.set(lx, sea.waterline(lx, lz) + lh, lz);
+    else if (this.kind === FLOE) out.set(lx, floePlane(this.x, this.z, this.r, this.sh.off, lx, lz) + lh, lz);   // the plate's own plane: it bobs and tilts with the swell like the drawn one
     else out.set(lx, lh, lz);
     return out;
   }
   get yaw() { return this.kind === BERG ? this.berg.yaw : 0; }
-  /** the local height of the surface at (lx, lz): -Infinity where there is no ground */
-  top(lx, lz) {
-    if (this.kind === BERG) return this.ice.topY(this.berg, lx, lz);
-    if (this.kind === FLOE) return Math.hypot(lx - this.x, lz - this.z) < this.r - 0.2 ? this.th : -Infinity;
-    return meshHeight(this.f, lx, lz);
+  /**
+   * The ground under (lx, lz) as the player SEES it: a berg's drawn mesh (not the analytic shape: it lies up to half a metre lower), the terrain's own 1.6 m grid, a floe's top face (the outline polygon
+   * of the shader). Returns the local height, -Infinity where there is none; `n` (optional) receives the local unit normal.
+   */
+  ground(lx, lz, n) {
+    if (this.kind === BERG) return bergGround(this.ice, this.berg, lx, lz, n, -Infinity);
+    if (this.kind === FLOE) {
+      const s = this.sh;
+      if (floeEdge(this.r, s.yaw, s.a1, s.a2, s.a3, lx - this.x, lz - this.z, 0.94) > -0.3) return -Infinity;
+      if (n) { floePlane(this.x, this.z, this.r, s.off, lx, lz); const l = Math.hypot(PLANE.gx, 1, PLANE.gz); n[0] = -PLANE.gx / l; n[1] = 1 / l; n[2] = -PLANE.gz / l; }
+      return this.th;
+    }
+    return meshHeight(this.f, lx, lz, n || undefined);
+  }
+  top(lx, lz) { return this.ground(lx, lz, null); }
+  /** a local direction (the ground normal) into the world frame (a berg is rolled and pitched by the swell) */
+  dirWorld(n, out) {
+    out.set(n[0], n[1], n[2]);
+    if (this.kind === BERG) out.transformDirection(this.berg.m);
+    return out;
   }
   /** the local height of the water at (lx, lz) */
   level(lx, lz) { return this.kind === ISLAND ? sea.waterline(lx, lz) : 0; }
@@ -178,18 +197,23 @@ function bergSpots(game, host, berg) {
   for (let k = 0; k < all.length; k++) { const s = all[k], n = s.path.length / 2; let wi = n - 1; for (let i = 1; i < n; i++) if (s.pathY[i] < 0.05) { wi = i; break; } out.push(new Spot(s.x, s.z, s.y, s.yaw, s.path, s.pathY, wi)); }
   return out;
 }
-/** an ice floe has one way down: from its centre to the edge, toward the bearing `a` */
+const _cl = { w: {} };
+/** the host record of the plate at index q of a `game.ice.floesNear` list (src/seaice.js FLOE_STRIDE): its top is FLOE_UP of the thickness over the plate's plane */
+const floeHost = (fl, q, key, seed) => ({ kind: FLOE, ref: null, key, seed, x: fl[q], z: fl[q + 1], r: fl[q + 2], th: FLOE_UP * floeThick(fl[q + 2]), sh: { yaw: fl[q + 3], off: fl[q + 4], a1: fl[q + 5], a2: fl[q + 6], a3: fl[q + 7] } });
+/** an ice floe has one way down: toward the bearing `a` to the edge of its top face; on a big pan the spot lies at 55 % of the way to the edge (the colony stands on the pan, not at its centre) */
 function floeSpot(host, a) {
-  const c = Math.cos(a), s = Math.sin(a), n = Math.max(2, Math.ceil(host.r / STEP) + 1), p = new Float32Array(n * 2), py = new Float32Array(n).fill(host.th);
-  for (let i = 0; i < n; i++) { const d = Math.min(host.r + 0.1, i * STEP); p[i * 2] = host.x + c * d; p[i * 2 + 1] = host.z + s * d; }
-  return new Spot(host.x, host.z, host.th, Math.atan2(c, s), p, py, n - 1);
+  const c = Math.cos(a), s = Math.sin(a), sh = host.sh;
+  let e = 0; for (let d = 0.25; d < host.r * 1.2; d += 0.25) { if (floeEdge(host.r, sh.yaw, sh.a1, sh.a2, sh.a3, c * d, s * d, 0.94) > -0.3) break; e = d; }
+  const d0 = host.r > 8 ? e * 0.55 : 0, n = Math.max(2, Math.ceil((e + 0.1 - d0) / STEP) + 1), p = new Float32Array(n * 2), py = new Float32Array(n).fill(host.th);
+  for (let i = 0; i < n; i++) { const d = Math.min(e + 0.1, d0 + i * STEP); p[i * 2] = host.x + c * d; p[i * 2 + 1] = host.z + s * d; }
+  return new Spot(host.x + c * d0, host.z + s * d0, host.th, Math.atan2(c, s), p, py, n - 1);
 }
 
 // ───────────────────────────── states ─────────────────────────────
 const FLOAT = 0, PORP = 1, FLY = 2, CUR = 3, FLEE = 4, BACK = 5, HOP = 6, STAND = 7, WADDLE = 8, WALK = 9, SLIDE = 10, CLIMB = 11, DROP = 12;
 const iceState = (s) => s >= STAND && s <= CLIMB;
 const M_FLOAT = 0, M_TRAVEL = 1, M_CUR = 2, M_FLEE = 3, LEG_PORP = 0, LEG_FLY = 1;
-const STAND_PIT = 1.38, STAND_H = 0.47, PRONE_H = 0.13;   // PRONE_H: a penguin on its belly (the slim body is about 0.23 thick, its belly 0.12 under the centre)
+const STAND_PIT = 1.38;
 const CHAIN = [0.2, 0.075, 0.02, 0.115, -0.24, 0.085];   // the hit spheres along the body axis: [z, radius] pairs in body lengths (head and neck, the widest part, the tapering rear), after the sections in models/penguins.js
 const splash = (x, y, z, power, dir, vy) => bus.emit('splash', { x, y, z, power, dir, vy });
 
@@ -206,14 +230,19 @@ class Party {
 
 // ───────────────────────────── one species ─────────────────────────────
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _g = { x: 0, z: 0 }, _o = new THREE.Vector3(), _o2 = new THREE.Vector3();
+const _q2 = new THREE.Quaternion(), _nw = new THREE.Vector3(), _nl = [0, 1, 0], UP = new THREE.Vector3(0, 1, 0);
+/** the ground normal of a standing animal as a world tilt (x, z components of the unit normal), clamped: a steep scree slope does not lay the body over */
+const TILT = 0.55;
+/** distance of two standing bodies' centres in units of the sum of their lengths: a fluffed-up body is 0.36 of its length across (models/penguins.js), the hanging flippers included */
+const SPACING = 0.34;
 /** the options object of an emit() call (reused: nothing is allocated per sighting) */
 const _eo = { maxDist: 220, minFrac: 0.01, flag: null, info: null };
-const holdH = (pit) => PRONE_H + (STAND_H - PRONE_H) * smooth(0, STAND_PIT, pit);   // height of the body centre over the ground, by pitch (belly down .. standing)
 
 class Pool {
   constructor(scene, sp, group, cap, nParties) {
     this.sp = sp; this.group = group; this.cap = cap; const n = cap;
     this.geo = GEO[sp.id](); this.mat = penguinMaterial(sp.id);
+    this.low = PM.lowTable(this.geo, sp.id); this.TNX = new Float32Array(n); this.TNZ = new Float32Array(n);   // low: how far the lowest point of the posed model hangs under the body centre, by pitch (models/penguins.js)
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, n); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.wing = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); this.wing.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aWing', this.wing);
     this.mesh.renderOrder = 3; scene.add(this.mesh);
@@ -223,13 +252,15 @@ class Pool {
     this.ST = new Uint8Array(n); this.ALIVE = new Uint8Array(n); this.PS = new Uint8Array(n); this.EV = new Uint8Array(n); this.GO = new Uint8Array(n); this.AIR = new Uint8Array(n); this.PID = new Int8Array(n).fill(-1); this.SPOT = new Int16Array(n);
     this.hi = 0; this.nAlive = 0; this.parties = Array.from({ length: nParties }, (_, k) => new Party(this, k)); this.leaping = false; this.scanT = 0; this.def = null;
   }
+  /** height of the body centre over the ground for a body of length 1 at this pitch (belly down .. standing): the lowest vertex of the model as the shader poses it touches the ground */
+  hold(pit) { return PM.lowAt(this.low, pit); }
   free() { for (let i = 0; i < this.cap; i++) if (!this.ALIVE[i]) return i; return -1; }
   freeCount() { return this.cap - this.nAlive; }
   freeParty() { for (const p of this.parties) if (!p.active) return p; return null; }
   freeParties() { let n = 0; for (const p of this.parties) if (!p.active) n++; return n; }
   addMember(p, x, y, z, st, L, R) {
     const i = this.free(); if (i < 0) return -1; const j = i * 3, col = this.mesh.instanceColor;
-    this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1); this.PID[i] = p.k; this.ST[i] = st; this.SZ[i] = L;
+    this.ALIVE[i] = 1; this.nAlive++; this.hi = Math.max(this.hi, i + 1); this.PID[i] = p.k; this.ST[i] = st; this.SZ[i] = L; this.TNX[i] = 0; this.TNZ[i] = 0;
     this.P[j] = x; this.P[j + 1] = y; this.P[j + 2] = z; this.YAW[i] = R(0, TAU); this.LYAW[i] = 0; this.PIT[i] = 0; this.ROL[i] = 0; this.V[i] = 0; this.VY[i] = 0; this.PH[i] = R(0, TAU); this.WPH[i] = R(0, TAU); this.AMP[i] = 0; this.FOLD[i] = 0.7; this.FS[i] = 0;
     this.DL[i] = 1e9; this.GONE[i] = 0; this.TM[i] = R(2, 12); this.T2[i] = 0; this.PS[i] = 0; this.EV[i] = 0; this.EVT[i] = 0; this.GO[i] = 0; this.AIR[i] = 0; this.DEP[i] = R(1.5, 4); this.SPOT[i] = 0; this.PU[i] = 0; this.DIVE[i] = 0; this.HT[i] = R(0, 0.4); this.GRD[i] = -50;
     const g = GAIN * R(0.94, 1.06); col.setXYZ(i, g * R(0.97, 1.03), g * R(0.97, 1.03), g * R(0.97, 1.03)); col.needsUpdate = true; this.mesh.count = this.hi;
@@ -304,7 +335,7 @@ class Pool {
         p.trip = R(35, 110);
         if (p.nI > 3 && p.alarmT <= 0) this.sendOne(p, R(0, 1.5), calm && ds < 70 && p.curious && p.cool <= 0);
       }
-      if (Math.hypot(host.x - sub.pos.x, host.z - sub.pos.z) > 290) { this.endParty(p); return false; }
+      if (Math.hypot(host.x - sub.pos.x, host.z - sub.pos.z) - host.r > 290) { this.endParty(p); return false; }   // from the rim: a big berg or island (r up to 560 m) is far from its centre when the sub lies at its shore
     } else if (p.nW > 0 && ds > 235) { this.endParty(p); return false; } else if (p.nW === 0) { this.endParty(p); return false; }
     return true;
   }
@@ -341,7 +372,9 @@ class Pool {
       if (this.AIR[i]) leap = true;
       if (this.DIVE[i] > 0) this.DIVE[i] -= dt;
       const pit = this.PIT[i], stand = smooth(0.5, 1.3, pit);
-      _q.setFromEuler(_e.set(-pit, this.YAW[i], this.ROL[i])); _m.compose(_v.set(this.P[j], this.P[j + 1], this.P[j + 2]), _q, _s.setScalar(this.SZ[i])); _m.toArray(arr, i * 16);
+      _q.setFromEuler(_e.set(-pit, this.YAW[i], this.ROL[i]));
+      if (st >= STAND && st <= CLIMB) { const tx = this.TNX[i], tz = this.TNZ[i]; if (tx !== 0 || tz !== 0) { _nw.set(tx, Math.sqrt(Math.max(0.2, 1 - tx * tx - tz * tz)), tz); _q2.setFromUnitVectors(UP, _nw); _q.premultiply(_q2); } }   // lying on a slope: the body follows the ground
+      _m.compose(_v.set(this.P[j], this.P[j + 1], this.P[j + 2]), _q, _s.setScalar(this.SZ[i])); _m.toArray(arr, i * 16);
       W[i * 4] = this.AMP[i]; W[i * 4 + 1] = this.FOLD[i]; W[i * 4 + 2] = stand; W[i * 4 + 3] = this.WPH[i];
     }
     this.leaping = leap;
@@ -407,7 +440,11 @@ class Pool {
     }
     this.V[i] = v; this.LYAW[i] = lyaw; this.PIT[i] = pit; this.ROL[i] = rol; this.AMP[i] = amp; this.FOLD[i] = fold;
     this.LP[j] = lx; this.LP[j + 1] = lh; this.LP[j + 2] = lz;
-    host.world(lx, lh + holdH(pit) * L, lz, _o); this.P[j] = _o.x; this.P[j + 1] = _o.y; this.P[j + 2] = _o.z; this.YAW[i] = lyaw + hy;
+    // the ground under the feet, as drawn: its height every frame (the mesh of a berg changes with the level of detail, a berg bobs and rolls) and its slope tilts the body, centre on the normal over the contact point
+    let tx = 0, tz = 0; const g = host.ground(lx, lz, _nl);
+    if (g > -1e8 && Math.abs(g - lh) < 1.2) { lh = g; host.dirWorld(_nl, _nw); tx = clamp(_nw.x, -TILT, TILT); tz = clamp(_nw.z, -TILT, TILT); this.LP[j + 1] = lh; }
+    const k6 = 1 - Math.exp(-dt * 6), nx = this.TNX[i] += (tx - this.TNX[i]) * k6, nz = this.TNZ[i] += (tz - this.TNZ[i]) * k6, hh = this.hold(pit) * L;
+    host.world(lx, lh, lz, _o); this.P[j] = _o.x + nx * hh; this.P[j + 1] = _o.y + Math.sqrt(Math.max(0.2, 1 - nx * nx - nz * nz)) * hh; this.P[j + 2] = _o.z + nz * hh; this.YAW[i] = lyaw + hy;
   }
   /** a short walk to a free spot of ground close by */
   pickWalk(i, host, lx, lh, lz, p, R) {
@@ -415,12 +452,17 @@ class Pool {
     for (let k = 0; k < 4; k++) {
       const a = R(0, TAU), d = R(0.8, 2.6), x = lx + Math.sin(a) * d, z = lz + Math.cos(a) * d, h = host.top(x, z);
       if (!(h > -1e8) || Math.abs(h - lh) > 0.35 || h < host.level(x, z) + host.minH) continue;
-      if (this.crowded(i, p, x, z, 0.42 * L)) continue;
+      if (this.crowded(i, p, x, z, L)) continue;
       this.TX[i] = x; this.TZ[i] = z; this.ST[i] = WADDLE; this.GO[i] = 0; this.T2[i] = 0; return;
     }
   }
-  crowded(i, p, x, z, r) {
-    for (let q = 0; q < this.hi; q++) if (q !== i && this.ALIVE[q] && this.PID[q] === p.k && iceState(this.ST[q]) && Math.hypot(this.LP[q * 3] - x, this.LP[q * 3 + 2] - z) < r) return true;
+  /** is another standing, walking or about-to-walk animal of the party too close to (x, z) for a body of length L? (a body is about 0.36 long wide when fluffed up, so the centres keep 0.34 of the two lengths apart) */
+  crowded(i, p, x, z, L) {
+    for (let q = 0; q < this.hi; q++) {
+      if (q === i || !this.ALIVE[q] || this.PID[q] !== p.k || !iceState(this.ST[q])) continue;
+      const m = SPACING * (L + this.SZ[q]);
+      if (Math.hypot(this.LP[q * 3] - x, this.LP[q * 3 + 2] - z) < m || (this.ST[q] === WADDLE && Math.hypot(this.TX[q] - x, this.TZ[q] - z) < m)) return true;
+    }
     return false;
   }
   startWalk(i, host, spot, lx, lz) {
@@ -429,7 +471,7 @@ class Pool {
     if (spot.wi * STEP < 2.8 && this.ST[i] === WALK) this.PU[i] = 0.1;
   }
   startDrop(i, host, p, lx, lh, lz, lyaw, v, hy) {
-    const j = i * 3, spd = Math.max(v, 1.5); host.world(lx, lh + PRONE_H * this.SZ[i], lz, _o);
+    const j = i * 3, spd = Math.max(v, 1.5); host.world(lx, lh + this.hold(0) * this.SZ[i], lz, _o);
     this.P[j] = _o.x; this.P[j + 1] = _o.y; this.P[j + 2] = _o.z; this.VX[i] = Math.sin(lyaw + hy) * spd * 0.9; this.VZ[i] = Math.cos(lyaw + hy) * spd * 0.9; this.VY[i] = 0.7; this.YAW[i] = lyaw + hy;
     this.ST[i] = DROP; this.AIR[i] = 1; this.DIVE[i] = 3; this.V[i] = spd; this.ROL[i] = 0; this.AMP[i] = 0.2; this.FOLD[i] = 0.6;
   }
@@ -455,8 +497,8 @@ class Pool {
   hop(i, dt, p) {
     const j = i * 3, host = p.host, spot = host.spots[this.SPOT[i]], L = this.SZ[i], k = Math.max(0, spot.wi - 2);
     this.T2[i] += dt; const u = clamp(this.T2[i] / this.EVT[i], 0, 1);
-    const lx = spot.path[k * 2], lz = spot.path[k * 2 + 1], lh = spot.pathY[k];
-    host.world(lx, lh + STAND_H * L, lz, _o);
+    const lx = spot.path[k * 2], lz = spot.path[k * 2 + 1], g = host.ground(lx, lz, null), lh = g > -1e8 && Math.abs(g - spot.pathY[k]) < 1.2 ? g : spot.pathY[k];
+    host.world(lx, lh + this.hold(STAND_PIT) * L, lz, _o);
     this.P[j] = this.LP[j] + (_o.x - this.LP[j]) * u; this.P[j + 2] = this.LP[j + 2] + (_o.z - this.LP[j + 2]) * u;
     this.P[j + 1] = this.LP[j + 1] + (_o.y - this.LP[j + 1]) * u + 4 * Math.max(0.4, 0.6 * L) * u * (1 - u);
     this.YAW[i] += clamp(angDiff(this.YAW[i], Math.atan2(_o.x - this.LP[j], _o.z - this.LP[j + 2])), -6 * dt, 6 * dt);
@@ -543,8 +585,9 @@ class Pool {
   exitPoint(spot, host, out) {
     const n = spot.np, w = Math.min(spot.wi, n - 1), a = w * 2, b = Math.max(0, w - 1) * 2;
     let dx = spot.path[a] - spot.path[b], dz = spot.path[a + 1] - spot.path[b + 1]; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
-    const k = host.kind === ISLAND ? 0.4 : 1.1;
-    return host.world(spot.path[a] + dx * k, host.level(spot.path[a], spot.path[a + 1]), spot.path[a + 1] + dz * k, out);
+    const k = host.kind === ISLAND ? 0.4 : 1.1, ex = spot.path[a] + dx * k, ez = spot.path[a + 1] + dz * k;
+    if (host.kind === FLOE) return out.set(ex, sea.waterline(ex, ez), ez);   // the water beside the plate
+    return host.world(ex, host.level(spot.path[a], spot.path[a + 1]), ez, out);
   }
 
   sights(emit, sub) {
@@ -562,15 +605,16 @@ class Pool {
 /** Grey chicks: one instanced mesh for every species, standing on the ledge of a colony in berg-local (or island) coordinates; they wobble a little and never leave. */
 class Chicks {
   constructor(scene, cap) {
-    this.cap = cap; this.geo = PM.chickGeometry(); this.mat = penguinMaterial('chick');
+    this.cap = cap; this.geo = PM.chickGeometry(); this.mat = penguinMaterial('chick'); this.low = PM.lowTable(this.geo, 'chick', 1);   // a chick always stands (aWing.z = 1)
     this.mesh = new THREE.InstancedMesh(this.geo, this.mat, cap); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.setColorAt(0, new THREE.Color(1, 1, 1));
     this.wing = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4); this.wing.setUsage(THREE.DynamicDrawUsage); this.geo.setAttribute('aWing', this.wing); this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.TX = new Float32Array(cap); this.TZ = new Float32Array(cap);   // the ground tilt (x, z of the normal)
     this.ALIVE = new Uint8Array(cap); this.PARTY = new Int16Array(cap).fill(-1); this.POOL = new Int8Array(cap); this.LP = new Float64Array(cap * 3); this.YAW = new Float32Array(cap); this.SZ = new Float32Array(cap); this.PH = new Float32Array(cap); this.P = new Float32Array(cap * 3);
     this.hi = 0; this.n = 0;
   }
   add(party, pool, lx, lh, lz, yaw, L, ph) {
     let i = -1; for (let k = 0; k < this.cap; k++) if (!this.ALIVE[k]) { i = k; break; } if (i < 0) return -1;
-    this.ALIVE[i] = 1; this.n++; this.hi = Math.max(this.hi, i + 1); this.PARTY[i] = party.k; this.POOL[i] = pool; this.LP[i * 3] = lx; this.LP[i * 3 + 1] = lh; this.LP[i * 3 + 2] = lz; this.YAW[i] = yaw; this.SZ[i] = L; this.PH[i] = ph;
+    this.ALIVE[i] = 1; this.n++; this.TX[i] = 0; this.TZ[i] = 0; this.hi = Math.max(this.hi, i + 1); this.PARTY[i] = party.k; this.POOL[i] = pool; this.LP[i * 3] = lx; this.LP[i * 3 + 1] = lh; this.LP[i * 3 + 2] = lz; this.YAW[i] = yaw; this.SZ[i] = L; this.PH[i] = ph;
     const c = this.mesh.instanceColor, g = 1.15; c.setXYZ(i, g, g, g); c.needsUpdate = true; this.mesh.count = this.hi; return i;
   }
   remove(i) {
@@ -578,12 +622,17 @@ class Chicks {
     while (this.hi > 0 && !this.ALIVE[this.hi - 1]) this.hi--; this.mesh.count = this.hi; this.mesh.instanceMatrix.needsUpdate = true; this.wing.needsUpdate = true;
   }
   update(dt, t, pools) {
-    if (!this.hi) return; const arr = this.mesh.instanceMatrix.array, W = this.wing.array;
+    if (!this.hi) return; const arr = this.mesh.instanceMatrix.array, W = this.wing.array, k6 = 1 - Math.exp(-dt * 6);
     for (let i = 0; i < this.hi; i++) {
       if (!this.ALIVE[i]) continue; const p = pools[this.POOL[i]].parties[this.PARTY[i]], host = p.host; if (!host) { this.remove(i); continue; }
       const L = this.SZ[i], ph = this.PH[i], pit = STAND_PIT - 0.1 + 0.05 * Math.sin(t * 1.3 + ph), rol = 0.05 * Math.sin(t * 0.9 + ph * 2);
-      host.world(this.LP[i * 3], this.LP[i * 3 + 1] + 0.44 * L, this.LP[i * 3 + 2], _o); this.P[i * 3] = _o.x; this.P[i * 3 + 1] = _o.y; this.P[i * 3 + 2] = _o.z;
-      _q.setFromEuler(_e.set(-pit, this.YAW[i] + host.yaw, rol)); _m.compose(_o, _q, _s.setScalar(L)); _m.toArray(arr, i * 16);
+      const lx = this.LP[i * 3], lz = this.LP[i * 3 + 2], g = host.ground(lx, lz, _nl);   // on the drawn ground, tilted with its slope
+      let tx = 0, tz = 0; if (g > -1e8 && Math.abs(g - this.LP[i * 3 + 1]) < 1.2) { this.LP[i * 3 + 1] = g; host.dirWorld(_nl, _nw); tx = clamp(_nw.x, -TILT, TILT); tz = clamp(_nw.z, -TILT, TILT); }
+      const nx = this.TX[i] += (tx - this.TX[i]) * k6, nz = this.TZ[i] += (tz - this.TZ[i]) * k6, hh = PM.lowAt(this.low, pit) * L;
+      host.world(lx, this.LP[i * 3 + 1], lz, _o); _o.x += nx * hh; _o.y += Math.sqrt(Math.max(0.2, 1 - nx * nx - nz * nz)) * hh; _o.z += nz * hh; this.P[i * 3] = _o.x; this.P[i * 3 + 1] = _o.y; this.P[i * 3 + 2] = _o.z;
+      _q.setFromEuler(_e.set(-pit, this.YAW[i] + host.yaw, rol));
+      if (nx !== 0 || nz !== 0) { _nw.set(nx, Math.sqrt(Math.max(0.2, 1 - nx * nx - nz * nz)), nz); _q2.setFromUnitVectors(UP, _nw); _q.premultiply(_q2); }
+      _m.compose(_o, _q, _s.setScalar(L)); _m.toArray(arr, i * 16);
       W[i * 4] = Math.max(0, Math.sin(t * 0.37 + ph * 3) - 0.8) * 3; W[i * 4 + 1] = 0.8; W[i * 4 + 2] = 1; W[i * 4 + 3] = t * 12 + ph;
     }
     this.mesh.instanceMatrix.needsUpdate = true; this.wing.needsUpdate = true;
@@ -611,7 +660,7 @@ function colonySpecies(seed, win, x, z) {
 }
 
 class PenguinGroup {
-  constructor() { this.id = 'penguins'; this.pools = []; this.by = {}; this.t = 0; this.game = null; this.sub = null; this.hosting = new Map(); this.ht = 1; this.chicks = null; this._near = []; this._floes = []; this._fl = []; }
+  constructor() { this.pm = PM; this.id = 'penguins'; this.pools = []; this.by = {}; this.t = 0; this.game = null; this.sub = null; this.hosting = new Map(); this.ht = 1; this.chicks = null; this._near = []; this._floes = []; this._fl = []; }
   init(game) {
     this.game = game; this.fauna = game.fauna; const plan = game.fauna.plan; let k = 0;
     for (const sp of PENGUINS) {
@@ -695,21 +744,21 @@ class PenguinGroup {
         this.startColony(pool, { kind: BERG, ref: b, key, seed: bs, x: b.x, z: b.z, r: b.f.r || 20 }, ctx, false, 0, site);
       }
     }
-    if (ice.floesNear) {
+    if (ice.floesNear && climateAt(sub.pos.x, sub.pos.z, _cl).w.polar > 0.4) {
       const fl = this._floes; ice.floesNear(sub.pos.x, sub.pos.z, 130, fl);
-      for (let q = 0; q + 3 < fl.length; q += 4) {
-        const fx = fl[q], fz = fl[q + 1], fr = fl[q + 2], th = fl[q + 3], seed = hash2(Math.round(wrap(fx) * 4), Math.round(wrap(fz) * 4), 0x7f1), key = 'f' + seed; if (this.hosting.has(key)) continue;
+      for (let q = 0; q + FLOE_STRIDE <= fl.length; q += FLOE_STRIDE) {
+        const fx = fl[q], fz = fl[q + 1], fr = fl[q + 2], seed = hash2(Math.round(wrap(fx) * 4), Math.round(wrap(fz) * 4), 0x7f1), key = 'f' + seed; if (this.hosting.has(key) || fr < 2.8) continue;
         const site = plan.entity(this.colDef, seed, 1), id = colonySpecies(seed, site.win, fx, fz); if (!id) continue;
-        if (!plan.admit(site, Math.min(0.95, HOST.floe * colK * colShare))) continue;
+        if (!plan.admit(site, Math.min(0.95, HOST.floe * clamp(fr / 4, 1, 8) * colK * colShare))) continue;   // a big pan is likelier to hold a colony than a small plate
         const pool = this.by[id]; if (pool.freeParties() < 2 || !this.present({ seed }, id, ctx)) continue;   // a floe colony never takes the last party of a pool: the rafts need one
-        this.startColony(pool, { kind: FLOE, ref: null, key, seed, x: fx, z: fz, r: fr, th }, ctx, false, 0, site);
+        this.startColony(pool, floeHost(fl, q, key, seed), ctx, false, 0, site);
       }
     }
   }
   /** a colony of `pool` on the host `h` ({ kind, ref, key, seed, x, z, r, th }) from the stream of `site` (an entity site of the plan; scripted calls pass a debug site); false when no spot could be used (terrain not built yet: the site stays fresh) */
   startColony(pool, h, ctx, forced, count, site = this.fauna.plan.debugSite(h.x, h.z)) {
     const game = this.game, f = game.field, sp = pool.sp, plan = this.fauna.plan, p = pool.freeParty(); if (!p) return false;
-    const host = new Host(h.kind, game, h.ref); host.key = h.key; host.seed = h.seed; host.x = h.x; host.z = h.z; host.r = h.r; host.th = h.th || 0.15;
+    const host = new Host(h.kind, game, h.ref); host.key = h.key; host.seed = h.seed; host.x = h.x; host.z = h.z; host.r = h.r; host.th = h.th || 0.15; host.sh = h.sh || null;
     if (h.kind === BERG) { host.berg = h.ref; host.ref = { id: h.ref.id, x: h.ref.x, z: h.ref.z }; }
     const rng = plan.rngOf(site), R = rng.R;
     if (h.kind === ISLAND) host.spots = islandSpots(game, host, h.ref);
@@ -719,18 +768,18 @@ class PenguinGroup {
     // the colony forms around the spots nearest to the sub
     const sb = game.active.pos, spots = host.spots.slice().sort((a, b) => Math.hypot(a.x - sb.x, a.z - sb.z) - Math.hypot(b.x - sb.x, b.z - sb.z)); host.spots = spots;
     if (h.kind === ISLAND && !spots.some((s) => loaded(game, s.x, s.z, 4))) { if (site.def) site.rng = null; return false; }
-    const want = Math.min(pool.freeCount(), count || rng.int(sp.colony[0], sp.colony[1]), h.kind === FLOE ? 6 : 99);
+    const want = Math.min(pool.freeCount(), count || rng.int(sp.colony[0], sp.colony[1]), h.kind === FLOE ? (h.r > 8 ? 14 : 6) : 99);
     p.active = true; p.sid = site.sid; p.rng = rng; p.host = host; p.hostKey = h.key; p.t = 0; p.cool = R(0, 30); p.alarmT = 0; p.curious = rng() < Math.min(1, sp.curious * curK); p.forced = forced; p.present = true; p.chk = 0.5; p.trip = R(20, 70); p.fleeP = true;
     p.mode = M_FLOAT; p.mt = R(5, 20); p.head = 0; p.exitYaw = spots[0].yaw; p.cx = h.x; p.cz = h.z; p.pos.x = h.x; p.pos.z = h.z; p.radius = Math.max(8, h.r); p.leg = LEG_FLY; p.dep = R(sp.dep[0], sp.dep[1]); p.chicks = 0;
     let k = 0, tries = 0; const hasChicks = rng() < sp.chicks && h.kind !== FLOE;
-    while (k < want && tries < want * 8) {
+    while (k < want && tries < want * 12) {
       tries++; const s = spots[(k + (tries % 3 === 0 ? 1 : 0)) % Math.min(spots.length, Math.max(2, Math.ceil(want / 5)))], si = host.spots.indexOf(s);
       const a = R(0, TAU), d = tries < 3 ? 0 : R(0.5, 2.4), lx = s.x + Math.sin(a) * d, lz = s.z + Math.cos(a) * d, L = R(sp.len[0], sp.len[1]) * sizeMul(sp);
       if (h.kind === ISLAND && (!loaded(game, lx, lz, 3) || blockedAt(game, lx, lz, L * 0.4))) continue;
-      const top = host.top(lx, lz); if (!(top > -1e8) || Math.abs(top - s.y) > 0.4 || top < host.level(lx, lz) + host.minH) continue;
-      let clash = false; for (let q = 0; q < pool.hi; q++) if (pool.ALIVE[q] && pool.PID[q] === p.k && Math.hypot(pool.LP[q * 3] - lx, pool.LP[q * 3 + 2] - lz) < 0.5 * Math.max(L, pool.SZ[q])) { clash = true; break; }
-      if (clash) continue;
-      host.world(lx, top + holdH(STAND_PIT) * L, lz, _o);
+      const top = host.top(lx, lz), ref = h.kind === BERG ? game.ice.topY(host.berg, lx, lz) : top;   // the spots of a berg are heights of the analytic shape: compared with that, the animal stands on the drawn mesh (`top`)
+      if (!(top > -1e8) || !(ref > -1e8) || Math.abs(ref - s.y) > 0.4 || ref < host.level(lx, lz) + host.minH) continue;
+      if (pool.crowded(-1, p, lx, lz, L)) continue;
+      host.world(lx, top + pool.hold(STAND_PIT) * L, lz, _o);
       const i = pool.addMember(p, _o.x, _o.y, _o.z, STAND, L, R); if (i < 0) break;
       const j = i * 3; pool.LP[j] = lx; pool.LP[j + 1] = top; pool.LP[j + 2] = lz; pool.SPOT[i] = si; pool.HX[i] = lx; pool.HZ[i] = lz;
       pool.LYAW[i] = s.yaw + R(-2.2, 2.2); pool.YT[i] = pool.LYAW[i]; pool.PIT[i] = STAND_PIT; pool.FOLD[i] = 1; pool.TM[i] = R(1, 12); pool.YAW[i] = pool.LYAW[i] + host.yaw;
@@ -780,7 +829,7 @@ class PenguinGroup {
     let list = [];
     if (kind === 'island') list = islandsNear(f, sub.pos.x, sub.pos.z, 600).map((it) => ({ kind: ISLAND, ref: it, key: 'i' + it.id, seed: it.seed, x: it.x, z: it.z, r: it.rho || it.r }));
     else if (kind === 'berg' && game.ice) { const bl = []; game.ice.near(sub.pos.x, sub.pos.z, 600, bl); list = bl.map((b) => ({ kind: BERG, ref: b, key: 'b' + b.id, seed: b.f.seed ?? b.id, x: b.x, z: b.z, r: b.f.r || 20 })); }
-    else if (kind === 'floe' && game.ice && game.ice.floesNear) { const fl = []; game.ice.floesNear(sub.pos.x, sub.pos.z, 400, fl); for (let q = 0; q + 3 < fl.length; q += 4) list.push({ kind: FLOE, ref: null, key: 'f' + q + ':' + fl[q], seed: q, x: fl[q], z: fl[q + 1], r: fl[q + 2], th: fl[q + 3] }); }
+    else if (kind === 'floe' && game.ice && game.ice.floesNear) { const fl = []; game.ice.floesNear(sub.pos.x, sub.pos.z, 400, fl); for (let q = 0; q + FLOE_STRIDE <= fl.length; q += FLOE_STRIDE) list.push(floeHost(fl, q, 'f' + q + ':' + fl[q], q)); }
     list.sort((a, b) => Math.hypot(a.x - sub.pos.x, a.z - sub.pos.z) - Math.hypot(b.x - sub.pos.x, b.z - sub.pos.z));
     for (const h of list) { const q = this.hosting.get(h.key); if (q) { q.pool.endParty(q); } if (!pool.freeParty()) pool.endParty(pool.parties[0]); if (this.startColony(pool, h, ctx, true, n)) return this.hosting.get(h.key); }
     return null;

@@ -172,3 +172,55 @@ export function chickGeometry() {
   parts.push(...flippers({ xs: 0.09, H: 0.265, rows: [[0, 0.13, 0.11, -0.025, 0.036], [0.4, 0.105, 0.1, -0.035, 0.028], [0.8, 0.07, 0.07, -0.04, 0.02], [1, 0.045, 0.02, -0.042, 0.012]], top: C(0x7b7d83), under: C(0xcfd0d2), edge: C(0x7b7d83) }));
   return build(parts, feet(0x2a2a2d));
 }
+
+// ===================================================== GROUND CONTACT =====================================================
+/** how upright a penguin is by its pitch (0 swimming .. 1 standing): the `stand` of aWing.z, shared by the group and the table below */
+export const standOf = (pit) => { const t = Math.min(1, Math.max(0, (pit - 0.5) / 0.8)); return t * t * (3 - 2 * t); };
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const pgFluff = (z) => sstep(-0.5, -0.35, z) * (1 - sstep(0.12, 0.27, z)) * (2 - sstep(-0.25, 0.05, z));
+
+/**
+ * The CPU twin of the vertex shader of groups/penguins.js (penguinMaterial), at rest (no flipper beat) for one standing amount `stand` and fold: the feet, the fluffed lower body, the hanging flipper and the bent head
+ * of vertex `i` of `geo` into out[0..2] (model units, body length 1). KEEP IT IN STEP WITH THE SHADER: the ground contact below is measured with it.
+ */
+export function standVertex(geo, id, i, stand, fold, out) {
+  const P = geo.attributes.position, px = P.getX(i), py = P.getY(i), pz = P.getZ(i), isFoot = geo.attributes.aFoot.getX(i) > 0.5;
+  const sh = PENGUIN_SHOULDER[id], fl = PENGUIN_FLUFF[id], pv = PENGUIN_PIVOT[id], ft = PENGUIN_FOOT[id], ax = Math.abs(px), sx = px < 0 ? -1 : 1, wing = sstep(sh, sh + 0.03, ax);
+  let x = px, y = py, z = pz;
+  if (wing > 0) {   // the flipper turns 120 degrees x fold about (1, 1, -1) through the shoulder pivot
+    const th = fold * 2.0944, ct = Math.cos(th), st = Math.sin(th), k = 0.57735, qx = ax - sh, qy = py - pv[1], qz = pz - pv[0], d = k * qx + k * qy - k * qz;
+    const cx = k * qz + k * qy, cy = -k * qx - k * qz, cz = k * qy - k * qx;   // cross((k, k, -k), q)
+    let rx = qx * ct + cx * st + k * d * (1 - ct); const ry = qy * ct + cy * st + k * d * (1 - ct), rz = qz * ct + cz * st - k * d * (1 - ct);
+    rx += fold * (0.02 + 0.12 * Math.max(-rz, 0));
+    x = x + (sx * (sh * (1 + fl * stand) + rx) - x) * wing; y = y + (pv[1] + ry - y) * wing; z = z + (pv[0] + rz - z) * wing;
+  }
+  if (isFoot) { const ph = -1.45 * stand, fc = Math.cos(ph), fs = Math.sin(ph), dy = py - ft[1], dz = pz - ft[0]; y = ft[1] + dy * fc - dz * fs; z = ft[0] + dy * fs + dz * fc; }
+  const bk = fl * stand * (1 - wing) * (isFoot ? 0 : 1) * pgFluff(pz);
+  x *= 1 + bk; if (py < 0) y *= 1 + 0.6 * bk;
+  const hb = sstep(0.24, 0.31, pz) * 1.2 * stand;
+  if (hb > 0) { const hc = Math.cos(hb), hs = Math.sin(hb), hz = pz - 0.25; y = py * hc - hz * hs; z = 0.25 + py * hs + hz * hc; }
+  out[0] = x; out[1] = y; out[2] = z;
+  return out;
+}
+
+/** pitch steps of the ground contact table */
+export const LOW_N = 15, LOW_PIT = 1.5;
+/**
+ * The ground contact of a model: how far (body lengths) the lowest point of the body lies under its centre, measured along the body's own up axis, for the pitches 0 .. LOW_PIT in LOW_N steps
+ * (the body pitched by `pit` turns y into y cos(pit) + z sin(pit), so the lowest point is the vertex with the smallest of those). `fixedStand`: the stand amount to use at every pitch (the chick
+ * always stands); null: standOf(pit). Flippers hang (fold 1): a beating flipper is never the lowest part.
+ */
+export function lowTable(geo, id, fixedStand = null) {
+  const n = geo.attributes.position.count, t = new Float32Array(LOW_N + 1), v = [0, 0, 0];
+  for (let k = 0; k <= LOW_N; k++) {
+    const pit = (k / LOW_N) * LOW_PIT, st = fixedStand ?? standOf(pit), cp = Math.cos(pit), sp = Math.sin(pit); let low = 0;
+    for (let i = 0; i < n; i++) { standVertex(geo, id, i, st, 1, v); const u = v[1] * cp + v[2] * sp; if (u < low) low = u; }
+    t[k] = -low;
+  }
+  return t;
+}
+/** the table value at a pitch (linear between the steps) */
+export function lowAt(t, pit) {
+  const f = Math.min(LOW_N, Math.max(0, (pit / LOW_PIT) * LOW_N)), k = Math.min(LOW_N - 1, Math.floor(f)), r = f - k;
+  return t[k] + (t[k + 1] - t[k]) * r;
+}

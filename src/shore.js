@@ -74,7 +74,8 @@ export function shoreSpots(f, isl, kind = 'rock') {
   const ix = isl.x - fx, iz = isl.z - fz;   // worked out around the canonical island (the same numbers in every lap), shifted into the frame of the copy (isl.sx, isl.sz) at the end
   const mud = kind === 'mud', lim = kind === 'beach' ? { lo: 0.4, hi: 2.2, slope: 0.4, gap: 5 } : mud ? { lo: 0.05, hi: 0.9, slope: 0.35, gap: 2.8 } : { lo: 0.3, hi: 1.8, slope: 0.3, gap: 4 };   // 'mud': the dry banks of a mangrove coast (mudskippers, fiddler crabs)
   const rng = mulberry32(hash2(isl.id | 0, kind === 'beach' ? 11 : mud ? 13 : 7, (isl.seed | 0) + 0x5107));
-  const ext = (isl.type === 'mangrove' ? isl.rho * 1.45 + 6 : (isl.ring ? isl.Rr + isl.wd : isl.rho) * 1.3 + 8), rays = mud ? 160 : isl.type === 'volisland' || isl.ring ? 120 : 96, coarse = 2.4;
+  const ext = (isl.type === 'mangrove' ? isl.rho * 1.45 + 6 : (isl.ring ? isl.Rr + isl.wd : isl.rho) * 1.3 + 8), big = !!isl.big, bk = big ? Math.min(4, Math.max(1.5, ext / 200)) : 1;   // a big island has a long shore: more rays and spots, a coarser first march
+  const rays = Math.round((mud ? 160 : isl.type === 'volisland' || isl.ring ? 120 : 96) * bk), coarse = big ? 5 : 2.4, maxSpots = Math.round((mud ? 40 : 14) * bk);
   const cand = [];
   for (let a = 0; a < rays; a++) {
     const th = (a + rng()) / rays * Math.PI * 2, c = Math.cos(th), s = Math.sin(th);
@@ -94,7 +95,7 @@ export function shoreSpots(f, isl, kind = 'rock') {
   for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = cand[i]; cand[i] = cand[j]; cand[j] = t; }
   const out = [];
   for (const q of cand) {
-    if (out.length >= (mud ? 40 : 14)) break;
+    if (out.length >= maxSpots) break;
     let near = false; for (const o of out) if ((o.x - q.x) ** 2 + (o.z - q.z) ** 2 < lim.gap * lim.gap) { near = true; break; }
     if (near) continue;
     let lo = 1e9, hi = -1e9;

@@ -706,6 +706,7 @@ function applyFleet() {
   if (fst.maxDepth !== gaugeMax) buildGauge(fst.maxDepth);
   input.setLateral(fst.lateral);
   if (lampMode === 'red' && !fst.redLight) { lampMode = 'on'; lampLabel(); }
+  subModel.setLampWide(fst.lamp2);   // Headlight Mk II: wider cones on the active sub's own lights
   for (const id of ['lampBtn', 'vfLamp']) $(id).hidden = !fst.hasLamp;   // no flashlight yet: no lamp buttons, F does nothing
   miniBtn.hidden = !fst.mini; if (!fst.mini) recallMini(false); else warmMini();
   if (!fst.periscope) peri.want = false;

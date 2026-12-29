@@ -8,10 +8,12 @@ import { buildManta } from './models/sub-manta.js';
 import { buildBarracuda } from './models/sub-barracuda.js';
 import { buildLemon } from './models/sub-lemon.js';
 import { attachMast } from './models/periscope-mast.js';
+import { LAMP_MK1, lampRig } from './lamps.js';
 
 /**
  * Submarine models. Contract for every type: createSubModel(type) returns
  * { group, prop, disc, setLamps(level 0..1), setHidden(bool), setPeriscope(k, lift) (periscope mast, not on the mini sub), propZ (local z of the propeller, for bubbles), radius (sphere of the buoyancy samples and surface effects, m), hull (collision capsule(s), hull.js; finishModel fits it) }.
+ * Contract addition: model.setLampWide(bool) widens the headlight cones (Headlight Mk II, lamps.js); the mini sub never gets it.
  * Nose points +z; group.rotation.order = 'YXZ'.
  */
 export const SUB_TYPES = ['lemon', 'manta', 'barracuda', 'squid'];
@@ -60,7 +62,7 @@ function makeLamps(g, defs) {
   for (const d of defs) {
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), lampMat);
     lamp.position.copy(d.pos); g.add(lamp);
-    const spot = new THREE.SpotLight(0xdff6ff, 0, 60, 0.5, 0.7, 1.2);
+    const spot = new THREE.SpotLight(0xdff6ff, 0, LAMP_MK1.distance, LAMP_MK1.angle, LAMP_MK1.penumbra, 1.2);
     spot.position.copy(d.pos);
     const target = new THREE.Object3D(); target.position.copy(d.target);
     g.add(spot); g.add(target); spot.target = target; spots.push(spot);
@@ -80,14 +82,21 @@ function makeLamps(g, defs) {
 const LAMP_DEFAULT = { spot: new THREE.Color(0xdff6ff), bulb: [1, 0.97, 0.8], beam: [0.07, 0.1, 0.12] };
 function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts = [], hullCaps) {
   g.rotation.order = 'YXZ';
-  let hidden = false, lampLevel = 0, tint = LAMP_DEFAULT;
+  let hidden = false, lampLevel = 0, tint = LAMP_DEFAULT, rigK = LAMP_MK1;
   /** level 0..1 */
   const setLamps = (level) => {
     lampLevel = level;
-    for (const sp of rig.spots) { sp.intensity = 38 * level; sp.color.copy(tint.spot); }
+    for (const sp of rig.spots) { sp.intensity = rigK.intensity * level; sp.color.copy(tint.spot); }
     const k = 0.25 + 0.75 * level;
     rig.lampMat.color.setRGB(tint.bulb[0] * k, tint.bulb[1] * k, tint.bulb[2] * k);
     rig.beamMat.color.setRGB(tint.beam[0] * level, tint.beam[1] * level, tint.beam[2] * level); for (const b of rig.beams) b.visible = !hidden && level > 0.02;
+  };
+  /** Headlight Mk II (fleet item lamp2): the same lights with wider cones (lamps.js: spot angle, penumbra, range, peak; the beam meshes widen with them). Not for the mini sub. */
+  const setLampWide = (wide) => {
+    const r = lampRig(wide); if (r === rigK) return; rigK = r;
+    for (const sp of rig.spots) { sp.angle = r.angle; sp.penumbra = r.penumbra; sp.distance = r.distance; }
+    for (const b of rig.beams) b.scale.set(r.beamR, r.beamR, r.beamL);
+    setLamps(lampLevel);
   };
   const bodyMeshes = []; g.traverse((o) => { if (o.isMesh && !rig.beams.includes(o)) bodyMeshes.push(o); });
   /** first-person (viewfinder): hide hull and beams, lights keep shining */
@@ -104,7 +113,7 @@ function finishModel(g, { prop, disc }, rig, propZ, radius, paint = {}, mounts =
     setLamps(lampLevel);
   };
   const wetU = makeWetU(); wetPatchAll(g, wetU);   // wet hull (src/wet.js): uWet / uWetY are driven by features/wake.js
-  const model = { group: g, prop, disc, setLamps, setHidden, setPaint, propZ, radius, wetU, hull: fitHull(g, hullCaps) };   // radius: buoyancy and surface effects; hull: the collision capsule(s) (hull.js)
+  const model = { group: g, prop, disc, setLamps, setLampWide, setHidden, setPaint, propZ, radius, wetU, hull: fitHull(g, hullCaps) };   // radius: buoyancy and surface effects; hull: the collision capsule(s) (hull.js)
   installDecals(model, mounts, decalRoot);   // model.mounts (ids) + model.setDecals(cfg)
   return model;
 }

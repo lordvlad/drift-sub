@@ -17,14 +17,14 @@ import { bus } from '../bus.js';
 import { hash2 } from '../noise.js';
 import { CELL } from '../biomes.js';
 import { AIR } from '../fogpatch.js';
-import { bergF, bergTop, bergSpots } from '../biomes-ice.js';
+import { bergF, bergTop, bergSpots, bergBox } from '../biomes-ice.js';
 import { bump } from '../hull.js';
 import { makeJob, iceMaterial, iceU, bitGeometry } from '../models/iceberg.js';
 
 let ON = true;
 registerSetting({ id: 'surface.iceLod', group: 'Surface', label: 'Icebergs: draw them (meshes, bergy bits)', type: 'bool', value: true, apply: (v) => { ON = v; } });
 
-const RANGE_WATER = 420, NEAR_R = 380, MAX_ALIVE = 14, SLICE = 4, MAX_BITS = 192, TAU = 6.283185307179586;
+const RANGE_WATER = 420, NEAR_R = 380, MAX_ALIVE = 14, SLICE = 4, MAX_BITS = 192, TAU = 6.283185307179586, CAP_N = 100, CAP_F = 48;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 const recs = new Map();   // key -> Berg
@@ -55,9 +55,9 @@ function pose(b, dt, tw) {
   const s1 = Math.sin(TAU * tw / b.T + b.ph), s2 = Math.sin(TAU * tw / (b.T * 1.7) + b.ph2);
   b.x = f.x + b.ux * b.A * s1 - b.uz * b.A2 * s2; b.z = f.z + b.uz * b.A * s1 + b.ux * b.A2 * s2;
   const hgt = sea.waveSlope(b.x, b.z, SL, 2), cy = Math.cos(f.yaw), sy = Math.sin(f.yaw);   // the two longest swells; the slope in the berg's own axes
-  const glx = SL.x * cy - SL.z * sy, glz = SL.x * sy + SL.z * cy, k = 1 - Math.exp(-dt * 1.2);
-  b.bob += (hgt * 0.12 - b.bob) * k; b.tx += (glx * 0.14 - b.tx) * k; b.tz += (glz * 0.14 - b.tz) * k;
-  const slow = 0.0035 * Math.sin(TAU * tw / b.T2 + b.ph3);   // a slow roll on top (~0.2 degrees)
+  const glx = SL.x * cy - SL.z * sy, glz = SL.x * sy + SL.z * cy, k = 1 - Math.exp(-dt * 1.2), tk = f.big ? (100 / f.L) * (100 / f.L) : 1;   // a big berg hardly tilts with the swell (its ends would heave metres)
+  b.bob += (hgt * 0.12 - b.bob) * k; b.tx += (glx * 0.14 * tk - b.tx) * k; b.tz += (glz * 0.14 * tk - b.tz) * k;
+  const slow = 0.0035 * tk * Math.sin(TAU * tw / b.T2 + b.ph3);   // a slow roll on top (~0.2 degrees)
   b.y = b.bob; b.pitch = -b.tz; b.roll = b.tx + slow; b.yaw = f.yaw;
   _p.set(b.x, b.y, b.z); _q.setFromEuler(_e.set(b.pitch, b.yaw, b.roll));
   b.m.compose(_p, _q, _s);
@@ -95,7 +95,7 @@ function bitsUpdate(cam, tw) {
 
 // ---------------------------------------------------------------------------------------------- scan, meshes
 function scan(cam) {
-  const range = G.camAir ? Math.min(2500, AIR.far) : RANGE_WATER, n = Math.ceil((range + 140) / CELL), cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL), seen = new Set();
+  const range = G.camAir ? Math.min(2500, AIR.far) : RANGE_WATER, n = Math.ceil((range + 400) / CELL), cx = Math.floor(cam.x / CELL), cz = Math.floor(cam.z / CELL), seen = new Set();
   for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
     for (const f of ICE.cellBergs(cx + i, cz + j)) {
       const key = f.id + ':' + f.sx + ':' + f.sz;
@@ -124,11 +124,13 @@ function stepJobs(air, maxD = 1e9) {
   const b = busy || needF || needN;
   if (!b) return;
   const f = b.f, gn = clamp(Math.max(f.a, f.b) * 2 / 46, 0.8, 2.2);
+  // a big berg: the lattice is capped at CAP_N cells across (near) and CAP_F (far), so the field array stays a few MB and the build a fraction of a second of slices
+  const wide = f.big ? bergBox(f)[0] * 2 : 0, gNear = f.big ? Math.max(gn, wide / CAP_N) : gn, gFar = f.big ? Math.max(gn * 2.6, wide / CAP_F) : Math.max(gn * 2.6, 2.4);
   if (!b.far) {
-    if (!b.jobF) b.jobF = makeJob(f, Math.max(gn * 2.6, 2.4));
+    if (!b.jobF) b.jobF = makeJob(f, gFar);
     if (b.jobF.step(until)) { b.far = mkMesh(b.jobF.geometry, 'far'); b.tris = b.jobF.tris; b.jobF = null; }
   } else {
-    if (!b.jobN) b.jobN = makeJob(f, gn);
+    if (!b.jobN) b.jobN = makeJob(f, gNear);
     if (b.jobN.step(until)) { b.near = mkMesh(b.jobN.geometry, 'near'); b.tris = b.jobN.tris; b.jobN = null; }
   }
 }
@@ -143,7 +145,7 @@ export default {
     G = game; ICE = game.field.places.ice; mat = iceMaterial();
     bits = new THREE.InstancedMesh(bitGeometry(), mat, MAX_BITS); bits.frustumCulled = false; bits.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bits.visible = false; bits.count = 0; game.scene.add(bits);
     bx = new Float32Array(MAX_BITS * 4);
-    bus.on('setting', (id) => { if (id === 'surface.icebergs' || id === 'world.climate') { for (const b of recs.values()) free(b); recs.clear(); relist(); lastScan = -9; } });
+    bus.on('setting', (id) => { if (id === 'surface.icebergs' || id === 'places.big' || id === 'world.climate') { for (const b of recs.values()) free(b); recs.clear(); relist(); lastScan = -9; } });
     game.ice = {
       get bergs() { return live; }, recs,
       /** fills `out` (cleared first) with the Berg objects whose footprint disc reaches within r of (x, z) (home positions; the pose moves by a few metres) */

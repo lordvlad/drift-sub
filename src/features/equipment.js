@@ -12,6 +12,7 @@
 import { stealth, alarm } from '../fauna.js';
 import { setMaxShots } from '../album.js';
 import { addStyle, addTool, registerIcons } from '../ui.js';
+import { lampRig } from '../lamps.js';
 import { ib } from '../icons.js';
 import { ripples } from '../ripples.js';
 import { HydrophoneHud, Sonar } from './equipment-hud.js';
@@ -39,6 +40,7 @@ const rigs = new WeakMap();
 function apply() {
   st = G.fleet.stats();
   stealth.noise = st.noise; G.noiseFactor = st.noise; G.sub.noise = st.noise; G.audio.noise = st.noise; G.audio.hydro = !!st.hydro;
+  { const [c0, span] = lampRig(st.lamp2).glare; stealth.lampC0 = c0; stealth.lampSpan = span; }   // Headlight Mk II: the lamp glare reaches a wider angle off the nose
   setMaxShots(G.fleet.albumSlots());
   hydroBtn.hidden = !st.hydro; strobeBtn.hidden = !st.strobe; periBtn.hidden = !st.periscope; sonar.set(!!st.sonar);
   if (!st.hydro && hydro.on) hydro.set(false);

@@ -35,7 +35,11 @@ function install(game) {
       sub.yaw = Math.atan2(c.dx, c.dz); sub.pitch = opts.pitch ?? -0.05;
       return c.f;
     }
-    const f = field.findFeature(type, sub.pos.x, sub.pos.z, opts.maxR || 4000);
+    let f;
+    if (typeof type === 'string' && type.startsWith('big:')) {   // 'big:volisland', 'big:islet', 'big:cay', 'big:iceberg': the nearest BIG place of that kind (places-big.js), the widening search up to maxR
+      const want = type.slice(4), p = sub.pos, maxR = opts.maxR || 16000;
+      for (let R = 1500; !f && R <= maxR * 2; R *= 2) { let bd = 1e18; for (const q of field.featuresNear(p.x, p.z, Math.min(R, maxR))) { if (q.type !== want || !q.f.big) continue; const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < bd) { bd = d; f = q; } } }
+    } else f = field.findFeature(type, sub.pos.x, sub.pos.z, opts.maxR || 4000);
     if (!f) return null;
     if (f.f.isl) {   // islands: just under the waterline, outside the shore (the ground there is in the water), looking at the island
       const a = opts.yaw ?? 0.7, sx = Math.sin(a), sz = Math.cos(a), top = f.f.type === 'cay' && f.f.ring ? f.f.Rr + f.f.wd : f.f.type === 'mangrove' ? f.f.rf : f.f.rho;

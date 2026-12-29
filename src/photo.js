@@ -190,7 +190,7 @@ export function observePhoto(ctx) {
       if (d > (ISLAND.has(f.type) ? 800 + (f.r || 0) : 240) || !fr.intersectsSphere(sph.set(v.set(f.x, f.y ?? cp.y, f.z), Math.max(1, f.r || 1)))) continue;
       const nd = v.set(f.x, f.y ?? cp.y, f.z).project(camera), rr = Math.max(1, f.r || 1);
       // x,y: NDC of the landmark centre; frac: its (approximate) apparent height as a fraction of the frame; id: set for named rare landmarks (rare wrecks); ruins: kind, city (a sight of the city), az (which sixth of the compass the camera is in: another side of the same piece is another composition)
-      landmarks.push({ type: f.type, dist: Math.round(d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}),
+      landmarks.push({ type: f.type, dist: Math.round(f.f && f.f.big ? Math.max(0, d - f.r) : d), x: Math.round(nd.x * 100) / 100, y: Math.round(nd.y * 100) / 100, frac: Math.round(Math.min(2, rr * 2 / Math.max(3, d) / tanH) * 100) / 100, ...(f.id ? { id: f.id } : {}),
         ...(f.kind ? { kind: f.kind, az: Math.floor((Math.atan2(cp.x - f.x, cp.z - f.z) / 6.2832 + 0.5) * 6) % 6, ...(f.city ? { city: 1 } : {}) } : {}) });
     }
     landmarks.sort((a, b) => a.dist - b.dist); landmarks.length = Math.min(landmarks.length, 6);

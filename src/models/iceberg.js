@@ -184,20 +184,20 @@ export function bitGeometry() {
 }
 
 /**
- * One floe plate: a flat 12-gon disc of radius 1 (scaled by the instance), top at +0.14 m, underside at -0.4 m, the rim ragged by the vertex index (the instance rotates it).
- * Attributes: position (x, y, z; x, z in units of the radius), normal, color (white top, pale blue sides and underside). Thickness is fixed so that the shader needs no per instance height.
+ * One floe plate: a flat N-gon disc of radius 1 (16 vertices for the small plates, 32 for the big ones), top at y = +0.3, underside at -0.7 (the instance scales y by the thickness in metres, so 30 %
+ * of a plate is above the waterline), the vertices on the unit circle: the vertex shader (features/seaice.js) pushes each one out to the plate's own outline `rimR` and turns it by the yaw.
+ * Attributes: position (x, y, z; x, z in units of the radius), normal, color (white top, pale blue sides and underside).
  */
-export function floeGeometry() {
-  const N = 12, P = [], C = [], I = [], NR = [];
-  const rim = (i) => 0.84 + 0.1 * Math.sin(i * 2.399 + 0.7) + 0.07 * Math.sin(i * 5.1 + 2.0);
-  P.push(0, 0.14, 0); NR.push(0, 1, 0); C.push(0.97, 0.985, 1);
-  P.push(0, -0.4, 0); NR.push(0, -1, 0); C.push(0.55, 0.82, 0.92);
+export function floeGeometry(N = 16) {
+  const P = [], C = [], I = [], NR = [];
+  P.push(0, 0.3, 0); NR.push(0, 1, 0); C.push(0.97, 0.985, 1);
+  P.push(0, -0.7, 0); NR.push(0, -1, 0); C.push(0.55, 0.82, 0.92);
   for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2, r = rim(i), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    P.push(x * 0.94, 0.14, z * 0.94); NR.push(0, 1, 0); C.push(0.93, 0.96, 1);   // top rim (2 + 4i), inset: a rounded edge
-    P.push(x, 0.08, z); NR.push(x, 0.3, z); C.push(0.78, 0.9, 0.97);   // side top (3 + 4i)
-    P.push(x * 0.93, -0.4, z * 0.93); NR.push(x, 0, z); C.push(0.5, 0.78, 0.9);   // side bottom (4 + 4i)
-    P.push(x * 0.93, -0.4, z * 0.93); NR.push(0, -1, 0); C.push(0.5, 0.8, 0.9);   // bottom rim (5 + 4i)
+    const a = (i / N) * Math.PI * 2, x = Math.cos(a), z = Math.sin(a);
+    P.push(x * 0.94, 0.3, z * 0.94); NR.push(0, 1, 0); C.push(0.93, 0.96, 1);   // top rim (2 + 4i), inset: a rounded edge
+    P.push(x, 0.22, z); NR.push(x, 0.3, z); C.push(0.78, 0.9, 0.97);   // side top (3 + 4i)
+    P.push(x * 0.93, -0.7, z * 0.93); NR.push(x, 0, z); C.push(0.5, 0.78, 0.9);   // side bottom (4 + 4i)
+    P.push(x * 0.93, -0.7, z * 0.93); NR.push(0, -1, 0); C.push(0.5, 0.8, 0.9);   // bottom rim (5 + 4i)
   }
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N, tr = (k) => 2 + 4 * k, st = (k) => 3 + 4 * k, sb = (k) => 4 + 4 * k, br = (k) => 5 + 4 * k;   // the rim vertices are pushed four per step: top, side top, side bottom, bottom
